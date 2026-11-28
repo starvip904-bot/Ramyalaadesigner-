@@ -8,7 +8,6 @@ import { createClient } from '@/lib/supabase/server'
 type JsonObject = Record<string, unknown>
 
 const PLAN_CODES = [
-  'free',
   'basic',
   'professional',
   'enterprise',
@@ -53,6 +52,19 @@ function isValidPrice(value: unknown, allowNull = false) {
     Number.isFinite(value) &&
     value >= 0
   )
+}
+
+function removeFreePlan(settings: JsonObject): JsonObject {
+  const plans = isObject(settings.plans)
+    ? { ...settings.plans }
+    : {}
+
+  delete plans.free
+
+  return {
+    ...settings,
+    plans,
+  }
 }
 
 function validateSettings(settings: unknown): string | null {
@@ -128,17 +140,6 @@ function validateSettings(settings: unknown): string | null {
       !isValidPrice(plan.annualPriceEgp, true)
     ) {
       return `أسعار خطة ${code} غير صحيحة.`
-    }
-
-    if (
-      code === 'free' &&
-      (
-        plan.billing !== 'lifetime' ||
-        plan.monthlyPriceEgp !== 0 ||
-        plan.annualPriceEgp !== 0
-      )
-    ) {
-      return 'لا يمكن تحويل خطة Free إلى خطة مدفوعة أو تغيير طبيعتها الدائمة.'
     }
 
     if (
@@ -222,14 +223,15 @@ export async function getPlatformPlanSettingsAction() {
     )
   }
 
-  const validationError = validateSettings(data.settings)
+  const settings = removeFreePlan(data.settings)
+  const validationError = validateSettings(settings)
 
   if (validationError) {
     throw new Error(validationError)
   }
 
   return {
-    settings: data.settings,
+    settings,
     version:
       typeof data.version === 'number'
         ? data.version
@@ -244,7 +246,7 @@ export async function getPlatformPlanSettingsAction() {
 /**
  * قراءة كتالوج الخطط العام.
  * متاح للزائر دون تسجيل دخول وللمستخدم المسجل.
- * لا يكشف بيانات سجل التدقيق أو إعدادات الإدارة الداخلية.
+ * لا يعرض الخطة المجانية أو بيانات الإدارة الداخلية.
  */
 export async function getPublicSubscriptionPlanCatalogAction() {
   const supabase = await createClient()
@@ -273,13 +275,21 @@ export async function getPublicSubscriptionPlanCatalogAction() {
     )
   }
 
+  const plans: JsonObject = {}
+
+  for (const code of PLAN_CODES) {
+    if (data.plans[code] !== undefined) {
+      plans[code] = data.plans[code]
+    }
+  }
+
   const rawCycles = isObject(data.billingCycles)
     ? data.billingCycles
     : {}
 
   const billingCycles: Record<string, string> = {}
 
-  for (const key of ['monthly', 'annual', 'lifetime']) {
+  for (const key of ['monthly', 'annual']) {
     const value = rawCycles[key]
 
     if (typeof value === 'string') {
@@ -305,13 +315,14 @@ export async function getPublicSubscriptionPlanCatalogAction() {
         ? data.annualDiscountPercent
         : 0,
 
-    plans: data.plans,
+    plans,
     addons: data.addons,
   }
 }
 
 /**
  * حفظ إعدادات الخطط والإضافات من لوحة مدير المنصة.
+ * يتم استبعاد الخطة المجانية نهائيًا من الإعدادات المحفوظة.
  */
 export async function updatePlatformPlanSettingsAction(input: {
   settings: unknown
@@ -319,7 +330,12 @@ export async function updatePlatformPlanSettingsAction(input: {
 }) {
   const { supabase } = await requirePlatformOwner()
 
-  const validationError = validateSettings(input?.settings)
+  if (!isObject(input?.settings)) {
+    throw new Error('بيانات إعدادات الخطط غير صحيحة.')
+  }
+
+  const settings = removeFreePlan(input.settings)
+  const validationError = validateSettings(settings)
 
   if (validationError) {
     throw new Error(validationError)
@@ -334,7 +350,7 @@ export async function updatePlatformPlanSettingsAction(input: {
   const { data, error } = await supabase.rpc(
     'dokkan_update_platform_plan_settings',
     {
-      p_settings: input.settings as never,
+      p_settings: settings as never,
       p_reason: reason,
     }
   )
@@ -366,6 +382,7 @@ export async function updatePlatformPlanSettingsAction(input: {
   }
 
   revalidatePath('/platform')
+  revalidatePath('/subscription')
 
   return {
     ok: true as const,
