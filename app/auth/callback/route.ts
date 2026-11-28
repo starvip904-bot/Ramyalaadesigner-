@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 
@@ -28,6 +27,14 @@ function isValidEmployeeInvitation(url: URL) {
   const token = url.searchParams.get('token') || ''
 
   return /^[a-f0-9]{64}$/.test(token)
+}
+
+function getRelatedStore(membership: any) {
+  const related = membership.dokkan_stores
+
+  return Array.isArray(related)
+    ? related[0] ?? null
+    : related ?? null
 }
 
 export async function GET(request: Request) {
@@ -62,7 +69,7 @@ export async function GET(request: Request) {
   }
 
   // Exchange the recovery code BEFORE redirecting to the
-  // password reset page. Otherwise the reset page has no session.
+  // password reset page.
   if (code) {
     const { error } =
       await supabase.auth.exchangeCodeForSession(code)
@@ -99,6 +106,7 @@ export async function GET(request: Request) {
     )
   }
 
+  // Platform owner access.
   const { data: owner, error: ownerError } = await supabase.rpc(
     'dokkan_is_platform_owner'
   )
@@ -113,14 +121,26 @@ export async function GET(request: Request) {
     )
   }
 
+  // Find the user's active store membership and its store status.
   const {
     data: membership,
     error: membershipError,
   } = await supabase
     .from('dokkan_members')
-    .select('id')
+    .select(`
+      id,
+      store_id,
+      role,
+      status,
+      dokkan_stores (
+        id,
+        status,
+        subscription_status
+      )
+    `)
     .eq('user_id', user.id)
     .eq('status', 'active')
+    .order('created_at', { ascending: true })
     .limit(1)
     .maybeSingle()
 
@@ -135,12 +155,28 @@ export async function GET(request: Request) {
     )
   }
 
+  // No store membership: continue normal onboarding.
   if (!membership) {
     return NextResponse.redirect(
       new URL('/onboarding/store', url.origin)
     )
   }
 
+  const store = getRelatedStore(membership)
+
+  // A newly registered store must complete payment submission
+  // before the merchant can enter the operational dashboard.
+  if (
+    membership.role === 'owner' &&
+    store?.status === 'inactive' &&
+    store?.subscription_status === 'pending_payment'
+  ) {
+    return NextResponse.redirect(
+      new URL('/subscription', url.origin)
+    )
+  }
+
+  // Preserve the existing destination for other memberships.
   return NextResponse.redirect(
     new URL('/dashboard', url.origin)
   )
