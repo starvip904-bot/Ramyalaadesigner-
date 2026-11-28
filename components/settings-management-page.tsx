@@ -3,12 +3,8 @@
 
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import {
-  saveStoreSettings,
-} from '@/app/actions/phase1'
-import {
-  setStoreSectionPinAction,
-} from '@/app/actions/store-section-pin'
+import { saveStoreSettings } from '@/app/actions/phase1'
+import { setStoreSectionPinAction } from '@/app/actions/store-section-pin'
 import ThemeToggle from '@/components/theme-toggle'
 import {
   Store,
@@ -109,7 +105,6 @@ export default function SettingsManagementPage({
     const formElement = event.currentTarget
     const form = new FormData(formElement)
 
-    // Save the store PIN separately from ordinary store settings.
     if (activeTab === 'security') {
       const pin = String(form.get('storePin') ?? '').trim()
       const confirmPin = String(
@@ -217,20 +212,14 @@ export default function SettingsManagementPage({
 
     const next = {
       storeId,
-      address: String(
-        form.get('address') ?? ''
-      ).trim(),
-      logoUrl: String(
-        form.get('logoUrl') ?? ''
-      ).trim(),
+      address: String(form.get('address') ?? '').trim(),
+      logoUrl: String(form.get('logoUrl') ?? '').trim(),
       invoicePrefix,
       nextInvoiceNumber,
       printFormat: String(
         form.get('printFormat') ?? 'thermal'
       ),
-      paperSize: String(
-        form.get('paperSize') ?? '80mm'
-      ),
+      paperSize: String(form.get('paperSize') ?? '80mm'),
       rtl: form.get('rtl') === 'on',
       currency: 'EGP',
       taxEnabled,
@@ -271,11 +260,8 @@ export default function SettingsManagementPage({
     }
   }
 
-  const inputClass =
-    'w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100'
-
-  const labelClass =
-    'mb-2 block text-sm font-bold text-slate-700'
+  const inputClass = 'dokkan-input'
+  const labelClass = 'dokkan-label mb-2'
 
   function changeTab(tab: SettingsTab) {
     setActiveTab(tab)
@@ -283,36 +269,39 @@ export default function SettingsManagementPage({
     setSuccess('')
   }
 
+  const panelClass = 'dokkan-panel overflow-hidden'
+  const panelHeaderClass =
+    'flex items-center gap-3 border-b border-[var(--line)] bg-[var(--surface-secondary)] p-4 sm:p-5'
+  const panelBodyClass = 'p-4 sm:p-5'
+  const iconBoxClass =
+    'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand)]'
+
   return (
-    <section
-      className="space-y-5 sm:space-y-6"
-      dir="rtl"
-    >
-      <header className="overflow-hidden rounded-2xl border border-blue-100 bg-gradient-to-l from-blue-50 via-white to-white p-4 sm:p-6">
+    <section className="space-y-5 sm:space-y-6" dir="rtl">
+      <header className="dokkan-panel overflow-hidden p-4 sm:p-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-sm">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--brand)] text-white shadow-sm">
             <Settings2 size={25} />
           </div>
 
-          <div>
-            <h2 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
+          <div className="min-w-0">
+            <h2 className="text-xl font-extrabold text-[var(--foreground)] sm:text-2xl">
               إعدادات المتجر
             </h2>
-            <p className="mt-1 text-xs leading-6 text-slate-500 sm:text-sm">
+            <p className="mt-1 text-xs leading-6 text-[var(--muted)] sm:text-sm">
               إدارة إعدادات المتجر والفواتير والمظهر والأمان من مكان واحد
             </p>
           </div>
         </div>
 
-        <div className="mt-4 flex items-start gap-2 rounded-xl border border-blue-100 bg-white/80 p-3 text-xs leading-6 text-slate-600">
+        <div className="mt-4 flex items-start gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface-secondary)] p-3 text-xs leading-6 text-[var(--muted-strong)]">
           <Building2
             size={17}
-            className="mt-0.5 shrink-0 text-blue-600"
+            className="mt-0.5 shrink-0 text-[var(--brand)]"
           />
           <p>
-            هذه الإعدادات تخص المتجر الحالي فقط، ويتم حفظ
-            بيانات المتجر والفواتير من خلال إعدادات المتجر
-            المرتبطة بحسابك.
+            هذه الإعدادات تخص المتجر الحالي فقط، ويتم حفظ بيانات المتجر
+            والفواتير من خلال إعدادات المتجر المرتبطة بحسابك.
           </p>
         </div>
       </header>
@@ -331,17 +320,17 @@ export default function SettingsManagementPage({
               type="button"
               onClick={() => changeTab(tab.id)}
               aria-pressed={active}
-              className={`flex min-h-[92px] flex-col items-start justify-center gap-2 rounded-2xl border p-3 text-right transition sm:p-4 ${
+              className={`flex min-h-[96px] flex-col items-start justify-center gap-2 rounded-2xl border p-3 text-right transition sm:p-4 ${
                 active
-                  ? 'border-blue-300 bg-blue-50 text-blue-800 shadow-sm'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-slate-50'
+                  ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)] shadow-sm'
+                  : 'border-[var(--line)] bg-[var(--surface)] text-[var(--muted-strong)] hover:bg-[var(--surface-hover)]'
               }`}
             >
               <span
                 className={`flex h-9 w-9 items-center justify-center rounded-xl ${
                   active
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 text-slate-600'
+                    ? 'bg-[var(--brand)] text-white'
+                    : 'bg-[var(--surface-secondary)] text-[var(--muted)]'
                 }`}
               >
                 <Icon size={19} />
@@ -351,7 +340,7 @@ export default function SettingsManagementPage({
                 <span className="block text-xs font-extrabold sm:text-sm">
                   {tab.label}
                 </span>
-                <span className="mt-1 block text-[10px] leading-4 text-slate-500 sm:text-xs">
+                <span className="mt-1 block text-[10px] leading-4 text-[var(--muted)] sm:text-xs">
                   {tab.description}
                 </span>
               </span>
@@ -363,20 +352,15 @@ export default function SettingsManagementPage({
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-bold leading-6 text-red-700"
+          className="dokkan-status-danger flex items-start gap-2 p-3 text-sm font-bold leading-6"
         >
-          <AlertCircle
-            size={19}
-            className="mt-0.5 shrink-0"
-          />
-          <span className="min-w-0 flex-1 break-words">
-            {error}
-          </span>
+          <AlertCircle size={19} className="mt-0.5 shrink-0" />
+          <span className="min-w-0 flex-1 break-words">{error}</span>
           <button
             type="button"
             onClick={() => setError('')}
             aria-label="إغلاق التنبيه"
-            className="rounded-lg p-1 hover:bg-red-100"
+            className="rounded-lg px-2 hover:bg-[var(--danger-soft)]"
           >
             ×
           </button>
@@ -386,34 +370,28 @@ export default function SettingsManagementPage({
       {success && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm font-bold text-green-700"
+          className="dokkan-status-success flex items-center gap-2 p-3 text-sm font-bold"
         >
-          <CheckCircle2
-            size={19}
-            className="shrink-0"
-          />
+          <CheckCircle2 size={19} className="shrink-0" />
           {success}
         </div>
       )}
 
-      <form
-        onSubmit={submit}
-        className="space-y-4"
-      >
+      <form onSubmit={submit} className="space-y-4">
         {/* بيانات المتجر */}
         <section
           hidden={activeTab !== 'store'}
-          className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+          className={panelClass}
         >
-          <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+          <div className={panelHeaderClass}>
+            <div className={iconBoxClass}>
               <Store size={21} />
             </div>
             <div>
-              <h3 className="font-extrabold text-slate-900">
+              <h3 className="font-extrabold text-[var(--foreground)]">
                 بيانات المتجر
               </h3>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-[var(--muted)]">
                 المعلومات الأساسية التي تظهر في بيانات المتجر
               </p>
             </div>
@@ -421,7 +399,7 @@ export default function SettingsManagementPage({
 
           <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
             <label className="min-w-0">
-              <span className={labelClass}>
+              <span className={`${labelClass} block`}>
                 عنوان المتجر
               </span>
               <input
@@ -445,7 +423,7 @@ export default function SettingsManagementPage({
                 className={inputClass}
                 dir="ltr"
               />
-              <span className="mt-1 block text-xs text-slate-400">
+              <span className="mt-1 block text-xs text-[var(--muted)]">
                 اختياري — أدخل رابط صورة مباشرًا للشعار
               </span>
             </label>
@@ -457,16 +435,16 @@ export default function SettingsManagementPage({
           hidden={activeTab !== 'invoices'}
           className="space-y-4"
         >
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+          <section className={panelClass}>
+            <div className={panelHeaderClass}>
+              <div className={iconBoxClass}>
                 <Receipt size={21} />
               </div>
               <div>
-                <h3 className="font-extrabold text-slate-900">
+                <h3 className="font-extrabold text-[var(--foreground)]">
                   إعدادات الفواتير
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-[var(--muted)]">
                   التحكم في ترقيم الفواتير وطريقة عرضها
                 </p>
               </div>
@@ -474,7 +452,7 @@ export default function SettingsManagementPage({
 
             <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
               <label className="min-w-0">
-                <span className={labelClass}>
+                <span className={`${labelClass} block`}>
                   بادئة الفاتورة
                 </span>
                 <input
@@ -485,13 +463,13 @@ export default function SettingsManagementPage({
                   className={inputClass}
                   dir="ltr"
                 />
-                <span className="mt-1 block text-xs text-slate-400">
+                <span className="mt-1 block text-xs text-[var(--muted)]">
                   النص الذي يسبق رقم الفاتورة
                 </span>
               </label>
 
               <label className="min-w-0">
-                <span className={labelClass}>
+                <span className={`${labelClass} block`}>
                   رقم الفاتورة التالي
                 </span>
                 <input
@@ -505,23 +483,23 @@ export default function SettingsManagementPage({
                   className={inputClass}
                   dir="ltr"
                 />
-                <span className="mt-1 block text-xs text-slate-400">
+                <span className="mt-1 block text-xs text-[var(--muted)]">
                   يجب أن يكون رقمًا صحيحًا أكبر من صفر
                 </span>
               </label>
             </div>
           </section>
 
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-50 text-purple-700">
+          <section className={panelClass}>
+            <div className={panelHeaderClass}>
+              <div className={iconBoxClass}>
                 <Printer size={21} />
               </div>
               <div>
-                <h3 className="font-extrabold text-slate-900">
+                <h3 className="font-extrabold text-[var(--foreground)]">
                   إعدادات الطباعة
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-[var(--muted)]">
                   اختر تنسيق الطباعة وحجم الورق
                 </p>
               </div>
@@ -529,7 +507,7 @@ export default function SettingsManagementPage({
 
             <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
               <label className="min-w-0">
-                <span className={labelClass}>
+                <span className={`${labelClass} block`}>
                   تنسيق الطباعة
                 </span>
                 <select
@@ -543,7 +521,7 @@ export default function SettingsManagementPage({
               </label>
 
               <label className="min-w-0">
-                <span className={labelClass}>
+                <span className={`${labelClass} block`}>
                   حجم الورق
                 </span>
                 <select
@@ -563,59 +541,59 @@ export default function SettingsManagementPage({
         {/* الضرائب */}
         <section
           hidden={activeTab !== 'tax'}
-          className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+          className={panelClass}
         >
-          <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+          <div className={panelHeaderClass}>
+            <div className={iconBoxClass}>
               <Percent size={21} />
             </div>
             <div>
-              <h3 className="font-extrabold text-slate-900">
+              <h3 className="font-extrabold text-[var(--foreground)]">
                 إعدادات الضرائب والفاتورة
               </h3>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-[var(--muted)]">
                 إعدادات اختيارية خاصة بالفواتير
               </p>
             </div>
           </div>
 
           <div className="space-y-4 p-4 sm:p-5">
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3 transition hover:border-blue-200">
+            <label className="dokkan-surface flex cursor-pointer items-start gap-3 p-3 transition hover:border-[var(--brand)]">
               <input
                 type="checkbox"
                 name="rtl"
                 defaultChecked={saved?.rtl ?? true}
-                className="mt-1 h-4 w-4 accent-blue-600"
+                className="mt-1 h-4 w-4 accent-[var(--brand)]"
               />
               <span>
-                <span className="block text-sm font-bold text-slate-800">
+                <span className="block text-sm font-bold text-[var(--foreground)]">
                   اتجاه الكتابة من اليمين إلى اليسار
                 </span>
-                <span className="mt-1 block text-xs leading-5 text-slate-500">
+                <span className="mt-1 block text-xs leading-5 text-[var(--muted)]">
                   استخدام اتجاه RTL في عرض الواجهة والفاتورة
                 </span>
               </span>
             </label>
 
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3 transition hover:border-blue-200">
+            <label className="dokkan-surface flex cursor-pointer items-start gap-3 p-3 transition hover:border-[var(--brand)]">
               <input
                 type="checkbox"
                 name="taxEnabled"
                 defaultChecked={saved?.tax_enabled ?? false}
-                className="mt-1 h-4 w-4 accent-blue-600"
+                className="mt-1 h-4 w-4 accent-[var(--brand)]"
               />
               <span>
-                <span className="block text-sm font-bold text-slate-800">
+                <span className="block text-sm font-bold text-[var(--foreground)]">
                   تفعيل الضريبة
                 </span>
-                <span className="mt-1 block text-xs leading-5 text-slate-500">
+                <span className="mt-1 block text-xs leading-5 text-[var(--muted)]">
                   تفعيل خيار الضريبة في إعدادات المتجر
                 </span>
               </span>
             </label>
 
             <label className="block max-w-sm">
-              <span className={labelClass}>
+              <span className={`${labelClass} block`}>
                 نسبة الضريبة (%)
               </span>
               <input
@@ -629,7 +607,7 @@ export default function SettingsManagementPage({
                 className={inputClass}
                 dir="ltr"
               />
-              <span className="mt-1 block text-xs text-slate-400">
+              <span className="mt-1 block text-xs text-[var(--muted)]">
                 عند تفعيل الضريبة يجب إدخال نسبة من 0 إلى 100
               </span>
             </label>
@@ -641,54 +619,54 @@ export default function SettingsManagementPage({
           hidden={activeTab !== 'appearance'}
           className="space-y-4"
         >
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-700">
+          <section className={panelClass}>
+            <div className={panelHeaderClass}>
+              <div className={iconBoxClass}>
                 <Palette size={21} />
               </div>
               <div>
-                <h3 className="font-extrabold text-slate-900">
+                <h3 className="font-extrabold text-[var(--foreground)]">
                   مظهر التطبيق
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-[var(--muted)]">
                   اختر طريقة عرض دكان
                 </p>
               </div>
             </div>
 
             <div className="space-y-3 p-4 sm:p-5">
-              <p className="text-sm leading-6 text-slate-600">
+              <p className="text-sm leading-6 text-[var(--muted-strong)]">
                 يمكنك اختيار المظهر التلقائي حسب إعدادات الجهاز،
                 أو استخدام الوضع الفاتح أو الداكن.
               </p>
 
-              <div className="inline-flex max-w-full rounded-xl border border-slate-200 bg-slate-50 p-2">
+              <div className="inline-flex max-w-full rounded-xl border border-[var(--line)] bg-[var(--surface-secondary)] p-2">
                 <ThemeToggle />
               </div>
             </div>
           </section>
 
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+          <section className={panelClass}>
+            <div className={panelHeaderClass}>
+              <div className={iconBoxClass}>
                 <Bell size={21} />
               </div>
               <div>
-                <h3 className="font-extrabold text-slate-900">
+                <h3 className="font-extrabold text-[var(--foreground)]">
                   تفضيلات الإشعارات
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-[var(--muted)]">
                   إدارة التنبيهات التي تصلك من التطبيق
                 </p>
               </div>
             </div>
 
             <div className="p-4 sm:p-5">
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                <p className="text-sm font-bold text-amber-800">
+              <div className="dokkan-status-warning p-3">
+                <p className="text-sm font-bold">
                   إعدادات الإشعارات قيد التجهيز
                 </p>
-                <p className="mt-2 text-xs leading-6 text-amber-700">
+                <p className="mt-2 text-xs leading-6">
                   نظام الإشعارات يحتاج إلى ربط تفضيلات المستخدم
                   بخدمة إرسال التنبيهات. لم يتم تفعيل خيارات
                   وهمية أو حفظ تفضيلات غير مرتبطة بالنظام.
@@ -701,27 +679,25 @@ export default function SettingsManagementPage({
         {/* أمان PIN */}
         <section
           hidden={activeTab !== 'security'}
-          className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+          className={panelClass}
         >
-          <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+          <div className={panelHeaderClass}>
+            <div className={iconBoxClass}>
               <ShieldCheck size={21} />
             </div>
             <div>
-              <h3 className="font-extrabold text-slate-900">
+              <h3 className="font-extrabold text-[var(--foreground)]">
                 رمز حماية أقسام المتجر
               </h3>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-[var(--muted)]">
                 تعيين رمز PIN أو تغييره للمتجر الحالي
               </p>
             </div>
           </div>
 
           <div className="space-y-4 p-4 sm:p-5">
-            <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm leading-7 text-blue-800">
-              <p className="font-extrabold">
-                كيف تعمل حماية PIN؟
-              </p>
+            <div className="dokkan-status-info p-3 text-sm leading-7">
+              <p className="font-extrabold">كيف تعمل حماية PIN؟</p>
               <p className="mt-1">
                 الرمز خاص بهذا المتجر فقط، ويحمي التقارير
                 والمنتجات والمخزون والجرد والتحويلات بين الفروع.
@@ -734,7 +710,7 @@ export default function SettingsManagementPage({
             </div>
 
             <label className="block max-w-md">
-              <span className={labelClass}>
+              <span className={`${labelClass} block`}>
                 رمز PIN الجديد
               </span>
               <input
@@ -753,7 +729,7 @@ export default function SettingsManagementPage({
             </label>
 
             <label className="block max-w-md">
-              <span className={labelClass}>
+              <span className={`${labelClass} block`}>
                 تأكيد رمز PIN
               </span>
               <input
@@ -771,10 +747,8 @@ export default function SettingsManagementPage({
               />
             </label>
 
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-800">
-              <p className="font-extrabold">
-                تنبيه أمني
-              </p>
+            <div className="dokkan-status-warning p-3 text-xs leading-6">
+              <p className="font-extrabold">تنبيه أمني</p>
               <p className="mt-1">
                 احفظ الرمز في مكان آمن ولا تشاركه إلا مع الأشخاص
                 المصرح لهم باستخدام الأقسام المحمية. عند تغيير
@@ -784,18 +758,15 @@ export default function SettingsManagementPage({
           </div>
         </section>
 
-        <div className="sticky bottom-2 z-10 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+        <div className="sticky bottom-2 z-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-3 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
           <button
             type="submit"
             disabled={busy}
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:min-w-48"
+            className="dokkan-primary flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold shadow-sm disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:min-w-48"
           >
             {busy ? (
               <>
-                <RefreshCw
-                  size={18}
-                  className="animate-spin"
-                />
+                <RefreshCw size={18} className="animate-spin" />
                 جارٍ الحفظ...
               </>
             ) : (
