@@ -54,6 +54,9 @@ function isValidPrice(value: unknown, allowNull = false) {
   )
 }
 
+/**
+ * إزالة الخطة المجانية من البيانات المعروضة للمستخدم.
+ */
 function removeFreePlan(settings: JsonObject): JsonObject {
   const plans = isObject(settings.plans)
     ? { ...settings.plans }
@@ -67,6 +70,9 @@ function removeFreePlan(settings: JsonObject): JsonObject {
   }
 }
 
+/**
+ * التحقق من إعدادات الخطط المدفوعة والإضافات.
+ */
 function validateSettings(settings: unknown): string | null {
   if (!isObject(settings)) {
     return 'بيانات إعدادات الخطط غير صحيحة.'
@@ -199,6 +205,7 @@ function validateSettings(settings: unknown): string | null {
 /**
  * قراءة إعدادات الخطط الحالية.
  * لا تسمح القراءة إلا لمالك المنصة.
+ * لا تعرض الخطة المجانية في الواجهة.
  */
 export async function getPlatformPlanSettingsAction() {
   const { supabase } = await requirePlatformOwner()
@@ -245,7 +252,7 @@ export async function getPlatformPlanSettingsAction() {
 
 /**
  * قراءة كتالوج الخطط العام.
- * متاح للزائر دون تسجيل دخول وللمستخدم المسجل.
+ * متاح للزائر والمستخدم المسجل.
  * لا يعرض الخطة المجانية أو بيانات الإدارة الداخلية.
  */
 export async function getPublicSubscriptionPlanCatalogAction() {
@@ -322,7 +329,11 @@ export async function getPublicSubscriptionPlanCatalogAction() {
 
 /**
  * حفظ إعدادات الخطط والإضافات من لوحة مدير المنصة.
- * يتم استبعاد الخطة المجانية نهائيًا من الإعدادات المحفوظة.
+ *
+ * نحافظ على تعريف Free القديم داخل قاعدة البيانات فقط،
+ * لأن دالة SQL الحالية تشترط وجوده.
+ *
+ * لا نعرض Free في الواجهة ولا نسمح بتعديله من المحرر.
  */
 export async function updatePlatformPlanSettingsAction(input: {
   settings: unknown
@@ -334,7 +345,54 @@ export async function updatePlatformPlanSettingsAction(input: {
     throw new Error('بيانات إعدادات الخطط غير صحيحة.')
   }
 
-  const settings = removeFreePlan(input.settings)
+  if (!isObject(input.settings.plans)) {
+    throw new Error('تعريفات الخطط غير موجودة.')
+  }
+
+  /*
+   * قراءة الإعدادات الحالية من قاعدة البيانات
+   * للاحتفاظ بتعريف Free القديم دون تغييره.
+   */
+  const { data: currentData, error: currentError } =
+    await supabase.rpc(
+      'dokkan_get_platform_plan_settings'
+    )
+
+  if (currentError) {
+    console.error('[platform-plan-settings-current-read]', {
+      code: currentError.code,
+    })
+
+    throw new Error(
+      'تعذر قراءة إعدادات الخطط الحالية قبل الحفظ.'
+    )
+  }
+
+  if (
+    !isObject(currentData) ||
+    !isObject(currentData.settings) ||
+    !isObject(currentData.settings.plans) ||
+    !isObject(currentData.settings.plans.free)
+  ) {
+    throw new Error(
+      'تعريف الخطة القديمة غير موجود. لم يتم إجراء أي تعديل.'
+    )
+  }
+
+  const currentPlans = currentData.settings.plans
+
+  /*
+   * دمج الخطط المدفوعة المرسلة من المحرر
+   * مع تعريف Free القديم المحفوظ في قاعدة البيانات.
+   */
+  const settings: JsonObject = {
+    ...input.settings,
+    plans: {
+      ...input.settings.plans,
+      free: currentPlans.free,
+    },
+  }
+
   const validationError = validateSettings(settings)
 
   if (validationError) {
@@ -363,7 +421,9 @@ export async function updatePlatformPlanSettingsAction(input: {
     if (
       error.message?.toLowerCase().includes('not authorized')
     ) {
-      throw new Error('ليس لديك صلاحية تعديل إعدادات المنصة.')
+      throw new Error(
+        'ليس لديك صلاحية تعديل إعدادات المنصة.'
+      )
     }
 
     throw new Error(
@@ -378,7 +438,9 @@ export async function updatePlatformPlanSettingsAction(input: {
   } | null
 
   if (!result?.success) {
-    throw new Error('لم يتم تأكيد حفظ إعدادات الخطط.')
+    throw new Error(
+      'لم يتم تأكيد حفظ إعدادات الخطط.'
+    )
   }
 
   revalidatePath('/platform')
