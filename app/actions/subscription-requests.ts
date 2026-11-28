@@ -1,9 +1,10 @@
-
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { requireRedaContext } from '@/lib/reda-scope'
-import { requirePlatformOwner } from '@/lib/tenant-context'
+import {
+  requireSubscriptionStoreContext,
+  requirePlatformOwner,
+} from '@/lib/tenant-context'
 
 const PROOF_BUCKET = 'dokkan-subscription-proofs'
 const MAX_PROOF_SIZE = 5 * 1024 * 1024
@@ -81,6 +82,9 @@ function revalidateSubscriptionPages() {
 
 /**
  * إنشاء طلب اشتراك مبدئي.
+ *
+ * يسمح للمتجر النشط بتقديم طلب اشتراك أو ترقية،
+ * ويسمح لمالك المتجر الجديد المعلّق بتقديم طلبه الأول.
  */
 export async function createSubscriptionRequestDraftAction(input: {
   planCode: string
@@ -88,7 +92,7 @@ export async function createSubscriptionRequestDraftAction(input: {
   proofMimeType: string
   claimedAmountEgp?: number | null
 }) {
-  const context = await requireRedaContext([
+  const context = await requireSubscriptionStoreContext([
     'owner',
     'admin',
     'manager',
@@ -165,7 +169,7 @@ export async function uploadSubscriptionProofAndSubmitAction(
   requestId: string,
   file: File
 ) {
-  const context = await requireRedaContext([
+  const context = await requireSubscriptionStoreContext([
     'owner',
     'admin',
     'manager',
@@ -302,7 +306,7 @@ export async function uploadSubscriptionProofAndSubmitAction(
 export async function cancelSubscriptionRequestDraftAction(
   requestId: string
 ) {
-  const context = await requireRedaContext([
+  const context = await requireSubscriptionStoreContext([
     'owner',
     'admin',
     'manager',
@@ -403,7 +407,7 @@ export async function cancelSubscriptionRequestDraftAction(
  * تتضمن المسودات حتى يمكن استكمالها بعد إعادة فتح الصفحة.
  */
 export async function getMySubscriptionRequestsAction() {
-  const context = await requireRedaContext([
+  const context = await requireSubscriptionStoreContext([
     'owner',
     'admin',
     'manager',
