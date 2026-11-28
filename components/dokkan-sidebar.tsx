@@ -1,7 +1,5 @@
-
 'use client'
 
-import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
@@ -20,19 +18,27 @@ import {
   RotateCcw,
   ClipboardList,
   Sparkles,
-  ChevronLeft,
-  ChevronDown,
-  ChevronUp,
+  Settings2,
+  Boxes,
+  BarChart3,
+  CircleDollarSign,
   X,
 } from 'lucide-react'
 
 const navGroups = [
   {
-    title: 'الإدارة الأساسية',
+    title: 'الرئيسية',
     items: [
-      { label: 'الرئيسية', href: '/dashboard', icon: LayoutDashboard },
-      { label: 'المتاجر والفروع', href: '/stores', icon: Store },
-      { label: 'الموظفون والصلاحيات', href: '/employees', icon: UserCog },
+      { label: 'لوحة التحكم', href: '/dashboard', icon: LayoutDashboard },
+    ],
+  },
+  {
+    title: 'المبيعات وخدمة العملاء',
+    items: [
+      { label: 'نقطة البيع', href: '/pos', icon: ShoppingCart },
+      { label: 'المبيعات والفواتير', href: '/sales', icon: ReceiptText },
+      { label: 'المرتجعات والاستبدال', href: '/returns', icon: RotateCcw },
+      { label: 'العملاء', href: '/customers', icon: Users },
     ],
   },
   {
@@ -40,80 +46,46 @@ const navGroups = [
     items: [
       { label: 'المنتجات والمخزون', href: '/inventory', icon: Package },
       { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList },
-      {
-        label: 'التحويلات بين الفروع',
-        href: '/transfers',
-        icon: ArrowLeftRight,
-      },
+      { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight },
     ],
   },
   {
-    title: 'المبيعات والعملاء',
+    title: 'المشتريات والمصروفات',
     items: [
-      { label: 'نقطة البيع POS', href: '/pos', icon: ShoppingCart },
-      { label: 'المبيعات والفواتير', href: '/sales', icon: ReceiptText },
-      {
-        label: 'المرتجعات والاستبدال',
-        href: '/returns',
-        icon: RotateCcw,
-      },
-      { label: 'العملاء', href: '/customers', icon: Users },
-    ],
-  },
-  {
-    title: 'المشتريات والمالية',
-    items: [
-      { label: 'الموردون', href: '/suppliers', icon: Truck },
       { label: 'المشتريات ومدفوعات الموردين', href: '/purchases', icon: Truck },
+      { label: 'الموردون', href: '/suppliers', icon: Boxes },
       { label: 'المصروفات', href: '/expenses', icon: WalletCards },
-      { label: 'التقارير والأرباح', href: '/reports', icon: BarChart3 },
     ],
   },
   {
-    title: 'الاشتراك والإعدادات',
+    title: 'إدارة المتجر',
     items: [
+      { label: 'المتاجر والفروع', href: '/stores', icon: Store },
+      { label: 'الموظفون والصلاحيات', href: '/employees', icon: UserCog },
+    ],
+  },
+  {
+    title: 'التقارير والمتابعة',
+    items: [
+      { label: 'التقارير والأرباح', href: '/reports', icon: BarChart3 },
+      { label: 'سجل العمليات', href: '/audit-log', icon: ClipboardList },
+    ],
+  },
+  {
+    title: 'الإعدادات والاشتراك',
+    items: [
+      { label: 'إعدادات المتجر والفواتير', href: '/settings', icon: Settings2 },
       { label: 'اشتراكي وخطتي', href: '/subscription', icon: CreditCard },
       { label: 'الخطط والأسعار', href: '/pricing', icon: Sparkles },
-      { label: 'سجل العمليات', href: '/audit-log', icon: ClipboardList },
-      { label: 'إعدادات المتجر والفواتير', href: '/settings', icon: Store },
     ],
   },
 ]
-
-const ORDER_STORAGE_KEY = 'dokkan-sidebar-group-order'
-
-type NavGroup = (typeof navGroups)[number]
 
 type DokkanSidebarProps = {
   mobile?: boolean
   onClose?: () => void
   user: {
     storeName: string | null
-  }
-}
-
-function getSavedGroupOrder(): NavGroup[] {
-  try {
-    const saved = localStorage.getItem(ORDER_STORAGE_KEY)
-
-    if (!saved) return navGroups
-
-    const titles = JSON.parse(saved)
-
-    if (!Array.isArray(titles)) return navGroups
-
-    const ordered = titles
-      .filter((title): title is string => typeof title === 'string')
-      .map((title) => navGroups.find((group) => group.title === title))
-      .filter((group): group is NavGroup => Boolean(group))
-
-    const missing = navGroups.filter(
-      (group) => !ordered.some((item) => item.title === group.title)
-    )
-
-    return [...ordered, ...missing]
-  } catch {
-    return navGroups
   }
 }
 
@@ -137,236 +109,151 @@ export default function DokkanSidebar({
 }: DokkanSidebarProps) {
   const pathname = usePathname()
 
-  const [collapsedGroups, setCollapsedGroups] = useState<
-    Record<string, boolean>
-  >({})
-
-  const [orderedGroups, setOrderedGroups] = useState<NavGroup[]>(navGroups)
-
-  useEffect(() => {
-    setOrderedGroups(getSavedGroupOrder())
-  }, [])
-
-  function toggleGroup(title: string) {
-    setCollapsedGroups((current) => ({
-      ...current,
-      [title]: !current[title],
-    }))
-  }
-
-  function moveGroup(index: number, direction: -1 | 1) {
-    const targetIndex = index + direction
-
-    if (targetIndex < 0 || targetIndex >= orderedGroups.length) return
-
-    const next = [...orderedGroups]
-    const currentGroup = next[index]
-
-    next[index] = next[targetIndex]
-    next[targetIndex] = currentGroup
-
-    setOrderedGroups(next)
-
-    try {
-      localStorage.setItem(
-        ORDER_STORAGE_KEY,
-        JSON.stringify(next.map((group) => group.title))
-      )
-    } catch {
-      // يظل الترتيب فعالًا في الصفحة الحالية إذا تعذر حفظه.
-    }
-  }
-
   return (
     <aside
       className={`${
         mobile
-          ? 'fixed inset-y-0 right-0 z-50 w-[min(20rem,85vw)] shadow-2xl'
+          ? 'fixed inset-y-0 right-0 z-50 w-[min(21rem,88vw)] shadow-2xl'
           : 'sticky top-0 hidden h-screen w-72 shrink-0 border-l border-[var(--line)] lg:block'
       } bg-[var(--sidebar)] text-[var(--foreground)]`}
     >
       <div className="flex h-full min-h-0 flex-col">
-        {/* Brand */}
-        <div className="flex shrink-0 items-center justify-between border-b border-[var(--line)] px-5 py-5 sm:px-6">
-          <Link
-            href="/dashboard"
-            onClick={onClose}
-            className="flex min-w-0 items-center gap-3"
-          >
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--navy)] text-xl font-extrabold text-white shadow-sm">
-              د
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xl font-extrabold tracking-tight text-[var(--navy)]">
-                  دكان
-                </span>
-                <span className="text-sm font-bold text-[var(--brand)]">
-                  Dokkan
-                </span>
-              </div>
-              <p className="text-xs text-[var(--muted)]">
-                إدارة متجرك بذكاء
-              </p>
-            </div>
-          </Link>
-
-          {mobile && (
-            <button
-              type="button"
+        <div className="shrink-0 border-b border-[var(--line)] px-5 py-5">
+          <div className="flex items-center justify-between gap-3">
+            <Link
+              href="/dashboard"
               onClick={onClose}
-              aria-label="إغلاق القائمة"
-              className="flex size-10 shrink-0 items-center justify-center rounded-xl text-[var(--muted)] transition hover:bg-[var(--surface-secondary)]"
+              className="flex min-w-0 items-center gap-3"
             >
-              <X size={21} />
-            </button>
-          )}
-        </div>
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--navy)] text-xl font-extrabold text-white shadow-sm">
+                د
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xl font-extrabold tracking-tight text-[var(--navy)]">
+                    دكان
+                  </span>
+                  <span className="text-sm font-bold text-[var(--brand)]">
+                    Dokkan
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[var(--muted)]">
+                  نظام إدارة متجرك
+                </p>
+              </div>
+            </Link>
 
-        {/* Current store */}
-        <div className="mx-4 mt-5 shrink-0 rounded-2xl border border-[var(--line)] bg-[var(--surface-secondary)] px-3 py-3">
-          <p className="text-xs text-[var(--muted)]">
-            المتجر الحالي
-          </p>
+            {mobile && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="إغلاق القائمة"
+                className="flex size-10 shrink-0 items-center justify-center rounded-xl text-[var(--muted)] transition hover:bg-[var(--surface-secondary)]"
+              >
+                <X size={20} />
+              </button>
+            )}
+          </div>
 
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-sm font-bold text-[var(--foreground)]">
-              {user.storeName || 'لم يتم تحديد متجر'}
-            </span>
-            <ChevronLeft
-              size={18}
-              className="shrink-0 text-[var(--muted)]"
-            />
+          <div className="mt-5 rounded-2xl border border-[var(--line)] bg-[var(--surface-secondary)] p-3">
+            <div className="flex items-center gap-2">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand)]">
+                <Store size={18} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-medium text-[var(--muted)]">
+                  المتجر الحالي
+                </p>
+                <p className="mt-1 truncate text-sm font-bold text-[var(--foreground)]">
+                  {user.storeName || 'لم يتم تحديد متجر'}
+                </p>
+              </div>
+              <span className="size-2 shrink-0 rounded-full bg-emerald-500" aria-label="المتجر محدد" />
+            </div>
           </div>
         </div>
 
-        {/* Navigation */}
         <nav
           aria-label="القائمة الرئيسية"
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-5 sm:px-4"
+          className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-4"
         >
-          {orderedGroups.map((group, index) => {
-            const isCollapsed = Boolean(collapsedGroups[group.title])
-
-            return (
+          <div className="space-y-5">
+            {navGroups.map((group, groupIndex) => (
               <section key={group.title}>
-                <div className="mb-2 flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup(group.title)}
-                    aria-expanded={!isCollapsed}
-                    className="flex min-h-10 min-w-0 flex-1 items-center justify-between rounded-lg px-3 py-2 text-right transition hover:bg-[var(--surface-secondary)]"
-                  >
-                    <span className="truncate text-xs font-extrabold tracking-wide text-[var(--muted)]">
-                      {group.title}
-                    </span>
-
-                    {isCollapsed ? (
-                      <ChevronLeft
-                        size={16}
-                        className="shrink-0 text-[var(--muted)]"
-                      />
-                    ) : (
-                      <ChevronDown
-                        size={16}
-                        className="shrink-0 text-[var(--muted)]"
-                      />
-                    )}
-                  </button>
-
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() => moveGroup(index, -1)}
-                      disabled={index === 0}
-                      aria-label={`نقل ${group.title} لأعلى`}
-                      title="تحريك لأعلى"
-                      className="flex size-8 items-center justify-center rounded-lg text-[var(--muted)] transition hover:bg-[var(--brand-soft)] hover:text-[var(--brand)] disabled:cursor-not-allowed disabled:opacity-25"
-                    >
-                      <ChevronUp size={16} />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => moveGroup(index, 1)}
-                      disabled={index === orderedGroups.length - 1}
-                      aria-label={`نقل ${group.title} لأسفل`}
-                      title="تحريك لأسفل"
-                      className="flex size-8 items-center justify-center rounded-lg text-[var(--muted)] transition hover:bg-[var(--brand-soft)] hover:text-[var(--brand)] disabled:cursor-not-allowed disabled:opacity-25"
-                    >
-                      <ChevronDown size={16} />
-                    </button>
-                  </div>
+                <div className="mb-2 flex items-center gap-2 px-3">
+                  <span className="h-px w-3 rounded-full bg-[var(--brand)] opacity-60" />
+                  <h2 className="text-[11px] font-extrabold tracking-wide text-[var(--muted)]">
+                    {group.title}
+                  </h2>
                 </div>
 
-                {!isCollapsed && (
-                  <div className="space-y-1">
-                    {group.items.map(({ label, href, icon: Icon }) => {
-                      const active = isActivePath(pathname, href)
+                <div className="space-y-1">
+                  {group.items.map(({ label, href, icon: Icon }) => {
+                    const active = isActivePath(pathname, href)
 
-                      return (
-                        <Link
-                          key={href}
-                          href={href}
-                          onClick={onClose}
-                          aria-current={active ? 'page' : undefined}
-                          className={`relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition ${
+                    return (
+                      <Link
+                        key={href}
+                        href={href}
+                        onClick={onClose}
+                        aria-current={active ? 'page' : undefined}
+                        className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-150 ${
+                          active
+                            ? 'bg-[var(--brand-soft)] font-extrabold text-[var(--brand)] shadow-sm'
+                            : 'font-semibold text-[var(--muted-strong)] hover:bg-[var(--surface-secondary)] hover:text-[var(--brand)]'
+                        }`}
+                      >
+                        {active && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-[var(--brand)]"
+                          />
+                        )}
+                        <span
+                          className={`flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
                             active
-                              ? 'bg-[var(--brand-soft)] text-[var(--brand)] shadow-sm'
-                              : 'text-[var(--muted-strong)] hover:bg-[var(--surface-secondary)] hover:text-[var(--brand)]'
+                              ? 'bg-[var(--surface)] text-[var(--brand)]'
+                              : 'bg-transparent text-[var(--muted)] group-hover:bg-[var(--surface)] group-hover:text-[var(--brand)]'
                           }`}
                         >
-                          {active && (
-                            <span
-                              aria-hidden="true"
-                              className="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-[var(--brand)]"
-                            />
-                          )}
-
-                          <Icon
-                            size={20}
-                            strokeWidth={active ? 2.4 : 2}
-                            className="shrink-0"
-                          />
-
-                          <span className="min-w-0 flex-1 leading-6">
-                            {label}
-                          </span>
-                        </Link>
-                      )
-                    })}
-                  </div>
+                          <Icon size={19} strokeWidth={active ? 2.4 : 2} />
+                        </span>
+                        <span className="min-w-0 flex-1 leading-5">{label}</span>
+                      </Link>
+                    )
+                  })}
+                </div>
+                {groupIndex < navGroups.length - 1 && (
+                  <div className="mx-3 mt-4 border-b border-[var(--line)] opacity-60" />
                 )}
               </section>
-            )
-          })}
+            ))}
+          </div>
         </nav>
 
-        {/* Subscription shortcut */}
         <div className="shrink-0 border-t border-[var(--line)] p-4">
           <Link
             href="/subscription"
             onClick={onClose}
-            className="block rounded-2xl border border-[var(--line)] bg-[var(--surface-secondary)] p-3 transition hover:border-[var(--brand)] hover:bg-[var(--brand-soft)]"
+            className="group block rounded-2xl border border-[var(--line)] bg-[var(--surface-secondary)] p-3 transition hover:border-[var(--brand)] hover:bg-[var(--brand-soft)]"
           >
-            <div className="flex items-center gap-2 text-[var(--brand)]">
-              <CreditCard size={18} />
-              <p className="text-sm font-bold">
-                إدارة الاشتراك والخطة
-              </p>
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--brand)]">
+                <CircleDollarSign size={18} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-[var(--foreground)]">
+                  باقتك واشتراكك
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--muted)]">
+                  إدارة تفاصيل الخطة
+                </p>
+              </div>
             </div>
-
-            <p className="mt-2 text-xs text-[var(--muted)]">
-              عرض تفاصيل خطتك واشتراكك
-            </p>
           </Link>
-
-          <div className="mt-3">
-            <p className="px-1 text-center text-xs text-[var(--muted)]">
-              دكان | Dokkan
-            </p>
-          </div>
+          <p className="mt-3 text-center text-[11px] font-medium text-[var(--muted)]">
+            دكان | Dokkan
+          </p>
         </div>
       </div>
     </aside>
