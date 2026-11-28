@@ -301,7 +301,26 @@ export default function ReturnsManagementPage({
   const pendingRequests = requests.filter((request) => request.status === 'pending')
   const totalReturnQuantity = saleItems.reduce((sum, item) => sum + item.available, 0)
   const hasReturnQuantities = saleItems.some((item) => Number(returnQuantities[item.variantId] || 0) > 0)
-  const hasExchangeQuantities = availableExchangeProducts.some((product) => Number(exchangeQuantities[product.id] || 0) > 0)
+  // Preserve selected alternatives when the cashier changes the search filter.
+  const selectedExchangeProducts = useMemo(() => {
+    if (!selectedSale) return []
+    return exchangeProducts
+      .filter((product) => Number(exchangeQuantities[product.id] || 0) > 0)
+      .map((product) => ({
+        ...product,
+        selectedQuantity: Number(exchangeQuantities[product.id] || 0),
+        availableStock: Number(product.stockByBranch?.[selectedSale.branch_id] || 0),
+      }))
+  }, [exchangeProducts, exchangeQuantities, selectedSale])
+  const hasExchangeQuantities = selectedExchangeProducts.length > 0
+  const selectedExchangeTotal = selectedExchangeProducts.reduce(
+    (total, product) => total + product.selectedQuantity * Number(product.price || 0),
+    0
+  )
+  const selectedReturnQuantity = saleItems.reduce(
+    (total, item) => total + Math.max(0, Number(returnQuantities[item.variantId] || 0)),
+    0
+  )
 
   function resetForm() {
     setReturnQuantities({})
@@ -363,10 +382,10 @@ export default function ReturnsManagementPage({
           refundMethod, notes, idempotencyKey: makeIdempotencyKey(),
         }
       } else {
-        const exchangeItems = availableExchangeProducts.map((product) => ({
-          variantId: product.id, quantity: Number(exchangeQuantities[product.id] || 0),
-          available: Number(product.stockByBranch?.[selectedSale.branch_id] || 0),
-        })).filter((item) => item.quantity > 0)
+        const exchangeItems = selectedExchangeProducts.map((product) => ({
+          variantId: product.id, quantity: product.selectedQuantity,
+          available: product.availableStock,
+        }))
         if (!exchangeItems.length) { setMessage('حدد صنفًا بديلًا واحدًا على الأقل'); return }
         if (exchangeItems.some((item) => !Number.isFinite(item.quantity) || item.quantity <= 0 || item.quantity > item.available)) {
           setMessage('راجع كميات الأصناف البديلة المتاحة بالمخزون'); return
@@ -413,6 +432,7 @@ export default function ReturnsManagementPage({
       setReturnQuantities({})
       setReturnConditions({})
       setExchangeQuantities({})
+      setExchangeSearch('')
       setNotes('')
       router.refresh()
     } catch {
@@ -580,9 +600,10 @@ export default function ReturnsManagementPage({
         </div>
 
         {selectedSale && <>
-          <div className="mb-5 grid gap-3 sm:grid-cols-3">
+          <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">إجمالي الفاتورة</p><p className="mt-2 font-extrabold">{money(Number(selectedSale.total))}</p></div>
             <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">المبلغ المدفوع</p><p className="mt-2 font-extrabold">{money(Number(selectedSale.amount_paid))}</p></div>
+            <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">المبلغ المتبقي</p><p className="mt-2 font-extrabold">{money(Number(selectedSale.remaining))}</p></div>
             <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">الكميات المتاحة للمرتجع</p><p className="mt-2 font-extrabold">{totalReturnQuantity}</p></div>
           </div>
           <div className="mb-4 flex items-center gap-2"><Package className="text-slate-600" /><h4 className="font-extrabold">أصناف الفاتورة</h4></div>
@@ -615,7 +636,20 @@ export default function ReturnsManagementPage({
                   <div className="self-center"><label className="mb-1 block text-xs font-bold text-slate-500">كمية البديل</label><input type="number" min="0" max={stock} step="0.01" disabled={Boolean(pendingAttempt) || loading} value={exchangeQuantities[product.id] || ''} onChange={(e) => updateExchangeQuantity(product.id, e.target.value)} placeholder="0" className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-center outline-none focus:border-slate-400 disabled:bg-slate-100" /></div>
                 </div>
               })}
-            </div>
+            </div>}
+            {selectedExchangeProducts.length > 0 && <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="font-extrabold">الأصناف البديلة المختارة</h5>
+                <span className="text-sm font-extrabold">إجمالي قيمة البدائل: {money(selectedExchangeTotal)}</span>
+              </div>
+              <div className="mt-3 space-y-2">
+                {selectedExchangeProducts.map((product) => <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 py-2 text-sm last:border-0">
+                  <span>{product.name} × {product.selectedQuantity}</span>
+                  <span className="font-bold">{money(product.selectedQuantity * Number(product.price || 0))}</span>
+                </div>)}
+              </div>
+              <p className="mt-3 text-xs leading-6 text-slate-500">قيمة البدائل للمعاينة فقط. فرق السعر النهائي يُحسب داخل قاعدة البيانات اعتمادًا على قيمة الأصناف المرتجعة والفاتورة والمرتجعات السابقة، ثم يتم تحصيله أو رده بالطريقة المحددة.</p>
+            </div>}
           </div>}
 
           <div className="mt-6 border-t border-slate-100 pt-5">
@@ -632,8 +666,15 @@ export default function ReturnsManagementPage({
                 <input value={pendingAttempt?.notes ?? notes} disabled={Boolean(pendingAttempt) || loading} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="سبب الإرجاع أو الاستبدال..." className={`${inputClass} mt-2 font-normal`} /></label>
             </div>
             <p className="mt-4 rounded-xl bg-slate-100 p-3 text-xs leading-6 text-slate-700">
-              عند التأكيد ينفذ الكاشير العملية مباشرة. الصنف الصالح للبيع يعود إلى مخزون الفرع، أما التالف فيسجل كمرتجع تالف دون إضافته إلى المخزون المتاح. وفي الاستبدال يتم التحقق من مخزون البديل وتسوية فرق السعر داخل العملية.
+              عند التأكيد ينفذ الكاشير العملية مباشرة دون انتظار موافقة مدير. الصنف الصالح للبيع يعود إلى مخزون الفرع، أما التالف فيسجل كمرتجع تالف دون إضافته إلى المخزون المتاح. وفي الاستبدال يعاد التحقق من مخزون البديل داخل قاعدة البيانات، ويُحسب فرق السعر النهائي وتتم تسويته ضمن نفس العملية.
             </p>
+            {(hasReturnQuantities || (operationType === 'exchange' && hasExchangeQuantities)) && <div className="mt-3 rounded-xl border border-slate-200 p-3 text-sm">
+              <p className="font-extrabold">ملخص قبل التنفيذ</p>
+              <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-slate-600">
+                <span>كمية المرتجع: <b className="text-slate-900">{selectedReturnQuantity}</b></span>
+                {operationType === 'exchange' && <><span>عدد أصناف البديل: <b className="text-slate-900">{selectedExchangeProducts.length}</b></span><span>قيمة البدائل: <b className="text-slate-900">{money(selectedExchangeTotal)}</b></span></>}
+              </div>
+            </div>}
             {pendingAttempt && <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm leading-6 text-orange-800">توجد محاولة تنفيذ لم يتم تأكيد نتيجتها بعد. أعد المحاولة بنفس العملية ولا تنشئ عملية جديدة.</div>}
             {message && <div className="mt-4 flex items-center gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700"><AlertCircle size={18} />{message}</div>}
             {success && <div className="mt-4 flex items-center gap-2 rounded-xl bg-green-50 p-3 text-sm text-green-700"><CheckCircle2 size={18} />{success}</div>}
