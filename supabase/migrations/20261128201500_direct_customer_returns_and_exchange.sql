@@ -18,62 +18,49 @@ alter table public.dokkan_sale_return_items
 do $migration$
 declare
   v_definition text;
-  v_old_role text := $old$
-  IF NOT (
-    private.dokkan_has_role(v_request.store_id, ARRAY['owner']::text[])
-    OR (
-      private.dokkan_has_role(v_request.store_id, ARRAY['manager']::text[])
-      AND private.dokkan_can_branch(v_request.branch_id)
-    )
-  ) THEN
-    RAISE EXCEPTION 'not authorized to decide exchange request';
-  END IF;
-$old$;
-  v_new_role text := $new$
-  IF NOT (
-    private.dokkan_has_role(v_request.store_id, ARRAY['owner']::text[])
-    OR (
-      private.dokkan_has_role(v_request.store_id, ARRAY['manager']::text[])
-      AND private.dokkan_can_branch(v_request.branch_id)
-    )
-    OR (
-      private.dokkan_has_role(v_request.store_id, ARRAY['admin', 'cashier']::text[])
-      AND private.dokkan_can_branch(v_request.branch_id)
-    )
-  ) THEN
-    RAISE EXCEPTION 'not authorized to decide exchange request';
-  END IF;
-$new$;
-  v_old_stock text := $old$
-    SELECT coalesce(sum(quantity), 0)
-    INTO v_returned_for_variant
-    FROM public.dokkan_sale_return_request_items
-    WHERE request_id = v_request.id
-      AND product_variant_id = v_item.product_variant_id;
-$old$;
-  v_new_stock text := $new$
-    SELECT coalesce(sum(quantity), 0)
-    INTO v_returned_for_variant
-    FROM public.dokkan_sale_return_request_items
-    WHERE request_id = v_request.id
-      AND product_variant_id = v_item.product_variant_id
-      AND item_condition <> 'damaged';
-$new$;
+  v_role_expression text :=
+    'private.dokkan_has_role(v_request.store_id, ARRAY[''manager'']::text[])';
+  v_role_replacement text :=
+    'private.dokkan_has_role(v_request.store_id, ARRAY[''manager'', ''admin'', ''cashier'']::text[])';
+  v_returned_query_pos integer;
+  v_variant_filter_pos integer;
+  v_old_filter text := 'AND product_variant_id = v_item.product_variant_id;';
+  v_new_filter text := 'AND product_variant_id = v_item.product_variant_id' ||
+                       chr(10) || '      AND item_condition <> ''damaged'';';
 begin
   v_definition := pg_get_functiondef(
     'public.dokkan_decide_sale_exchange(uuid,text,text,text)'::regprocedure
   );
 
-  if position(v_old_role in v_definition) = 0 then
-    raise exception 'Could not safely locate exchange authorization block; migration stopped';
+  -- Extend the existing branch-scoped manager authorization to admin/cashier.
+  if position(v_role_expression in v_definition) = 0 then
+    raise exception 'Could not safely locate manager role expression; migration stopped';
   end if;
 
-  if position(v_old_stock in v_definition) = 0 then
-    raise exception 'Could not safely locate exchange stock calculation; migration stopped';
+  v_definition := replace(v_definition, v_role_expression, v_role_replacement);
+
+  -- Add the damaged-item exclusion only to the returned-quantity query used
+  -- when calculating replacement stock for this exchange.
+  v_returned_query_pos := position('INTO v_returned_for_variant' in v_definition);
+
+  if v_returned_query_pos = 0 then
+    raise exception 'Could not safely locate returned-quantity stock query; migration stopped';
   end if;
 
-  v_definition := replace(v_definition, v_old_role, v_new_role);
-  v_definition := replace(v_definition, v_old_stock, v_new_stock);
+  v_variant_filter_pos := position(v_old_filter in substring(v_definition from v_returned_query_pos));
+
+  if v_variant_filter_pos = 0 then
+    raise exception 'Could not safely locate replacement stock variant filter; migration stopped';
+  end if;
+
+  v_variant_filter_pos := v_returned_query_pos + v_variant_filter_pos - 1;
+
+  v_definition := overlay(
+    v_definition
+    placing v_new_filter
+    from v_variant_filter_pos
+    for length(v_old_filter)
+  );
 
   execute v_definition;
 end;
