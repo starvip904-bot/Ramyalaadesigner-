@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useMemo, useState, useTransition } from 'react'
@@ -700,7 +699,7 @@ export default function ProductInventoryPage({
           type="button"
           onClick={openCreate}
           disabled={busy}
-          className="flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[#2563eb] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#1d4ed8] disabled:opacity-50 sm:w-auto"
+          className="dokkan-primary flex w-full shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold shadow-sm transition disabled:opacity-50 sm:w-auto"
         >
           <Plus size={19} />
           إضافة منتج
@@ -913,7 +912,7 @@ export default function ProductInventoryPage({
                           quantity: '',
                         })
                       }
-                      className="w-full shrink-0 rounded-xl bg-[#2563eb] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#1d4ed8] sm:w-auto"
+                      className="dokkan-primary w-full shrink-0 rounded-xl px-3 py-2.5 text-xs font-bold transition sm:w-auto"
                     >
                       تسجيل حركة
                     </button>
