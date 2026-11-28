@@ -16,9 +16,9 @@ async function getAuthorizedStore(storeId: string) {
     throw new Error('STORE_ACCESS_DENIED')
   }
 
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
-  return context
+  return { context, pinTokenHash }
 }
 
 function generateVariantSku() {
@@ -53,7 +53,7 @@ export async function createProductAction(input: {
   price: number
   cost: number
 }) {
-  const context = await getAuthorizedStore(input.storeId)
+  const { context, pinTokenHash } = await getAuthorizedStore(input.storeId)
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_create_product',
@@ -68,6 +68,7 @@ export async function createProductAction(input: {
       variant_color: input.color?.trim() || null,
       variant_price: input.price,
       variant_cost: input.cost,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -104,7 +105,7 @@ export async function createProductWithVariantsAction(input: {
   brand?: string
   variants: ProductVariantInput[]
 }) {
-  const context = await getAuthorizedStore(input.storeId)
+  const { context, pinTokenHash } = await getAuthorizedStore(input.storeId)
 
   if (
     !input.name.trim() ||
@@ -147,6 +148,7 @@ export async function createProductWithVariantsAction(input: {
       product_category: input.category.trim(),
       product_brand: input.brand?.trim() || null,
       variants,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -173,9 +175,7 @@ export async function createProductWithInitialStockAction(input: {
   brand?: string
   variants: ProductVariantWithStockInput[]
 }) {
-  const context = await getAuthorizedStore(input.storeId)
-
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const { context, pinTokenHash } = await getAuthorizedStore(input.storeId)
 
   await requireRedaBranch(input.branchId)
 
@@ -254,7 +254,7 @@ export async function addProductVariantAction(input: {
   price: number
   cost: number
 }) {
-  const context = await getAuthorizedStore(input.storeId)
+  const { context, pinTokenHash } = await getAuthorizedStore(input.storeId)
 
   if (!input.productId?.trim()) {
     throw new Error('يجب تحديد المنتج.')
@@ -283,6 +283,7 @@ export async function addProductVariantAction(input: {
       variant_color: input.color?.trim() || null,
       variant_price: price,
       variant_cost: cost,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -303,7 +304,7 @@ export async function updateProductVariantAction(
   input: { id: string } & ProductVariantInput
 ) {
   const context = await requireRedaContext()
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   const { error } = await context.supabase.rpc(
     'dokkan_update_product_variant',
@@ -315,6 +316,7 @@ export async function updateProductVariantAction(
       variant_color: input.color?.trim() || null,
       variant_price: input.price,
       variant_cost: input.cost,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -337,7 +339,7 @@ export async function updateProductAction(input: {
   status: 'active' | 'inactive'
 }) {
   const context = await requireRedaContext()
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   const { error } = await context.supabase.rpc(
     'dokkan_update_product',
@@ -347,6 +349,7 @@ export async function updateProductAction(input: {
       product_category: input.category.trim(),
       product_brand: input.brand?.trim() || null,
       product_status: input.status,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -362,7 +365,7 @@ export async function recordInventoryMovementAction(input: {
   type: 'opening' | 'adjustment'
   quantity: number
 }) {
-  const context = await getAuthorizedStore(input.storeId)
+  const { context, pinTokenHash } = await getAuthorizedStore(input.storeId)
 
   await requireRedaBranch(input.branchId)
 
@@ -383,6 +386,7 @@ export async function recordInventoryMovementAction(input: {
       movement: input.type,
       movement_quantity: input.quantity,
       target_reference_id: null,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
