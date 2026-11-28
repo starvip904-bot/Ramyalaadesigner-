@@ -6,12 +6,11 @@ import { Check, ChevronLeft, Crown, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 
 type PlanCode =
-  | 'free'
   | 'basic'
   | 'professional'
   | 'enterprise'
 
-type PlanAccent = 'slate' | 'blue' | 'purple' | 'violet'
+type PlanAccent = 'blue' | 'purple' | 'violet'
 
 type PlanData = {
   code: string
@@ -40,21 +39,21 @@ type SubscriptionCatalog = {
 }
 
 const PLAN_ORDER: PlanCode[] = [
-  'free',
   'basic',
   'professional',
   'enterprise',
 ]
 
 const descriptions: Record<PlanCode, string> = {
-  free: 'ابدأ بإدارة متجرك واختبر أساسيات Dokkan دون أي رسوم اشتراك.',
-  basic: 'للمتاجر النامية التي تحتاج إلى إدارة أكثر احترافية للمبيعات والمخزون.',
-  professional: 'للمتاجر المتوسعة التي تحتاج إلى تحكم مالي وإداري متقدم.',
-  enterprise: 'حلول مرنة ومخصصة للأنشطة الكبيرة والمتاجر متعددة الفروع.',
+  basic:
+    'للمتاجر النامية التي تحتاج إلى إدارة أكثر احترافية للمبيعات والمخزون.',
+  professional:
+    'للمتاجر المتوسعة التي تحتاج إلى تحكم مالي وإداري متقدم.',
+  enterprise:
+    'حلول مرنة ومخصصة للأنشطة الكبيرة والمتاجر متعددة الفروع.',
 }
 
 const accents: Record<PlanCode, PlanAccent> = {
-  free: 'slate',
   basic: 'blue',
   professional: 'purple',
   enterprise: 'violet',
@@ -187,7 +186,6 @@ function getLimits(plan: PlanData) {
 
 function accentClasses(accent: PlanAccent) {
   return {
-    slate: 'border-slate-200',
     blue: 'border-blue-300',
     purple: 'border-violet-300',
     violet: 'border-purple-300',
@@ -199,8 +197,6 @@ function formatPrice(
   currencyLabel: string
 ) {
   if (value === null) return 'حسب الاتفاق'
-
-  if (value === 0) return 'مجانًا'
 
   return `${value.toLocaleString('ar-EG')} ${currencyLabel}`
 }
@@ -223,7 +219,7 @@ function getAnnualSaving(plan: PlanData) {
 export const plans: PlanData[] = []
 
 export function PlanGrid({
-  currentPlan = 'free',
+  currentPlan = '',
   catalog,
 }: {
   currentPlan?: string
@@ -295,11 +291,10 @@ export function PlanGrid({
           لا توجد بيانات خطط متاحة حاليًا. يرجى المحاولة مرة أخرى لاحقًا.
         </div>
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {planDefinitions.map((plan) => {
             const code = plan.code as PlanCode
             const isCurrent = plan.code === currentPlan
-            const isFree = code === 'free'
             const isEnterprise = code === 'enterprise'
 
             const price =
@@ -353,13 +348,11 @@ export function PlanGrid({
                   </div>
 
                   <p className="mt-2 text-xs font-bold text-slate-500">
-                    {isFree
-                      ? billingCycles.lifetime ?? 'مدى الحياة - بدون تجديد'
-                      : isEnterprise
-                        ? 'تسعير يناسب احتياجات نشاطك'
-                        : billing === 'annual'
-                          ? 'للسنة كاملة'
-                          : 'لكل شهر'}
+                    {isEnterprise
+                      ? 'تسعير يناسب احتياجات نشاطك'
+                      : billing === 'annual'
+                        ? 'للسنة كاملة'
+                        : 'لكل شهر'}
                   </p>
 
                   {billing === 'annual' && saving > 0 && (
@@ -415,29 +408,19 @@ export function PlanGrid({
                   </ul>
                 </div>
 
-                {isFree ? (
-                  <Link
-                    href="/subscription"
-                    className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-100"
-                  >
-                    إدارة الخطة المجانية
-                    <ChevronLeft size={17} />
-                  </Link>
-                ) : (
-                  <Link
-                    href={`/subscription?plan=${encodeURIComponent(plan.code)}&cycle=${billing}`}
-                    className={`mt-6 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white transition ${
-                      code === 'professional'
-                        ? 'bg-violet-600 hover:bg-violet-700'
-                        : 'bg-blue-600 hover:bg-blue-700'
-                    }`}
-                  >
-                    {isEnterprise
-                      ? 'تواصل لطلب خطة مخصصة'
-                      : 'طلب الاشتراك'}
-                    <ChevronLeft size={17} />
-                  </Link>
-                )}
+                <Link
+                  href={`/subscription?plan=${encodeURIComponent(plan.code)}&cycle=${billing}`}
+                  className={`mt-6 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white transition ${
+                    code === 'professional'
+                      ? 'bg-violet-600 hover:bg-violet-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
+                >
+                  {isEnterprise
+                    ? 'تواصل لطلب خطة مخصصة'
+                    : 'طلب الاشتراك'}
+                  <ChevronLeft size={17} />
+                </Link>
               </article>
             )
           })}
