@@ -20,7 +20,6 @@ import {
   Sparkles,
   Settings2,
   Boxes,
-  BarChart3,
   CircleDollarSign,
   X,
 } from 'lucide-react'
