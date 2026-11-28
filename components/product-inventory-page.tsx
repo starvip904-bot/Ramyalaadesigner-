@@ -1,3 +1,4 @@
+
 'use client'
 
 import { useMemo, useState, useTransition } from 'react'
@@ -126,6 +127,7 @@ const emptyVariant = (): VariantDraft => ({
   cost: 0,
   initialQuantity: 0,
 })
+
 const EAN_L = [
   '0001101', '0011001', '0010011', '0111101', '0100011',
   '0110001', '0101111', '0111011', '0110111', '0001011',
@@ -1423,7 +1425,7 @@ export default function ProductInventoryPage({
                 type="button"
                 disabled={busy}
                 onClick={saveMovement}
-                className="rounded-xl bg-[#2563eb] px-5 py-3 text-sm font-bold text-white disabled:opacity-50"
+                className="dokkan-primary rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-50"
               >
                 {busy ? 'جارٍ التسجيل...' : 'تسجيل الحركة'}
               </button>
