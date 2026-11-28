@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
@@ -32,7 +31,8 @@ export async function getTenantContext() {
       dokkan_stores (
         id,
         name,
-        status
+        status,
+        subscription_status
       )
     `)
     .eq('user_id', user.id)
@@ -58,9 +58,7 @@ function getRelatedStore(membership: any) {
     : related ?? null
 }
 
-export async function requireCurrentStoreContext(roles?: string[]) {
-  const context = await getTenantContext()
-
+function getSingleMembership(context: Awaited<ReturnType<typeof getTenantContext>>) {
   if (context.memberships.length === 0) {
     throw new Error('STORE_MEMBERSHIP_REQUIRED')
   }
@@ -69,7 +67,12 @@ export async function requireCurrentStoreContext(roles?: string[]) {
     throw new Error('MULTIPLE_ACTIVE_STORE_MEMBERSHIPS')
   }
 
-  const membership = context.memberships[0]
+  return context.memberships[0]
+}
+
+export async function requireCurrentStoreContext(roles?: string[]) {
+  const context = await getTenantContext()
+  const membership = getSingleMembership(context)
   const store = getRelatedStore(membership)
 
   if (!store || store.status !== 'active') {
@@ -86,6 +89,55 @@ export async function requireCurrentStoreContext(roles?: string[]) {
     store,
     storeId: membership.store_id,
     storeName: store.name,
+  }
+}
+
+/**
+ * سياق مخصص لصفحة وإجراءات الاشتراك.
+ *
+ * يسمح للمتجر النشط باستخدام إدارة الاشتراك المعتادة،
+ * ويسمح فقط لمالك المتجر الجديد المعلّق بإكمال طلب الدفع.
+ *
+ * لا تستخدم هذه الدالة لحماية صفحات التشغيل أو المخزون أو المبيعات.
+ */
+export async function requireSubscriptionStoreContext(
+  roles?: string[]
+) {
+  const context = await getTenantContext()
+  const membership = getSingleMembership(context)
+  const store = getRelatedStore(membership)
+
+  if (!store) {
+    throw new Error('STORE_NOT_FOUND')
+  }
+
+  const isActiveStore = store.status === 'active'
+
+  const isPendingPaymentOwner =
+    membership.role === 'owner' &&
+    store.status === 'inactive' &&
+    store.subscription_status === 'pending_payment'
+
+  if (!isActiveStore && !isPendingPaymentOwner) {
+    throw new Error('STORE_NOT_ACTIVE')
+  }
+
+  // المتجر المعلّق لا يسمح إلا للمالك.
+  if (isPendingPaymentOwner && membership.role !== 'owner') {
+    throw new Error('STORE_ROLE_DENIED')
+  }
+
+  if (roles?.length && !roles.includes(membership.role)) {
+    throw new Error('STORE_ROLE_DENIED')
+  }
+
+  return {
+    ...context,
+    membership,
+    store,
+    storeId: membership.store_id,
+    storeName: store.name,
+    isPendingPayment: isPendingPaymentOwner,
   }
 }
 
