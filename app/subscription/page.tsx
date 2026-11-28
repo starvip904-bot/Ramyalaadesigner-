@@ -1,4 +1,3 @@
-
 import { redirect } from 'next/navigation'
 import SubscriptionRequestManager from '@/app/subscription/subscription-request-manager'
 import SubscriptionUpgradeManager from '@/app/subscription/subscription-upgrade-manager'
@@ -7,12 +6,11 @@ import {
   SubscriptionHero,
 } from '@/components/subscription-plans'
 import { getPublicSubscriptionPlanCatalogAction } from '@/app/actions/platform-plan-settings'
-import { requireRedaContext } from '@/lib/reda-scope'
-import { isPermanentFreePlan } from '@/lib/subscription-plans'
+import { requireSubscriptionStoreContext } from '@/lib/tenant-context'
 
 export const metadata = {
   title: 'اشتراكي | DOKKAN',
-  description: 'إدارة خطة اشتراك متجرك وأسعار الخطط وطلبات الترقية.',
+  description: 'إدارة خطة اشتراك متجرك وأسعار الخطط وطلبات الاشتراك.',
 }
 
 function formatDate(value: string | null) {
@@ -27,14 +25,19 @@ function formatDate(value: string | null) {
 }
 
 export default async function SubscriptionPage() {
-  const context = await requireRedaContext().catch(() => null)
+  const context = await requireSubscriptionStoreContext().catch(
+    () => null
+  )
 
-  if (!context) redirect('/login')
+  if (!context) {
+    redirect('/login')
+  }
 
   const { data: store, error } = await context.supabase
     .from('dokkan_stores')
     .select(`
       name,
+      status,
       plan_code,
       subscription_status,
       subscription_started_at,
@@ -58,26 +61,26 @@ export default async function SubscriptionPage() {
 
   const planName =
     planDefinitions[planCode]?.name ??
-    (planCode ? 'خطة قديمة تحتاج إلى مراجعة' : 'خطة غير محددة')
+    (planCode ? 'خطة تحتاج إلى مراجعة' : 'لم يتم اختيار خطة بعد')
+
+  const isPendingPayment =
+    store.status === 'inactive' &&
+    store.subscription_status === 'pending_payment'
 
   const statusLabels: Record<string, string> = {
     active: 'نشطة',
     inactive: 'غير نشطة',
+    grace_period: 'مهلة انتقالية',
+    pending_payment: 'بانتظار إثبات الدفع',
+    pending: 'قيد الانتظار',
     cancelled: 'ملغاة',
     expired: 'منتهية',
-    pending: 'قيد الانتظار',
     paused: 'متوقفة مؤقتًا',
   }
 
   const status =
     statusLabels[store.subscription_status ?? ''] ??
     'غير محددة'
-
-  const isPermanentFree = isPermanentFreePlan(
-    planCode,
-    store.subscription_status,
-    store.subscription_ends_at
-  )
 
   return (
     <main
@@ -96,14 +99,23 @@ export default async function SubscriptionPage() {
           </h1>
 
           <p className="mt-2 text-sm text-slate-500">
-            تابع اشتراك متجرك، وقارن الخطط والأسعار، وقدم طلب الترقية من مكان واحد.
+            تابع اشتراك متجرك، واختر الخطة المناسبة، وقدم طلب الاشتراك
+            وأرفق إثبات الدفع لمراجعته من إدارة Dokkan.
           </p>
         </header>
 
         <SubscriptionHero
           eyebrow="DOKKAN SUBSCRIPTIONS"
-          title="اختر الخطة المناسبة لنمو متجرك"
-          description="ابدأ مجانًا مدى الحياة، أو اختر إحدى الخطط المدفوعة للحصول على إمكانيات وحدود أكبر. جميع طلبات الاشتراك تخضع لمراجعة الإدارة قبل التفعيل."
+          title={
+            isPendingPayment
+              ? 'أكمل اشتراك متجرك'
+              : 'اختر الخطة المناسبة لنمو متجرك'
+          }
+          description={
+            isPendingPayment
+              ? 'متجرك تم إنشاؤه بنجاح. اختر إحدى الخطط المدفوعة، ثم أرسل إثبات الدفع. سيتم تفعيل المتجر بعد مراجعة الطلب والموافقة عليه من الإدارة.'
+              : 'اختر إحدى الخطط المدفوعة للحصول على الإمكانيات والحدود المناسبة لنشاطك. جميع طلبات الاشتراك تخضع لمراجعة الإدارة قبل التفعيل.'
+          }
         />
 
         <section className="rounded-[1.5rem] border border-slate-200 bg-white p-6 shadow-sm">
@@ -118,7 +130,15 @@ export default async function SubscriptionPage() {
               </h2>
             </div>
 
-            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+            <span
+              className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                isPendingPayment
+                  ? 'bg-amber-50 text-amber-700'
+                  : store.subscription_status === 'active'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-slate-100 text-slate-700'
+              }`}
+            >
               {status}
             </span>
           </div>
@@ -140,27 +160,28 @@ export default async function SubscriptionPage() {
               </p>
 
               <p className="mt-2 font-bold">
-                {isPermanentFree
-                  ? 'لا يوجد تاريخ انتهاء'
-                  : formatDate(store.subscription_ends_at)}
+                {formatDate(store.subscription_ends_at)}
               </p>
             </div>
           </div>
 
-          {isPermanentFree && (
-            <p className="mt-5 rounded-xl bg-emerald-50 p-4 text-sm font-semibold leading-7 text-emerald-800">
-              خطتك المجانية دائمة. لا يوجد تجديد شهري أو سنوي،
-              ولا يتم تحصيل أي مبالغ منك مقابلها.
+          {isPendingPayment && (
+            <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold leading-7 text-amber-900">
+              متجرك في انتظار استكمال الاشتراك. لن تتمكن من استخدام
+              لوحة التشغيل أو نقطة البيع قبل رفع إثبات الدفع واعتماد
+              الطلب من إدارة Dokkan.
             </p>
           )}
         </section>
 
-        {planCode === 'basic' && store.subscription_status === 'active' && (
-          <SubscriptionUpgradeManager
-            currentPlanCode={planCode}
-            catalog={catalog}
-          />
-        )}
+        {!isPendingPayment &&
+          planCode === 'basic' &&
+          store.subscription_status === 'active' && (
+            <SubscriptionUpgradeManager
+              currentPlanCode={planCode}
+              catalog={catalog}
+            />
+          )}
 
         <section id="available-plans" className="flex flex-col gap-5">
           <div>
@@ -169,7 +190,7 @@ export default async function SubscriptionPage() {
             </h2>
 
             <p className="mt-2 text-sm leading-7 text-slate-500">
-              قارن بين الخطط واختر الاشتراك الشهري أو السنوي،
+              قارن بين الخطط المدفوعة واختر الاشتراك الشهري أو السنوي،
               وشاهد الحدود والمميزات والإضافات المتاحة.
             </p>
           </div>
@@ -194,7 +215,7 @@ export default async function SubscriptionPage() {
 
           <p className="mt-3 text-xs leading-6 text-blue-800">
             إرسال الطلب لا يعني تفعيل الاشتراك تلقائيًا.
-            يظل اشتراكك الحالي كما هو حتى اعتماد الطلب من الإدارة.
+            يتم التفعيل فقط بعد اعتماد الطلب من إدارة المنصة.
           </p>
         </section>
 
