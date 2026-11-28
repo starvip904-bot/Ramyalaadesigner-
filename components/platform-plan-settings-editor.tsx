@@ -8,7 +8,6 @@ import {
 } from '@/app/actions/platform-plan-settings'
 
 type PlanCode =
-  | 'free'
   | 'basic'
   | 'professional'
   | 'enterprise'
@@ -48,14 +47,12 @@ type PlatformSettings = {
 }
 
 const PLAN_ORDER: PlanCode[] = [
-  'free',
   'basic',
   'professional',
   'enterprise',
 ]
 
 const PLAN_LABELS: Record<PlanCode, string> = {
-  free: 'Free - المجانية',
   basic: 'Basic - الأساسية',
   professional: 'Professional - الاحترافية',
   enterprise: 'Enterprise - المؤسسات',
@@ -406,7 +403,6 @@ export default function PlatformPlanSettingsEditor() {
 
           if (!plan) return null
 
-          const isFree = code === 'free'
           const isEnterprise = code === 'enterprise'
 
           return (
@@ -419,11 +415,7 @@ export default function PlatformPlanSettingsEditor() {
                   {PLAN_LABELS[code]}
                 </h3>
 
-                {isFree ? (
-                  <span className="rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-700">
-                    مجانية مدى الحياة
-                  </span>
-                ) : isEnterprise ? (
+                {isEnterprise ? (
                   <span className="rounded-full bg-violet-100 px-3 py-1.5 text-xs font-bold text-violet-700">
                     حسب الاتفاق
                   </span>
@@ -446,11 +438,9 @@ export default function PlatformPlanSettingsEditor() {
                 <Field
                   label="دورة الاشتراك"
                   value={
-                    isFree
-                      ? 'مدى الحياة'
-                      : isEnterprise
-                        ? 'حسب الاتفاق'
-                        : 'شهري / سنوي'
+                    isEnterprise
+                      ? 'حسب الاتفاق'
+                      : 'شهري / سنوي'
                   }
                   disabled
                   onChange={() => undefined}
@@ -464,7 +454,7 @@ export default function PlatformPlanSettingsEditor() {
                       ? 'حسب الاتفاق'
                       : plan.monthlyPriceEgp
                   }
-                  disabled={isFree || isEnterprise}
+                  disabled={isEnterprise}
                   onChange={(value) =>
                     updatePlan(
                       code,
@@ -482,7 +472,7 @@ export default function PlatformPlanSettingsEditor() {
                       ? 'حسب الاتفاق'
                       : plan.annualPriceEgp
                   }
-                  disabled={isFree || isEnterprise}
+                  disabled={isEnterprise}
                   onChange={(value) =>
                     updatePlan(
                       code,
