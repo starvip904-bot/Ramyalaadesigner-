@@ -1,6 +1,20 @@
 
 BEGIN;
 
+-- 0. Secure direct access to subscription requests.
+-- Users can read rows allowed by RLS, but cannot directly
+-- insert, update, or delete subscription request records.
+-- Validated SECURITY DEFINER RPC functions handle all changes.
+
+REVOKE ALL PRIVILEGES
+ON TABLE public.dokkan_subscription_requests
+FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT
+ON TABLE public.dokkan_subscription_requests
+TO authenticated;
+
+
 -- 1. Secure subscription and upgrade approval
 CREATE OR REPLACE FUNCTION public.dokkan_approve_subscription_request(
   p_request_id uuid,
