@@ -1,112 +1,77 @@
 
-import { NextResponse } from 'next/server'
+import { createServerClient } from '@supabase/ssr'
+import type { User } from '@supabase/supabase-js'
+import { NextResponse, type NextRequest } from 'next/server'
 
-export const runtime = 'nodejs'
-export const dynamic = 'force-dynamic'
+export async function updateSession(request: NextRequest) {
+  let response = NextResponse.next({ request })
 
-const SUPABASE_FUNCTION_URL =
-  'https://ubjpnpnxrrdhjnsyouyw.supabase.co/functions/v1/dokkan-bootstrap-platform-owner'
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_STORAGE_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_STORAGE_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_STORAGE_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll()
+        },
+        setAll(values) {
+          values.forEach(({ name, value }) => {
+            request.cookies.set(name, value)
+          })
 
-function jsonResponse(
-  body: { ok: boolean; error?: string },
-  status: number
-) {
-  return NextResponse.json(body, {
-    status,
-    headers: {
-      'Cache-Control': 'no-store, max-age=0',
-    },
-  })
-}
+          response = NextResponse.next({ request })
 
-export async function POST(request: Request) {
-  // رفض أي طلب ليس من نفس الموقع.
-  const origin = request.headers.get('origin')
+          values.forEach(({ name, value, options }) => {
+            response.cookies.set(name, value, options)
+          })
+        },
+      },
+    }
+  )
 
-  if (!origin) {
-    return jsonResponse({ ok: false, error: 'forbidden' }, 403)
-  }
+  let user: User | null = null
 
   try {
-    if (new URL(origin).origin !== new URL(request.url).origin) {
-      return jsonResponse({ ok: false, error: 'forbidden' }, 403)
+    const { data, error } = await supabase.auth.getUser()
+
+    if (!error) {
+      user = data.user
     }
   } catch {
-    return jsonResponse({ ok: false, error: 'forbidden' }, 403)
+    console.error('Supabase session check failed')
   }
 
-  let body: unknown
+  const pathname = request.nextUrl.pathname
 
-  try {
-    body = await request.json()
-  } catch {
-    return jsonResponse({ ok: false, error: 'invalid_request' }, 400)
+  const publicExactPaths = [
+    '/',
+    '/login',
+    '/register',
+    '/sign-up',
+    '/forgot-password',
+    '/pricing',
+    '/reset-password',
+    '/employee-invite/accept',
+    '/platform-access',
+    '/api/platform-access/bootstrap',
+  ]
+
+  const isPublic =
+    publicExactPaths.includes(pathname) ||
+    pathname.startsWith('/auth/') ||
+    pathname.startsWith('/_next/')
+
+  if (!user && !isPublic) {
+    return NextResponse.redirect(new URL('/login', request.url))
   }
 
   if (
-    !body ||
-    typeof body !== 'object' ||
-    !('secret' in body) ||
-    typeof body.secret !== 'string'
+    user &&
+    ['/login', '/register', '/sign-up'].includes(pathname)
   ) {
-    return jsonResponse({ ok: false, error: 'invalid_request' }, 400)
+    return NextResponse.redirect(new URL('/auth/callback', request.url))
   }
 
-  const secret = body.secret
-
-  // لا نعدّل الرمز أو نحذف المسافات؛ يجب أن يطابق السر المحفوظ تمامًا.
-  if (secret.length < 64 || secret.length > 4096) {
-    return jsonResponse({ ok: false, error: 'invalid_request' }, 400)
-  }
-
-  try {
-    const response = await fetch(SUPABASE_FUNCTION_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-dokkan-bootstrap-secret': secret,
-      },
-      body: JSON.stringify({}),
-      cache: 'no-store',
-      redirect: 'error',
-    })
-
-    if (!response.ok) {
-      return jsonResponse(
-        { ok: false, error: 'bootstrap_failed' },
-        401
-      )
-    }
-
-    let result: unknown
-
-    try {
-      result = await response.json()
-    } catch {
-      return jsonResponse(
-        { ok: false, error: 'bootstrap_failed' },
-        502
-      )
-    }
-
-    if (
-      !result ||
-      typeof result !== 'object' ||
-      !('ok' in result) ||
-      result.ok !== true
-    ) {
-      return jsonResponse(
-        { ok: false, error: 'bootstrap_failed' },
-        401
-      )
-    }
-
-    return jsonResponse({ ok: true }, 200)
-  } catch {
-    // لا نسجل الرمز السري أو تفاصيل الطلب في السجلات.
-    return jsonResponse(
-      { ok: false, error: 'service_unavailable' },
-      503
-    )
-  }
+  return response
 }
