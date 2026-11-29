@@ -11,13 +11,21 @@ import {
 type RequestRow = {
   id: string
   store_id: string
+  request_type: 'subscription' | 'upgrade' | null
   requested_plan_code: string
+  current_plan_code: string | null
   status: 'pending' | 'approved' | 'rejected' | 'draft' | 'cancelled'
-  proof_path: string
-  proof_mime_type: string
+  proof_path: string | null
+  proof_mime_type: string | null
   proof_size: number | null
   claimed_amount_egp: number | null
   verified_amount_egp: number | null
+  current_subscription_paid_amount_egp: number | null
+  target_plan_price_egp: number | null
+  upgrade_credit_egp: number | null
+  amount_due_egp: number | null
+  current_subscription_started_at: string | null
+  current_subscription_ends_at: string | null
   created_at: string
   submitted_at: string | null
   reviewed_at: string | null
@@ -79,12 +87,14 @@ function formatDate(value: string | null) {
   })
 }
 
-function formatMoney(value: number | null) {
+function formatMoney(value: number | null | undefined) {
   if (value === null || value === undefined) {
     return 'غير محدد'
   }
 
-  return `${Number(value).toLocaleString('ar-EG')} جنيه`
+  return `${Number(value).toLocaleString('ar-EG', {
+    maximumFractionDigits: 2,
+  })} جنيه`
 }
 
 function getStore(store: RequestRow['dokkan_stores']) {
@@ -93,6 +103,20 @@ function getStore(store: RequestRow['dokkan_stores']) {
 
 function getStatusStyle(status: string) {
   return statusStyles[status] || 'bg-slate-100 text-slate-700'
+}
+
+function toDateTimeLocal(value: string | null) {
+  if (!value) return ''
+
+  const date = new Date(value)
+
+  if (Number.isNaN(date.getTime())) return ''
+
+  const localDate = new Date(
+    date.getTime() - date.getTimezoneOffset() * 60000
+  )
+
+  return localDate.toISOString().slice(0, 16)
 }
 
 export default function PlatformSubscriptionRequestsPage() {
@@ -131,24 +155,46 @@ export default function PlatformSubscriptionRequestsPage() {
   }, [loadRequests])
 
   async function handleApprove(request: RequestRow) {
-    if (actionLock.current) return
-    if (request.status !== 'pending') return
+    if (actionLock.current || request.status !== 'pending') return
 
-    const rawAmount = amounts[request.id]?.trim()
+    const isUpgrade = request.request_type === 'upgrade'
+
+    // الترقية تعتمد على المبلغ المحسوب في قاعدة البيانات فقط.
+    const rawAmount = isUpgrade
+      ? String(request.amount_due_egp ?? '')
+      : amounts[request.id]?.trim()
+
     const amount = Number(rawAmount)
-    const endDate = endDates[request.id]
+
+    // تاريخ انتهاء الاشتراك الحالي يُحافظ عليه عند الترقية.
+    const endDate = isUpgrade
+      ? toDateTimeLocal(request.current_subscription_ends_at)
+      : endDates[request.id]
 
     if (
       !rawAmount ||
       !Number.isFinite(amount) ||
       amount < 0
     ) {
-      window.alert('أدخل المبلغ الذي تم استلامه بشكل صحيح.')
+      window.alert(
+        isUpgrade
+          ? 'بيانات مبلغ الترقية غير مكتملة. راجع بيانات الطلب.'
+          : 'أدخل المبلغ الذي تم استلامه بشكل صحيح.'
+      )
+      return
+    }
+
+    if (isUpgrade && request.amount_due_egp === null) {
+      window.alert('المبلغ المستحق للترقية غير متاح.')
       return
     }
 
     if (!endDate) {
-      window.alert('حدد تاريخ انتهاء الاشتراك.')
+      window.alert(
+        isUpgrade
+          ? 'تاريخ انتهاء الاشتراك الحالي غير متاح.'
+          : 'حدد تاريخ انتهاء الاشتراك.'
+      )
       return
     }
 
@@ -158,12 +204,16 @@ export default function PlatformSubscriptionRequestsPage() {
       Number.isNaN(endDateObject.getTime()) ||
       endDateObject.getTime() <= Date.now()
     ) {
-      window.alert('تاريخ الانتهاء يجب أن يكون في المستقبل.')
+      window.alert(
+        'تاريخ انتهاء الاشتراك يجب أن يكون في المستقبل.'
+      )
       return
     }
 
     const confirmed = window.confirm(
-      'هل أنت متأكد من اعتماد الطلب وتفعيل الخطة للمتجر؟'
+      isUpgrade
+        ? `هل تريد اعتماد الترقية بمبلغ ${formatMoney(request.amount_due_egp)} مع الحفاظ على تاريخ انتهاء الاشتراك الحالي؟`
+        : 'هل أنت متأكد من اعتماد الطلب وتفعيل الخطة للمتجر؟'
     )
 
     if (!confirmed) return
@@ -180,7 +230,12 @@ export default function PlatformSubscriptionRequestsPage() {
         adminNotes: notes[request.id]?.trim() || '',
       })
 
-      window.alert('تم اعتماد الاشتراك بنجاح.')
+      window.alert(
+        isUpgrade
+          ? 'تم اعتماد الترقية بنجاح.'
+          : 'تم اعتماد الاشتراك بنجاح.'
+      )
+
       await loadRequests()
     } catch (err) {
       window.alert(
@@ -195,12 +250,9 @@ export default function PlatformSubscriptionRequestsPage() {
   }
 
   async function handleReject(request: RequestRow) {
-    if (actionLock.current) return
-    if (request.status !== 'pending') return
+    if (actionLock.current || request.status !== 'pending') return
 
-    const reason = window.prompt(
-      'اكتب سبب رفض طلب الاشتراك:'
-    )
+    const reason = window.prompt('اكتب سبب رفض الطلب:')
 
     if (reason === null) return
 
@@ -210,7 +262,7 @@ export default function PlatformSubscriptionRequestsPage() {
     }
 
     const confirmed = window.confirm(
-      'هل تريد رفض طلب الاشتراك؟ لن يتم تغيير اشتراك المتجر الحالي.'
+      'هل تريد رفض الطلب؟ لن يتم تغيير اشتراك المتجر الحالي.'
     )
 
     if (!confirmed) return
@@ -260,12 +312,12 @@ export default function PlatformSubscriptionRequestsPage() {
           </p>
 
           <h1 className="mt-3 text-2xl font-extrabold md:text-3xl">
-            طلبات الاشتراك وإثباتات الدفع
+            طلبات الاشتراك والترقية
           </h1>
 
           <p className="mt-3 text-sm leading-7 text-slate-300">
-            مراجعة إثباتات الدفع واعتماد الاشتراكات أو رفضها.
-            لا يتم تفعيل أي خطة إلا بعد اعتماد مدير المنصة.
+            مراجعة إثباتات الدفع واعتماد الاشتراكات أو الترقيات.
+            لا يتم تفعيل أي خطة إلا بعد اعتماد مالك المنصة.
           </p>
         </header>
 
@@ -316,7 +368,6 @@ export default function PlatformSubscriptionRequestsPage() {
             <p className="text-lg font-extrabold text-slate-700">
               لا توجد طلبات للعرض
             </p>
-
             <p className="mt-2 text-sm text-slate-500">
               ستظهر الطلبات هنا بمجرد إرسالها من المتاجر.
             </p>
@@ -327,7 +378,7 @@ export default function PlatformSubscriptionRequestsPage() {
               const store = getStore(request.dokkan_stores)
               const isPending = request.status === 'pending'
               const isBusy = busyId === request.id
-              const canReview = isPending
+              const isUpgrade = request.request_type === 'upgrade'
 
               return (
                 <article
@@ -345,11 +396,19 @@ export default function PlatformSubscriptionRequestsPage() {
                       </p>
                     </div>
 
-                    <span
-                      className={`rounded-full px-3 py-2 text-xs font-extrabold ${getStatusStyle(request.status)}`}
-                    >
-                      {statusNames[request.status] || request.status}
-                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      <span className={`rounded-full px-3 py-2 text-xs font-extrabold ${
+                        isUpgrade
+                          ? 'bg-violet-100 text-violet-800'
+                          : 'bg-blue-100 text-blue-800'
+                      }`}>
+                        {isUpgrade ? 'طلب ترقية' : 'اشتراك جديد'}
+                      </span>
+
+                      <span className={`rounded-full px-3 py-2 text-xs font-extrabold ${getStatusStyle(request.status)}`}>
+                        {statusNames[request.status] || request.status}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="grid gap-5 p-5 lg:grid-cols-2">
@@ -359,7 +418,6 @@ export default function PlatformSubscriptionRequestsPage() {
                           <p className="text-xs text-slate-500">
                             الخطة المطلوبة
                           </p>
-
                           <p className="mt-2 font-extrabold text-blue-700">
                             {planNames[request.requested_plan_code] ||
                               request.requested_plan_code}
@@ -370,7 +428,6 @@ export default function PlatformSubscriptionRequestsPage() {
                           <p className="text-xs text-slate-500">
                             المبلغ المعلن
                           </p>
-
                           <p className="mt-2 font-extrabold">
                             {formatMoney(request.claimed_amount_egp)}
                           </p>
@@ -380,7 +437,6 @@ export default function PlatformSubscriptionRequestsPage() {
                           <p className="text-xs text-slate-500">
                             هاتف المتجر
                           </p>
-
                           <p className="mt-2 font-bold" dir="ltr">
                             {store?.phone || 'غير مسجل'}
                           </p>
@@ -390,12 +446,73 @@ export default function PlatformSubscriptionRequestsPage() {
                           <p className="text-xs text-slate-500">
                             تاريخ الإرسال
                           </p>
-
                           <p className="mt-2 text-sm font-bold">
                             {formatDate(request.submitted_at)}
                           </p>
                         </div>
                       </div>
+
+                      {isUpgrade && (
+                        <div className="rounded-xl border border-violet-200 bg-violet-50 p-4">
+                          <h3 className="font-extrabold text-violet-900">
+                            تفاصيل حساب الترقية
+                          </h3>
+
+                          <div className="mt-3 space-y-3 text-sm">
+                            <div className="flex justify-between gap-3">
+                              <span className="text-slate-600">
+                                الخطة الحالية
+                              </span>
+                              <strong>
+                                {planNames[request.current_plan_code || ''] ||
+                                  request.current_plan_code ||
+                                  'غير محددة'}
+                              </strong>
+                            </div>
+
+                            <div className="flex justify-between gap-3">
+                              <span className="text-slate-600">
+                                سعر الخطة الجديدة
+                              </span>
+                              <strong>
+                                {formatMoney(request.target_plan_price_egp)}
+                              </strong>
+                            </div>
+
+                            <div className="flex justify-between gap-3">
+                              <span className="text-slate-600">
+                                المبلغ المدفوع سابقًا
+                              </span>
+                              <strong>
+                                {formatMoney(request.current_subscription_paid_amount_egp)}
+                              </strong>
+                            </div>
+
+                            <div className="flex justify-between gap-3">
+                              <span className="text-slate-600">
+                                رصيد الاشتراك المتبقي
+                              </span>
+                              <strong>
+                                {formatMoney(request.upgrade_credit_egp)}
+                              </strong>
+                            </div>
+
+                            <div className="flex justify-between gap-3 border-t border-violet-200 pt-3 text-base">
+                              <span className="font-extrabold text-violet-900">
+                                المبلغ المطلوب للترقية
+                              </span>
+                              <strong className="text-violet-900">
+                                {formatMoney(request.amount_due_egp)}
+                              </strong>
+                            </div>
+                          </div>
+
+                          <p className="mt-3 text-xs leading-6 text-violet-800">
+                            المبلغ المطلوب محسوب من قاعدة البيانات،
+                            ولا يمكن تغييره يدويًا أثناء الاعتماد.
+                          </p>
+                        </div>
+                      )}
 
                       <div className="rounded-xl border border-slate-200 p-4">
                         <p className="text-sm font-extrabold">
@@ -406,10 +523,7 @@ export default function PlatformSubscriptionRequestsPage() {
                           {request.proof_mime_type || 'نوع الملف غير معروف'}
                           {' — '}
                           {request.proof_size
-                            ? `${(
-                                request.proof_size /
-                                (1024 * 1024)
-                              ).toFixed(2)} MB`
+                            ? `${(request.proof_size / (1024 * 1024)).toFixed(2)} MB`
                             : 'الحجم غير متاح'}
                         </p>
 
@@ -424,8 +538,7 @@ export default function PlatformSubscriptionRequestsPage() {
                           </a>
                         ) : (
                           <p className="mt-3 text-sm text-amber-700">
-                            رابط الإثبات غير متاح حاليًا. حدّث الصفحة
-                            وحاول مرة أخرى.
+                            رابط الإثبات غير متاح حاليًا. حدّث الصفحة وحاول مرة أخرى.
                           </p>
                         )}
                       </div>
@@ -437,29 +550,36 @@ export default function PlatformSubscriptionRequestsPage() {
 
                         <p className="mt-2 text-sm text-slate-600">
                           تاريخ إنشاء الطلب:{' '}
-                          <strong>
-                            {formatDate(request.created_at)}
-                          </strong>
+                          <strong>{formatDate(request.created_at)}</strong>
                         </p>
 
                         <p className="mt-2 text-sm text-slate-600">
                           تاريخ الإرسال للمراجعة:{' '}
-                          <strong>
-                            {formatDate(request.submitted_at)}
-                          </strong>
+                          <strong>{formatDate(request.submitted_at)}</strong>
                         </p>
+
+                        {isUpgrade && (
+                          <p className="mt-2 text-sm text-slate-600">
+                            انتهاء الاشتراك الحالي:{' '}
+                            <strong>
+                              {formatDate(request.current_subscription_ends_at)}
+                            </strong>
+                          </p>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex flex-col gap-4">
-                      {canReview ? (
+                      {isPending ? (
                         <>
                           <div>
                             <label
                               htmlFor={`amount-${request.id}`}
                               className="mb-2 block text-sm font-bold"
                             >
-                              المبلغ المستلم فعليًا بالجنيه
+                              {isUpgrade
+                                ? 'المبلغ المستحق للترقية'
+                                : 'المبلغ المستلم فعليًا بالجنيه'}
                             </label>
 
                             <input
@@ -467,7 +587,11 @@ export default function PlatformSubscriptionRequestsPage() {
                               type="number"
                               min="0"
                               step="0.01"
-                              value={amounts[request.id] ?? ''}
+                              value={
+                                isUpgrade
+                                  ? String(request.amount_due_egp ?? '')
+                                  : amounts[request.id] ?? ''
+                              }
                               onChange={(event) =>
                                 setAmounts((current) => ({
                                   ...current,
@@ -475,9 +599,16 @@ export default function PlatformSubscriptionRequestsPage() {
                                 }))
                               }
                               placeholder="أدخل المبلغ المستلم"
+                              readOnly={isUpgrade}
                               disabled={busyId !== null}
-                              className="w-full rounded-xl border border-slate-300 p-3 outline-none focus:border-blue-600 disabled:bg-slate-100"
+                              className="w-full rounded-xl border border-slate-300 p-3 outline-none focus:border-blue-600 read-only:bg-violet-50 read-only:font-extrabold disabled:bg-slate-100"
                             />
+
+                            {isUpgrade && (
+                              <p className="mt-2 text-xs text-violet-700">
+                                هذا المبلغ ثابت ومحسوب تلقائيًا.
+                              </p>
+                            )}
                           </div>
 
                           <div>
@@ -485,22 +616,30 @@ export default function PlatformSubscriptionRequestsPage() {
                               htmlFor={`end-date-${request.id}`}
                               className="mb-2 block text-sm font-bold"
                             >
-                              تاريخ انتهاء الاشتراك
+                              {isUpgrade
+                                ? 'تاريخ انتهاء الاشتراك الحالي (سيتم الحفاظ عليه)'
+                                : 'تاريخ انتهاء الاشتراك الجديد'}
                             </label>
 
-                            <input
-                              id={`end-date-${request.id}`}
-                              type="datetime-local"
-                              value={endDates[request.id] ?? ''}
-                              onChange={(event) =>
-                                setEndDates((current) => ({
-                                  ...current,
-                                  [request.id]: event.target.value,
-                                }))
-                              }
-                              disabled={busyId !== null}
-                              className="w-full rounded-xl border border-slate-300 p-3 outline-none focus:border-blue-600 disabled:bg-slate-100"
-                            />
+                            {isUpgrade ? (
+                              <div className="w-full rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm font-bold text-violet-900">
+                                {formatDate(request.current_subscription_ends_at)}
+                              </div>
+                            ) : (
+                              <input
+                                id={`end-date-${request.id}`}
+                                type="datetime-local"
+                                value={endDates[request.id] ?? ''}
+                                onChange={(event) =>
+                                  setEndDates((current) => ({
+                                    ...current,
+                                    [request.id]: event.target.value,
+                                  }))
+                                }
+                                disabled={busyId !== null}
+                                className="w-full rounded-xl border border-slate-300 p-3 outline-none focus:border-blue-600 disabled:bg-slate-100"
+                              />
+                            )}
                           </div>
 
                           <div>
@@ -536,7 +675,9 @@ export default function PlatformSubscriptionRequestsPage() {
                             >
                               {isBusy
                                 ? 'جارٍ التنفيذ...'
-                                : 'قبول وتفعيل الاشتراك'}
+                                : isUpgrade
+                                  ? 'قبول الترقية'
+                                  : 'قبول وتفعيل الاشتراك'}
                             </button>
 
                             <button
@@ -545,9 +686,7 @@ export default function PlatformSubscriptionRequestsPage() {
                               onClick={() => void handleReject(request)}
                               className="flex-1 rounded-xl bg-rose-600 px-4 py-3 font-bold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                              {isBusy
-                                ? 'جارٍ التنفيذ...'
-                                : 'رفض الطلب'}
+                              {isBusy ? 'جارٍ التنفيذ...' : 'رفض الطلب'}
                             </button>
                           </div>
                         </>
@@ -566,9 +705,7 @@ export default function PlatformSubscriptionRequestsPage() {
 
                           <p className="mt-2 text-sm text-slate-600">
                             تاريخ المراجعة:{' '}
-                            <strong>
-                              {formatDate(request.reviewed_at)}
-                            </strong>
+                            <strong>{formatDate(request.reviewed_at)}</strong>
                           </p>
 
                           {request.subscription_started_at && (
@@ -591,9 +728,7 @@ export default function PlatformSubscriptionRequestsPage() {
 
                           {request.rejection_reason && (
                             <div className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-                              <p className="font-extrabold">
-                                سبب الرفض
-                              </p>
+                              <p className="font-extrabold">سبب الرفض</p>
                               <p className="mt-1">
                                 {request.rejection_reason}
                               </p>
