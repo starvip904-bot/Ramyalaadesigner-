@@ -1,9 +1,7 @@
+
 BEGIN;
 
--- =========================================================
 -- 1. Secure subscription and upgrade approval
--- =========================================================
-
 CREATE OR REPLACE FUNCTION public.dokkan_approve_subscription_request(
   p_request_id uuid,
   p_verified_amount_egp numeric,
@@ -20,30 +18,26 @@ DECLARE
   v_request public.dokkan_subscription_requests%ROWTYPE;
   v_store public.dokkan_stores%ROWTYPE;
   v_now timestamptz := clock_timestamp();
+  v_effective_started_at timestamptz;
   v_effective_ends_at timestamptz;
 BEGIN
-
-  -- Platform owner authorization
   IF v_user_id IS NULL
      OR private.dokkan_is_platform_owner() IS NOT TRUE THEN
     RAISE EXCEPTION 'not authorized'
       USING ERRCODE = '42501';
   END IF;
 
-  -- Validate received amount
   IF p_verified_amount_egp IS NULL
      OR p_verified_amount_egp < 0
      OR p_verified_amount_egp > 9999999999.99 THEN
     RAISE EXCEPTION 'invalid verified amount';
   END IF;
 
-  -- Validate notes
   IF p_admin_notes IS NOT NULL
      AND char_length(p_admin_notes) > 1000 THEN
     RAISE EXCEPTION 'admin notes are too long';
   END IF;
 
-  -- Lock request
   SELECT *
   INTO v_request
   FROM public.dokkan_subscription_requests
@@ -54,7 +48,6 @@ BEGIN
     RAISE EXCEPTION 'request is not pending';
   END IF;
 
-  -- Lock store
   SELECT *
   INTO v_store
   FROM public.dokkan_stores
@@ -65,10 +58,7 @@ BEGIN
     RAISE EXCEPTION 'store not found';
   END IF;
 
-  -- =======================================================
-  -- 2. Validate upgrade requests
-  -- =======================================================
-
+  -- Upgrade validation
   IF v_request.request_type = 'upgrade' THEN
 
     IF v_request.current_plan_code IS NULL
@@ -93,7 +83,6 @@ BEGIN
       RAISE EXCEPTION 'invalid upgrade calculation values';
     END IF;
 
-    -- Verify the stored calculation
     IF v_request.amount_due_egp <>
        greatest(
          0::numeric,
@@ -106,8 +95,6 @@ BEGIN
       RAISE EXCEPTION 'upgrade calculation mismatch';
     END IF;
 
-    -- The store must still have the exact subscription
-    -- on which the upgrade credit was calculated.
     IF v_store.subscription_status <> 'active'
        OR v_store.plan_code IS DISTINCT FROM
           v_request.current_plan_code
@@ -122,12 +109,12 @@ BEGIN
       RAISE EXCEPTION 'current subscription has expired';
     END IF;
 
-    -- The actual received amount must equal the calculated due.
     IF p_verified_amount_egp <> v_request.amount_due_egp THEN
       RAISE EXCEPTION 'upgrade amount mismatch';
     END IF;
 
-    -- Preserve the original billing-cycle end date.
+    -- Preserve the existing billing cycle dates.
+    v_effective_started_at := v_store.subscription_started_at;
     v_effective_ends_at := v_store.subscription_ends_at;
 
   ELSIF v_request.request_type = 'subscription' THEN
@@ -137,44 +124,37 @@ BEGIN
       RAISE EXCEPTION 'invalid subscription end date';
     END IF;
 
+    v_effective_started_at := v_now;
     v_effective_ends_at := p_subscription_ends_at;
 
   ELSE
     RAISE EXCEPTION 'unsupported subscription request type';
   END IF;
 
-  -- =======================================================
-  -- 3. Activate the approved plan
-  -- =======================================================
-
+  -- Activate the store and requested plan.
   UPDATE public.dokkan_stores
   SET
+    status = 'active',
     plan_code = v_request.requested_plan_code,
     subscription_status = 'active',
-    subscription_started_at = v_now,
+    subscription_started_at = v_effective_started_at,
     subscription_ends_at = v_effective_ends_at,
     updated_at = v_now
   WHERE id = v_request.store_id;
 
-  -- =======================================================
-  -- 4. Record the approved payment
-  -- =======================================================
-
+  -- Record approval and verified payment.
   UPDATE public.dokkan_subscription_requests
   SET
     status = 'approved',
     reviewed_by = v_user_id,
     reviewed_at = v_now,
     verified_amount_egp = p_verified_amount_egp,
-    subscription_started_at = v_now,
+    subscription_started_at = v_effective_started_at,
     subscription_ends_at = v_effective_ends_at,
     admin_notes = NULLIF(trim(p_admin_notes), '')
   WHERE id = p_request_id;
 
-  -- =======================================================
-  -- 5. Audit log
-  -- =======================================================
-
+  -- Store audit event.
   INSERT INTO public.dokkan_audit_events (
     store_id,
     action,
@@ -195,39 +175,27 @@ BEGIN
       'verified_amount_egp', p_verified_amount_egp,
       'upgrade_credit_egp', v_request.upgrade_credit_egp,
       'amount_due_egp', v_request.amount_due_egp,
-      'subscription_started_at', v_now,
+      'subscription_started_at', v_effective_started_at,
       'subscription_ends_at', v_effective_ends_at
     )
   );
-
 END;
 $function$;
 
--- Keep execution restricted to authenticated callers.
--- The function itself checks platform-owner authorization.
 REVOKE ALL ON FUNCTION
   public.dokkan_approve_subscription_request(
-    uuid,
-    numeric,
-    timestamptz,
-    text
+    uuid, numeric, timestamptz, text
   )
 FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION
   public.dokkan_approve_subscription_request(
-    uuid,
-    numeric,
-    timestamptz,
-    text
+    uuid, numeric, timestamptz, text
   )
 TO authenticated;
 
 
--- =========================================================
--- 6. Calculate actual platform receipts
--- =========================================================
-
+-- 2. Calculate actual platform receipts.
 CREATE OR REPLACE FUNCTION public.dokkan_platform_overview()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -239,7 +207,6 @@ DECLARE
   v_revenue numeric(14,2);
   v_approved_count bigint;
 BEGIN
-
   IF private.dokkan_is_platform_owner() IS NOT TRUE THEN
     RAISE EXCEPTION 'not authorized'
       USING ERRCODE = '42501';
@@ -258,27 +225,21 @@ BEGIN
   RETURN jsonb_build_object(
     'stores',
       (SELECT count(*) FROM public.dokkan_stores),
-
     'users',
       (SELECT count(*) FROM auth.users),
-
     'memberships',
       (SELECT count(*) FROM public.dokkan_members),
-
     'active_subscriptions',
       (
         SELECT count(*)
         FROM public.dokkan_stores
         WHERE subscription_status = 'active'
       ),
-
     'revenue_egp',
       v_revenue,
-
     'approved_payment_count',
       v_approved_count
   );
-
 END;
 $function$;
 
