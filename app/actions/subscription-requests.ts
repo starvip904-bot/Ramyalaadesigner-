@@ -1,3 +1,4 @@
+
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -69,6 +70,15 @@ function getSafeError(error: unknown, fallback: string) {
 
   if (message.includes('cannot be cancelled')) {
     return 'لا يمكن إلغاء هذا الطلب.'
+  }
+
+  if (
+    message.includes('upgrade') ||
+    message.includes('amount due') ||
+    message.includes('amount_due') ||
+    message.includes('subscription changed')
+  ) {
+    return 'تعذر اعتماد الترقية. راجع بيانات الخطة والمبلغ المستحق وحالة الاشتراك الحالي.'
   }
 
   return fallback
@@ -404,7 +414,7 @@ export async function cancelSubscriptionRequestDraftAction(
 
 /**
  * عرض طلبات اشتراك المتجر الحالي.
- * تتضمن المسودات حتى يمكن استكمالها بعد إعادة فتح الصفحة.
+ * تتضمن بيانات الترقية حتى تظهر تفاصيل الطلب للمتجر.
  */
 export async function getMySubscriptionRequestsAction() {
   const context = await requireSubscriptionStoreContext([
@@ -417,24 +427,36 @@ export async function getMySubscriptionRequestsAction() {
     .from('dokkan_subscription_requests')
     .select(`
       id,
+      request_type,
       requested_plan_code,
+      current_plan_code,
       billing_cycle,
       status,
       proof_mime_type,
       claimed_amount_egp,
+      current_subscription_paid_amount_egp,
+      target_plan_price_egp,
+      upgrade_credit_egp,
+      amount_due_egp,
       created_at,
       submitted_at,
       reviewed_at,
       rejection_reason,
       verified_amount_egp,
       subscription_started_at,
-      subscription_ends_at
+      subscription_ends_at,
+      current_subscription_started_at,
+      current_subscription_ends_at
     `)
     .eq('store_id', context.storeId)
     .order('created_at', { ascending: false })
     .limit(50)
 
   if (error) {
+    console.error('[my-subscription-requests]', {
+      code: error.code,
+    })
+
     throw new Error('تعذر تحميل طلبات الاشتراك.')
   }
 
@@ -444,6 +466,7 @@ export async function getMySubscriptionRequestsAction() {
 /**
  * عرض طلبات الاشتراك لمدير المنصة.
  * روابط الإثبات مؤقتة لجميع الحالات المعروضة.
+ * تتضمن بيانات حساب الترقية المحسوبة في قاعدة البيانات.
  */
 export async function getPlatformSubscriptionRequestsAction(
   status:
@@ -461,7 +484,9 @@ export async function getPlatformSubscriptionRequestsAction(
     .select(`
       id,
       store_id,
+      request_type,
       requested_plan_code,
+      current_plan_code,
       billing_cycle,
       status,
       proof_path,
@@ -469,6 +494,12 @@ export async function getPlatformSubscriptionRequestsAction(
       proof_size,
       claimed_amount_egp,
       verified_amount_egp,
+      current_subscription_paid_amount_egp,
+      target_plan_price_egp,
+      upgrade_credit_egp,
+      amount_due_egp,
+      current_subscription_started_at,
+      current_subscription_ends_at,
       created_at,
       submitted_at,
       reviewed_at,
@@ -533,6 +564,7 @@ export async function getPlatformSubscriptionRequestsAction(
 
 /**
  * موافقة مدير المنصة على الطلب.
+ * التحقق النهائي من مبلغ الترقية يتم داخل قاعدة البيانات أيضًا.
  */
 export async function approveSubscriptionRequestAction(input: {
   requestId: string
