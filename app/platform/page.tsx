@@ -1,4 +1,3 @@
-
 import {
   Activity,
   Building2,
@@ -118,6 +117,14 @@ export default async function PlatformPage() {
 
   const platformStores = (storesResult.data ?? []) as PlatformStore[]
 
+  const revenueValue = overviewError
+    ? 'غير متاحة'
+    : `${formatNumber(overview.revenue_egp)} ج.م`
+
+  const approvedPaymentCount = overviewError
+    ? 'غير متاح'
+    : formatNumber(overview.approved_payment_count)
+
   const statCards = [
     {
       label: 'إجمالي المتاجر',
@@ -149,9 +156,9 @@ export default async function PlatformPage() {
     },
     {
       label: 'الإيرادات الفعلية',
-      value: 'غير متاحة',
+      value: revenueValue,
       icon: Wallet,
-      description: 'لم يتم ربط تقارير الإيرادات الفعلية بعد',
+      description: `عدد الدفعات المعتمدة: ${approvedPaymentCount}`,
       iconStyle: 'bg-amber-50 text-amber-700',
     },
   ]
