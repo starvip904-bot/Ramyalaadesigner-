@@ -7,6 +7,7 @@ import {
   CreditCard,
   ShieldCheck,
   Wallet,
+  Users,
 } from 'lucide-react'
 import { requirePlatformOwner } from '@/lib/tenant-context'
 
@@ -20,6 +21,11 @@ const navigationItems = [
     label: 'إدارة المتاجر',
     href: '/platform/stores',
     icon: Building2,
+  },
+  {
+    label: 'إدارة المشتركين',
+    href: '/platform/subscribers',
+    icon: Users,
   },
   {
     label: 'الخطط والأسعار',
@@ -50,10 +56,8 @@ export default async function PlatformLayout({
       className="min-h-screen bg-[#f5f7fb] text-slate-950"
     >
       <div className="mx-auto flex max-w-[1800px] flex-col gap-5 p-3 sm:p-5 md:flex-row md:items-start md:gap-6 md:p-6">
-
         <aside className="w-full shrink-0 md:sticky md:top-5 md:w-[250px]">
           <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:flex md:max-h-[calc(100vh-40px)] md:flex-col md:p-5">
-
             <Link
               href="/platform"
               className="mb-5 flex items-center gap-3"
@@ -113,7 +117,6 @@ export default async function PlatformLayout({
         <div className="min-w-0 flex-1">
           {children}
         </div>
-
       </div>
     </div>
   )
