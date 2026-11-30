@@ -1,79 +1,101 @@
 
+import Link from 'next/link'
 import {
   ArrowRight,
   Building2,
   CalendarDays,
-  CreditCard,
+  Mail,
+  Phone,
   ShieldCheck,
   Users,
 } from 'lucide-react'
-import Link from 'next/link'
-import { notFound, redirect } from 'next/navigation'
-import { plans } from '@/components/subscription-plans'
 import { requirePlatformOwner } from '@/lib/tenant-context'
+import {
+  PLAN_CODES,
+  PLAN_DEFINITIONS,
+  type PlanCode,
+} from '@/lib/subscription-plans'
 
-type PlatformStore = {
+type StoreMember = {
   id: string
-  name: string
-  subscription_status: string | null
-  plan_code: string | null
-  member_count: number
+  user_id: string
+  display_name: string
+  email: string | null
+  role: string
+  status: string
   created_at: string
 }
 
+type StoreDetails = {
+  store: {
+    id: string
+    name: string
+    phone: string | null
+    status: string
+    plan_code: string | null
+    subscription_status: string | null
+    subscription_started_at: string | null
+    subscription_ends_at: string | null
+    created_at: string
+    updated_at: string
+  }
+  members: StoreMember[]
+}
+
 function formatDate(value: string | null) {
-  if (!value) return 'غير متاح'
+  if (!value) return 'غير محدد'
 
   const date = new Date(value)
 
-  if (Number.isNaN(date.getTime())) return 'غير متاح'
+  if (Number.isNaN(date.getTime())) return 'غير محدد'
 
-  return date.toLocaleDateString('ar-EG', {
+  return date.toLocaleString('ar-EG', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   })
 }
 
-function getPlanName(code: string | null) {
+function planName(code: string | null) {
   if (!code) return 'غير محددة'
 
-  return plans.find((plan) => plan.code === code)?.name || 'خطة غير معروفة'
+  const normalized = code.toLowerCase()
+
+  if (PLAN_CODES.includes(normalized as PlanCode)) {
+    return PLAN_DEFINITIONS[normalized as PlanCode].name
+  }
+
+  return 'خطة قديمة تحتاج إلى مراجعة'
 }
 
-function getStatusLabel(status: string | null) {
-  switch (status) {
-    case 'active':
-      return 'نشط'
-    case 'pending':
-      return 'قيد المراجعة'
-    case 'expired':
-      return 'منتهي'
-    case 'cancelled':
-      return 'ملغي'
-    case 'paused':
-      return 'متوقف مؤقتًا'
-    case 'suspended':
-      return 'موقوف'
-    default:
-      return status || 'بدون اشتراك'
+function statusName(value: string | null) {
+  const labels: Record<string, string> = {
+    active: 'نشط',
+    inactive: 'غير نشط',
+    pending_payment: 'بانتظار الدفع',
+    grace_period: 'فترة سماح',
+    paused: 'متوقف مؤقتًا',
+    cancelled: 'ملغي',
+    expired: 'منتهي',
+    invited: 'مدعو',
   }
+
+  return value ? labels[value] || value : 'غير محدد'
 }
 
-function getStatusStyle(status: string | null) {
-  if (status === 'active') {
-    return 'bg-emerald-50 text-emerald-700 border-emerald-200'
+function roleName(value: string) {
+  const labels: Record<string, string> = {
+    owner: 'مالك المتجر',
+    admin: 'مدير',
+    manager: 'مدير فرع',
+    cashier: 'كاشير',
+    stock_manager: 'مسؤول مخزن',
+    viewer: 'مشاهد',
   }
 
-  if (status === 'pending') {
-    return 'bg-amber-50 text-amber-700 border-amber-200'
-  }
-
-  if (['expired', 'cancelled', 'paused', 'suspended'].includes(status || '')) {
-    return 'bg-rose-50 text-rose-700 border-rose-200'
-  }
-
-  return 'bg-slate-100 text-slate-600 border-slate-200'
+  return labels[value] || value
 }
 
 export default async function PlatformStoreDetailsPage({
@@ -82,151 +104,199 @@ export default async function PlatformStoreDetailsPage({
   params: Promise<{ storeId: string }>
 }) {
   const { storeId } = await params
+  const { supabase } = await requirePlatformOwner()
 
-  const { supabase } = await requirePlatformOwner().catch(() =>
-    redirect('/dashboard')
+  const { data, error } = await supabase.rpc(
+    'dokkan_platform_store_detail',
+    {
+      p_store_id: storeId,
+    }
   )
 
-  const { data, error } = await supabase
-    .rpc('dokkan_platform_stores')
-    .eq('id', storeId)
-    .maybeSingle()
-
-  if (error) {
-    throw new Error('تعذر تحميل بيانات المتجر')
-  }
-
-  if (!data) {
-    notFound()
-  }
-
-  const store = data as PlatformStore
-
-  const details = [
-    {
-      label: 'اسم المتجر',
-      value: store.name || 'بدون اسم',
-      icon: Building2,
-    },
-    {
-      label: 'الخطة الحالية',
-      value: getPlanName(store.plan_code),
-      icon: CreditCard,
-    },
-    {
-      label: 'حالة الاشتراك',
-      value: getStatusLabel(store.subscription_status),
-      icon: ShieldCheck,
-    },
-    {
-      label: 'عدد العضويات',
-      value: Number(store.member_count || 0).toLocaleString('ar-EG'),
-      icon: Users,
-    },
-    {
-      label: 'تاريخ إنشاء المتجر',
-      value: formatDate(store.created_at),
-      icon: CalendarDays,
-    },
-  ]
+  const details = data as StoreDetails | null
+  const store = details?.store
+  const members = details?.members ?? []
 
   return (
-    <main
-      dir="rtl"
-      className="min-h-screen bg-[#f5f7fb] p-4 text-slate-950 md:p-8"
-    >
-      <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <main className="space-y-6">
+      <Link
+        href="/platform/stores"
+        className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-blue-700"
+      >
+        <ArrowRight size={17} />
+        العودة إلى المتاجر
+      </Link>
 
-        <Link
-          href="/platform"
-          className="inline-flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
-        >
-          <ArrowRight size={17} />
-          العودة إلى لوحة المنصة
-        </Link>
-
-        <header className="rounded-[1.5rem] bg-slate-950 p-6 text-white shadow-lg md:p-8">
-          <div className="flex items-center gap-2 text-sm font-bold text-blue-300">
-            <ShieldCheck size={18} />
-            DOKKAN PLATFORM
-          </div>
-
-          <h1 className="mt-4 text-2xl font-extrabold md:text-3xl">
-            تفاصيل المتجر
+      {error || !store ? (
+        <section className="rounded-2xl border border-rose-200 bg-rose-50 p-6">
+          <h1 className="font-extrabold text-rose-800">
+            تعذر تحميل تفاصيل المتجر
           </h1>
-
-          <p className="mt-3 text-sm leading-7 text-slate-300">
-            عرض معلومات المتجر والاشتراك المسجلة في المنصة.
+          <p className="mt-2 text-sm leading-7 text-rose-700">
+            تأكد من وجود المتجر وصحة رابط الصفحة. لم يتم إجراء
+            أي تعديل على بياناته.
           </p>
-        </header>
+        </section>
+      ) : (
+        <>
+          <header className="rounded-3xl bg-slate-950 p-6 text-white shadow-lg md:p-8">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-bold text-blue-300">
+                  DOKKAN PLATFORM / STORE DETAILS
+                </p>
+                <h1 className="mt-3 text-2xl font-extrabold md:text-3xl">
+                  {store.name}
+                </h1>
+                <p className="mt-3 text-sm text-slate-300">
+                  رقم المتجر: {store.id}
+                </p>
+              </div>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
-          <div className="flex flex-col gap-3 border-b border-slate-100 pb-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-semibold text-slate-500">
-                المتجر المحدد
-              </p>
+              <span className="rounded-xl bg-white/10 px-4 py-2 text-sm font-bold">
+                {statusName(store.status)}
+              </span>
+            </div>
+          </header>
 
-              <h2 className="mt-2 text-2xl font-extrabold">
-                {store.name || 'متجر بدون اسم'}
-              </h2>
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-slate-500">
+                <Building2 size={18} />
+                <span className="text-sm font-bold">اسم المتجر</span>
+              </div>
+              <p className="mt-3 font-extrabold">{store.name}</p>
             </div>
 
-            <span
-              className={`w-fit rounded-full border px-4 py-2 text-xs font-bold ${getStatusStyle(
-                store.subscription_status
-              )}`}
-            >
-              {getStatusLabel(store.subscription_status)}
-            </span>
-          </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-slate-500">
+                <Phone size={18} />
+                <span className="text-sm font-bold">رقم الهاتف</span>
+              </div>
+              <p className="mt-3 font-extrabold" dir="ltr">
+                {store.phone || 'غير مسجل'}
+              </p>
+            </div>
 
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            {details.map((item) => {
-              const Icon = item.icon
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-slate-500">
+                <ShieldCheck size={18} />
+                <span className="text-sm font-bold">الخطة الحالية</span>
+              </div>
+              <p className="mt-3 font-extrabold text-blue-700">
+                {planName(store.plan_code)}
+              </p>
+            </div>
 
-              return (
-                <article
-                  key={item.label}
-                  className="rounded-xl border border-slate-100 bg-slate-50 p-4"
-                >
-                  <div className="flex items-center gap-2 text-sm font-bold text-slate-500">
-                    <Icon size={17} />
-                    {item.label}
-                  </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-slate-500">
+                <ShieldCheck size={18} />
+                <span className="text-sm font-bold">حالة الاشتراك</span>
+              </div>
+              <p className="mt-3 font-extrabold">
+                {statusName(store.subscription_status)}
+              </p>
+            </div>
 
-                  <p className="mt-3 break-words text-lg font-extrabold text-slate-900">
-                    {item.value}
-                  </p>
-                </article>
-              )
-            })}
-          </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-slate-500">
+                <CalendarDays size={18} />
+                <span className="text-sm font-bold">بداية الاشتراك</span>
+              </div>
+              <p className="mt-3 text-sm font-bold">
+                {formatDate(store.subscription_started_at)}
+              </p>
+            </div>
 
-          <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <p className="text-xs font-bold text-slate-500">
-              معرّف المتجر
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-slate-500">
+                <CalendarDays size={18} />
+                <span className="text-sm font-bold">نهاية الاشتراك</span>
+              </div>
+              <p className="mt-3 text-sm font-bold">
+                {formatDate(store.subscription_ends_at)}
+              </p>
+            </div>
+          </section>
+
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
+              <div>
+                <h2 className="text-lg font-extrabold">
+                  أعضاء المتجر
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  الحسابات المرتبطة بهذا المتجر
+                </p>
+              </div>
+
+              <span className="inline-flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700">
+                <Users size={16} />
+                {members.length.toLocaleString('ar-EG')} عضو
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-right text-sm">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="p-4 font-bold">الاسم</th>
+                    <th className="p-4 font-bold">البريد الإلكتروني</th>
+                    <th className="p-4 font-bold">الدور</th>
+                    <th className="p-4 font-bold">الحالة</th>
+                    <th className="p-4 font-bold">تاريخ الإضافة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.map((member) => (
+                    <tr
+                      key={member.id}
+                      className="border-t border-slate-100"
+                    >
+                      <td className="p-4 font-bold">
+                        {member.display_name || 'بدون اسم'}
+                      </td>
+                      <td className="p-4 text-slate-600">
+                        <span className="inline-flex items-center gap-2">
+                          <Mail size={14} />
+                          {member.email || 'غير متاح'}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        {roleName(member.role)}
+                      </td>
+                      <td className="p-4">
+                        {statusName(member.status)}
+                      </td>
+                      <td className="p-4 text-slate-500">
+                        {formatDate(member.created_at)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {members.length === 0 && (
+                <p className="p-8 text-center text-sm text-slate-500">
+                  لا يوجد أعضاء مسجلون لهذا المتجر.
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+            <h2 className="font-extrabold text-amber-900">
+              وضع الإدارة الحالي
+            </h2>
+            <p className="mt-2 text-sm leading-7 text-amber-800">
+              هذه الصفحة مخصصة للمراجعة والعرض فقط في هذه المرحلة.
+              تعديل بيانات المتجر أو إيقافه أو إعادة تفعيله لم يتم
+              تفعيله بعد، حتى نختبر تأثير هذه الإجراءات على دخول
+              المتجر وصلاحيات أعضائه.
             </p>
-
-            <p className="mt-2 break-all font-mono text-xs text-slate-700">
-              {store.id}
-            </p>
-          </div>
-        </section>
-
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
-          <h3 className="font-extrabold text-amber-900">
-            وظائف الإدارة
-          </h3>
-
-          <p className="mt-2 text-sm leading-7 text-amber-800">
-            هذه الصفحة للعرض فقط حاليًا. تعديل بيانات المتجر أو تغيير
-            الخطة أو إيقاف الاشتراك يحتاج وظائف إدارية محمية وتسجيل
-            كل عملية في سجل المراجعة.
-          </p>
-        </section>
-
-      </div>
+          </section>
+        </>
+      )}
     </main>
   )
 }
