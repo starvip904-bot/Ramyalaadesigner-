@@ -1,8 +1,11 @@
 
+import Link from 'next/link'
 import {
   Building2,
   CalendarDays,
   Store,
+  Users,
+  ArrowLeft,
 } from 'lucide-react'
 import { requirePlatformOwner } from '@/lib/tenant-context'
 import {
@@ -59,6 +62,7 @@ function getStatusLabel(status: string | null) {
     case 'active':
       return 'نشط'
     case 'pending':
+    case 'pending_payment':
       return 'قيد المراجعة'
     case 'expired':
       return 'منتهي'
@@ -66,8 +70,6 @@ function getStatusLabel(status: string | null) {
       return 'ملغي'
     case 'paused':
       return 'متوقف مؤقتًا'
-    case 'suspended':
-      return 'موقوف'
     default:
       return status || 'بدون اشتراك'
   }
@@ -78,11 +80,11 @@ function getStatusStyle(status: string | null) {
     case 'active':
       return 'bg-emerald-50 text-emerald-700'
     case 'pending':
+    case 'pending_payment':
       return 'bg-amber-50 text-amber-700'
     case 'expired':
     case 'cancelled':
     case 'paused':
-    case 'suspended':
       return 'bg-rose-50 text-rose-700'
     default:
       return 'bg-slate-100 text-slate-600'
@@ -110,10 +112,42 @@ export default async function PlatformStoresPage() {
         </h1>
 
         <p className="mt-3 text-sm leading-7 text-slate-300">
-          عرض المتاجر المسجلة ومراجعة خططها وحالة اشتراكاتها
-          وعدد الأعضاء وتاريخ التسجيل.
+          استعرض المتاجر المسجلة وافتح صفحة التفاصيل لمراجعة
+          بيانات المتجر والمالك والأعضاء والاشتراك.
         </p>
       </header>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-bold text-slate-500">
+              إجمالي المتاجر
+            </span>
+            <Building2 className="text-blue-600" size={21} />
+          </div>
+          <p className="mt-3 text-3xl font-extrabold">
+            {formatNumber(stores.length)}
+          </p>
+        </div>
+
+        <Link
+          href="/platform/subscribers"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-bold text-slate-500">
+              دليل المشتركين
+            </span>
+            <Users className="text-blue-600" size={21} />
+          </div>
+          <p className="mt-3 font-extrabold text-blue-700">
+            عرض حسابات المشتركين
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            بيانات المالكين والأعضاء المرتبطين بالمتاجر
+          </p>
+        </Link>
+      </div>
 
       {error ? (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm leading-7 text-rose-700">
@@ -127,7 +161,6 @@ export default async function PlatformStoresPage() {
               <h2 className="text-lg font-extrabold">
                 المتاجر المسجلة
               </h2>
-
               <p className="mt-1 text-sm text-slate-500">
                 إجمالي المتاجر: {formatNumber(stores.length)}
               </p>
@@ -140,7 +173,7 @@ export default async function PlatformStoresPage() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-right text-sm">
+            <table className="w-full min-w-[850px] text-right text-sm">
               <thead className="bg-slate-50 text-slate-500">
                 <tr>
                   <th className="p-4 font-bold">اسم المتجر</th>
@@ -148,6 +181,7 @@ export default async function PlatformStoresPage() {
                   <th className="p-4 font-bold">الخطة</th>
                   <th className="p-4 font-bold">الأعضاء</th>
                   <th className="p-4 font-bold">تاريخ الإنشاء</th>
+                  <th className="p-4 font-bold">التفاصيل</th>
                 </tr>
               </thead>
 
@@ -181,6 +215,16 @@ export default async function PlatformStoresPage() {
                         {formatDate(store.created_at)}
                       </span>
                     </td>
+
+                    <td className="p-4">
+                      <Link
+                        href={`/platform/stores/${store.id}`}
+                        className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700"
+                      >
+                        التفاصيل
+                        <ArrowLeft size={14} />
+                      </Link>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -192,7 +236,6 @@ export default async function PlatformStoresPage() {
                   size={32}
                   className="mx-auto text-slate-300"
                 />
-
                 <p className="mt-3 font-bold text-slate-600">
                   لا توجد متاجر مسجلة للعرض.
                 </p>
