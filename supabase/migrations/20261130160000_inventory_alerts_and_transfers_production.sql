@@ -1,14 +1,58 @@
 
 -- Dokkan: production-ready inventory alerts and branch transfers
--- Prepared against the existing DOKKAN-PRODUCTION schema.
--- Review-only preparation: do not run until separately approved.
+-- Target: existing DOKKAN-PRODUCTION schema
+-- Preparation only. Do not execute without separate approval.
 
 -- =========================================================
--- 1. Inventory alert thresholds
+-- 1. Private inventory branch authorization
 -- =========================================================
 
-CREATE UNIQUE INDEX IF NOT EXISTS dokkan_product_variants_id_store_uidx
-ON public.dokkan_product_variants (id, store_id);
+CREATE OR REPLACE FUNCTION private.dokkan_can_inventory_branch(
+  target_store_id uuid,
+  target_branch_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.dokkan_branches b
+    JOIN public.dokkan_members m
+      ON m.store_id = b.store_id
+    WHERE b.id = target_branch_id
+      AND b.store_id = target_store_id
+      AND m.store_id = target_store_id
+      AND m.user_id = auth.uid()
+      AND m.status = 'active'
+      AND (
+        m.role IN ('owner', 'admin')
+        OR (
+          m.role IN ('manager', 'stock_manager')
+          AND EXISTS (
+            SELECT 1
+            FROM public.dokkan_member_branches mb
+            WHERE mb.member_id = m.id
+              AND mb.store_id = m.store_id
+              AND mb.branch_id = b.id
+          )
+        )
+      )
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION private.dokkan_can_inventory_branch(uuid, uuid)
+FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION private.dokkan_can_inventory_branch(uuid, uuid)
+TO authenticated;
+
+
+-- =========================================================
+-- 2. Inventory alert thresholds
+-- =========================================================
 
 CREATE TABLE IF NOT EXISTS public.dokkan_inventory_alert_thresholds (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -40,7 +84,7 @@ CREATE INDEX IF NOT EXISTS dokkan_inventory_alert_thresholds_store_branch_idx
 ON public.dokkan_inventory_alert_thresholds (store_id, branch_id);
 
 ALTER TABLE public.dokkan_inventory_alert_thresholds
-  ENABLE ROW LEVEL SECURITY;
+ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS dokkan_inventory_alert_thresholds_branch_read
 ON public.dokkan_inventory_alert_thresholds;
@@ -51,7 +95,7 @@ FOR SELECT
 TO authenticated
 USING (
   private.dokkan_is_member(store_id)
-  AND private.dokkan_can_branch(branch_id)
+  AND private.dokkan_can_inventory_branch(store_id, branch_id)
 );
 
 DROP POLICY IF EXISTS dokkan_inventory_alert_thresholds_owner_admin_insert
@@ -63,7 +107,7 @@ FOR INSERT
 TO authenticated
 WITH CHECK (
   private.dokkan_has_role(store_id, ARRAY['owner', 'admin'])
-  AND private.dokkan_can_branch(branch_id)
+  AND private.dokkan_can_inventory_branch(store_id, branch_id)
 );
 
 DROP POLICY IF EXISTS dokkan_inventory_alert_thresholds_owner_admin_update
@@ -75,11 +119,11 @@ FOR UPDATE
 TO authenticated
 USING (
   private.dokkan_has_role(store_id, ARRAY['owner', 'admin'])
-  AND private.dokkan_can_branch(branch_id)
+  AND private.dokkan_can_inventory_branch(store_id, branch_id)
 )
 WITH CHECK (
   private.dokkan_has_role(store_id, ARRAY['owner', 'admin'])
-  AND private.dokkan_can_branch(branch_id)
+  AND private.dokkan_can_inventory_branch(store_id, branch_id)
 );
 
 REVOKE ALL PRIVILEGES
@@ -96,7 +140,7 @@ TO service_role;
 
 
 -- =========================================================
--- 2. Extend the existing inventory transfers table
+-- 3. Extend existing inventory transfers
 -- =========================================================
 
 ALTER TABLE public.dokkan_inventory_transfers
@@ -107,6 +151,14 @@ ALTER TABLE public.dokkan_inventory_transfers
 CREATE UNIQUE INDEX IF NOT EXISTS dokkan_inventory_transfers_store_idempotency_uidx
 ON public.dokkan_inventory_transfers (store_id, idempotency_key)
 WHERE idempotency_key IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS dokkan_inventory_transfers_pending_source_variant_idx
+ON public.dokkan_inventory_transfers (
+  store_id,
+  source_branch_id,
+  product_variant_id
+)
+WHERE status = 'requested';
 
 DO $$
 BEGIN
@@ -143,25 +195,24 @@ $$;
 DROP POLICY IF EXISTS dokkan_transfers_member_read
 ON public.dokkan_inventory_transfers;
 
+DROP POLICY IF EXISTS dokkan_transfers_member_read
+ON public.dokkan_inventory_transfers;
+
 CREATE POLICY dokkan_transfers_member_read
 ON public.dokkan_inventory_transfers
 FOR SELECT
 TO authenticated
 USING (
-  private.dokkan_has_role(
-    store_id,
-    ARRAY['owner', 'admin', 'stock_manager']
-  )
-  OR (
-    private.dokkan_has_role(store_id, ARRAY['manager'])
-    AND (
-      private.dokkan_can_branch(source_branch_id)
-      OR private.dokkan_can_branch(destination_branch_id)
-    )
+  private.dokkan_is_member(store_id)
+  AND (
+    private.dokkan_can_inventory_branch(store_id, source_branch_id)
+    OR private.dokkan_can_inventory_branch(store_id, destination_branch_id)
   )
 );
 
--- Transfers must be changed through the protected RPCs only.
+-- Transfer records are read-only through the Data API.
+-- All changes must use the protected RPC functions below.
+
 REVOKE ALL PRIVILEGES
 ON TABLE public.dokkan_inventory_transfers
 FROM PUBLIC, anon, authenticated;
@@ -174,10 +225,30 @@ GRANT ALL PRIVILEGES
 ON TABLE public.dokkan_inventory_transfers
 TO service_role;
 
--- Anonymous users must not read inventory movement records.
+
+-- =========================================================
+-- 4. Inventory movement read access
+-- =========================================================
+
+DROP POLICY IF EXISTS dokkan_movements_member_read
+ON public.dokkan_inventory_movements;
+
+CREATE POLICY dokkan_movements_member_read
+ON public.dokkan_inventory_movements
+FOR SELECT
+TO authenticated
+USING (
+  private.dokkan_is_member(store_id)
+  AND private.dokkan_can_inventory_branch(store_id, branch_id)
+);
+
 REVOKE ALL PRIVILEGES
 ON TABLE public.dokkan_inventory_movements
 FROM anon;
+
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+ON TABLE public.dokkan_inventory_movements
+FROM authenticated;
 
 GRANT SELECT
 ON TABLE public.dokkan_inventory_movements
@@ -185,7 +256,7 @@ TO authenticated;
 
 
 -- =========================================================
--- 3. Request an inventory transfer
+-- 5. Request an inventory transfer
 -- =========================================================
 
 CREATE OR REPLACE FUNCTION public.dokkan_request_inventory_transfer(
@@ -209,6 +280,7 @@ DECLARE
   v_existing_fingerprint text;
   v_fingerprint text;
   v_current_stock numeric := 0;
+  v_pending_quantity numeric := 0;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'not authenticated';
@@ -248,12 +320,11 @@ BEGIN
     RAISE EXCEPTION 'not authorized';
   END IF;
 
-  IF v_role = 'manager'
-     AND (
-       NOT private.dokkan_can_branch(p_source_branch_id)
-       OR NOT private.dokkan_can_branch(p_destination_branch_id)
-     )
-  THEN
+  IF NOT private.dokkan_can_inventory_branch(
+    p_store_id, p_source_branch_id
+  ) OR NOT private.dokkan_can_inventory_branch(
+    p_store_id, p_destination_branch_id
+  ) THEN
     RAISE EXCEPTION 'not authorized for both branches';
   END IF;
 
@@ -313,6 +384,7 @@ BEGIN
     RETURN v_transfer_id;
   END IF;
 
+  -- Serialize transfer requests for this product variant.
   PERFORM 1
   FROM public.dokkan_product_variants v
   WHERE v.id = p_product_variant_id
@@ -342,8 +414,16 @@ BEGIN
     AND m.branch_id = p_source_branch_id
     AND m.product_variant_id = p_product_variant_id;
 
-  IF v_current_stock < p_quantity THEN
-    RAISE EXCEPTION 'insufficient stock';
+  SELECT coalesce(sum(t.quantity), 0)
+  INTO v_pending_quantity
+  FROM public.dokkan_inventory_transfers t
+  WHERE t.store_id = p_store_id
+    AND t.source_branch_id = p_source_branch_id
+    AND t.product_variant_id = p_product_variant_id
+    AND t.status = 'requested';
+
+  IF (v_current_stock - v_pending_quantity) < p_quantity THEN
+    RAISE EXCEPTION 'insufficient available stock';
   END IF;
 
   INSERT INTO public.dokkan_inventory_transfers (
@@ -402,7 +482,7 @@ $function$;
 
 
 -- =========================================================
--- 4. Receive an inventory transfer
+-- 6. Receive an inventory transfer
 -- =========================================================
 
 CREATE OR REPLACE FUNCTION public.dokkan_receive_inventory_transfer(
@@ -418,6 +498,7 @@ DECLARE
   v_transfer public.dokkan_inventory_transfers%ROWTYPE;
   v_role text;
   v_current_stock numeric := 0;
+  v_pending_quantity numeric := 0;
   v_out_movement_id uuid;
   v_in_movement_id uuid;
 BEGIN
@@ -444,15 +525,16 @@ BEGIN
 
   IF v_role IS NULL
      OR v_role NOT IN ('owner', 'admin', 'manager', 'stock_manager')
-     OR (
-       v_role = 'manager'
-       AND (
-         NOT private.dokkan_can_branch(v_transfer.source_branch_id)
-         OR NOT private.dokkan_can_branch(v_transfer.destination_branch_id)
-       )
-     )
   THEN
     RAISE EXCEPTION 'not authorized';
+  END IF;
+
+  IF NOT private.dokkan_can_inventory_branch(
+    v_transfer.store_id, v_transfer.source_branch_id
+  ) OR NOT private.dokkan_can_inventory_branch(
+    v_transfer.store_id, v_transfer.destination_branch_id
+  ) THEN
+    RAISE EXCEPTION 'not authorized for both branches';
   END IF;
 
   IF v_transfer.status = 'received' THEN
@@ -492,8 +574,17 @@ BEGIN
     AND m.branch_id = v_transfer.source_branch_id
     AND m.product_variant_id = v_transfer.product_variant_id;
 
-  IF v_current_stock < v_transfer.quantity THEN
-    RAISE EXCEPTION 'insufficient stock at receipt time';
+  SELECT coalesce(sum(t.quantity), 0)
+  INTO v_pending_quantity
+  FROM public.dokkan_inventory_transfers t
+  WHERE t.store_id = v_transfer.store_id
+    AND t.source_branch_id = v_transfer.source_branch_id
+    AND t.product_variant_id = v_transfer.product_variant_id
+    AND t.status = 'requested'
+    AND t.id <> v_transfer.id;
+
+  IF (v_current_stock - v_pending_quantity) < v_transfer.quantity THEN
+    RAISE EXCEPTION 'insufficient available stock at receipt time';
   END IF;
 
   INSERT INTO public.dokkan_inventory_movements (
@@ -584,7 +675,7 @@ $function$;
 
 
 -- =========================================================
--- 5. Cancel a pending inventory transfer
+-- 7. Cancel a pending inventory transfer
 -- =========================================================
 
 CREATE OR REPLACE FUNCTION public.dokkan_cancel_inventory_transfer(
@@ -623,15 +714,16 @@ BEGIN
 
   IF v_role IS NULL
      OR v_role NOT IN ('owner', 'admin', 'manager', 'stock_manager')
-     OR (
-       v_role = 'manager'
-       AND (
-         NOT private.dokkan_can_branch(v_transfer.source_branch_id)
-         OR NOT private.dokkan_can_branch(v_transfer.destination_branch_id)
-       )
-     )
   THEN
     RAISE EXCEPTION 'not authorized';
+  END IF;
+
+  IF NOT private.dokkan_can_inventory_branch(
+    v_transfer.store_id, v_transfer.source_branch_id
+  ) OR NOT private.dokkan_can_inventory_branch(
+    v_transfer.store_id, v_transfer.destination_branch_id
+  ) THEN
+    RAISE EXCEPTION 'not authorized for both branches';
   END IF;
 
   IF v_transfer.status = 'cancelled' THEN
@@ -681,16 +773,18 @@ $function$;
 
 
 -- =========================================================
--- 6. Restrict RPC execution
+-- 8. Restrict RPC execution
 -- =========================================================
 
 REVOKE ALL ON FUNCTION public.dokkan_request_inventory_transfer(
   uuid, uuid, uuid, uuid, numeric, text, text
-) FROM PUBLIC, anon, authenticated;
+)
+FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.dokkan_request_inventory_transfer(
   uuid, uuid, uuid, uuid, numeric, text, text
-) TO authenticated;
+)
+TO authenticated;
 
 REVOKE ALL ON FUNCTION public.dokkan_receive_inventory_transfer(uuid)
 FROM PUBLIC, anon, authenticated;
