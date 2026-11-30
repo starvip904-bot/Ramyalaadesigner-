@@ -1,15 +1,13 @@
 
--- Dokkan: Production inventory alerts and branch transfers
--- Target: DOKKAN-PRODUCTION
--- Preparation only. Do not execute without separate approval.
+-- Dokkan: Inventory alerts and secure branch transfers
+-- Target: production-compatible schema
+-- Do not execute until separately tested and approved.
+
+BEGIN;
 
 -- =========================================================
--- 1. Inventory-specific branch authorization
+-- 1. Inventory-only branch authorization
 -- =========================================================
--- Owner/admin: all branches.
--- Manager/stock_manager: assigned branches only.
--- This helper is intentionally limited to inventory operations;
--- it does not change the global private.dokkan_can_branch behavior.
 
 CREATE OR REPLACE FUNCTION private.dokkan_can_inventory_branch(
   target_branch_id uuid
@@ -55,10 +53,6 @@ TO authenticated;
 -- 2. Inventory alert thresholds
 -- =========================================================
 
--- The production database already has the required unique
--- (id, store_id) index on dokkan_product_variants.
--- Do not create a duplicate index.
-
 CREATE TABLE IF NOT EXISTS public.dokkan_inventory_alert_thresholds (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   store_id uuid NOT NULL,
@@ -89,7 +83,7 @@ CREATE INDEX IF NOT EXISTS dokkan_inventory_alert_thresholds_store_branch_idx
 ON public.dokkan_inventory_alert_thresholds (store_id, branch_id);
 
 ALTER TABLE public.dokkan_inventory_alert_thresholds
-  ENABLE ROW LEVEL SECURITY;
+ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS dokkan_inventory_alert_thresholds_branch_read
 ON public.dokkan_inventory_alert_thresholds;
@@ -145,7 +139,7 @@ TO service_role;
 
 
 -- =========================================================
--- 3. Extend existing inventory transfers
+-- 3. Extend the existing transfers table
 -- =========================================================
 
 ALTER TABLE public.dokkan_inventory_transfers
@@ -157,7 +151,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS dokkan_inventory_transfers_store_idempotency_u
 ON public.dokkan_inventory_transfers (store_id, idempotency_key)
 WHERE idempotency_key IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS dokkan_inventory_transfers_pending_stock_idx
+CREATE INDEX IF NOT EXISTS dokkan_inventory_transfers_pending_source_variant_idx
 ON public.dokkan_inventory_transfers (
   store_id,
   source_branch_id,
@@ -198,7 +192,7 @@ END;
 $$;
 
 ALTER TABLE public.dokkan_inventory_transfers
-  ENABLE ROW LEVEL SECURITY;
+ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS dokkan_transfers_member_read
 ON public.dokkan_inventory_transfers;
@@ -208,20 +202,15 @@ ON public.dokkan_inventory_transfers
 FOR SELECT
 TO authenticated
 USING (
-  private.dokkan_has_role(
-    store_id,
-    ARRAY['owner', 'admin']
-  )
-  OR (
-    private.dokkan_is_member(store_id)
-    AND (
-      private.dokkan_can_inventory_branch(source_branch_id)
-      OR private.dokkan_can_inventory_branch(destination_branch_id)
-    )
+  private.dokkan_is_member(store_id)
+  AND (
+    private.dokkan_can_inventory_branch(source_branch_id)
+    OR private.dokkan_can_inventory_branch(destination_branch_id)
   )
 );
 
--- Transfer modifications must happen through protected RPCs.
+-- Direct changes to transfers are prohibited.
+-- All changes must go through the protected RPCs.
 REVOKE ALL PRIVILEGES
 ON TABLE public.dokkan_inventory_transfers
 FROM PUBLIC, anon, authenticated;
@@ -234,18 +223,41 @@ GRANT ALL PRIVILEGES
 ON TABLE public.dokkan_inventory_transfers
 TO service_role;
 
--- Anonymous users must not read inventory movements.
+
+-- =========================================================
+-- 4. Restrict direct inventory movement access
+-- =========================================================
+
+ALTER TABLE public.dokkan_inventory_movements
+ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS dokkan_movements_member_read
+ON public.dokkan_inventory_movements;
+
+CREATE POLICY dokkan_movements_member_read
+ON public.dokkan_inventory_movements
+FOR SELECT
+TO authenticated
+USING (
+  private.dokkan_is_member(store_id)
+  AND private.dokkan_can_inventory_branch(branch_id)
+);
+
 REVOKE ALL PRIVILEGES
 ON TABLE public.dokkan_inventory_movements
-FROM anon;
+FROM PUBLIC, anon;
 
 GRANT SELECT
 ON TABLE public.dokkan_inventory_movements
 TO authenticated;
 
+GRANT ALL PRIVILEGES
+ON TABLE public.dokkan_inventory_movements
+TO service_role;
+
 
 -- =========================================================
--- 4. Request inventory transfer
+-- 5. Request an inventory transfer
 -- =========================================================
 
 CREATE OR REPLACE FUNCTION public.dokkan_request_inventory_transfer(
@@ -310,6 +322,7 @@ BEGIN
     RAISE EXCEPTION 'not authorized';
   END IF;
 
+  -- Both branches must be accessible to this user.
   IF NOT private.dokkan_can_inventory_branch(p_source_branch_id)
      OR NOT private.dokkan_can_inventory_branch(p_destination_branch_id)
   THEN
@@ -372,7 +385,7 @@ BEGIN
     RETURN v_transfer_id;
   END IF;
 
-  -- Lock the same variant row used by the sale and movement RPCs.
+  -- Serialize stock checks for this product variant.
   PERFORM 1
   FROM public.dokkan_product_variants v
   WHERE v.id = p_product_variant_id
@@ -402,6 +415,7 @@ BEGIN
     AND m.branch_id = p_source_branch_id
     AND m.product_variant_id = p_product_variant_id;
 
+  -- Pending requests reserve stock against other transfer requests.
   SELECT coalesce(sum(t.quantity), 0)
   INTO v_pending_quantity
   FROM public.dokkan_inventory_transfers t
@@ -413,7 +427,7 @@ BEGIN
   v_available_stock := v_current_stock - v_pending_quantity;
 
   IF v_available_stock < p_quantity THEN
-    RAISE EXCEPTION 'insufficient stock';
+    RAISE EXCEPTION 'insufficient available stock';
   END IF;
 
   INSERT INTO public.dokkan_inventory_transfers (
@@ -472,7 +486,7 @@ $function$;
 
 
 -- =========================================================
--- 5. Receive inventory transfer
+-- 6. Receive an inventory transfer
 -- =========================================================
 
 CREATE OR REPLACE FUNCTION public.dokkan_receive_inventory_transfer(
@@ -488,6 +502,8 @@ DECLARE
   v_transfer public.dokkan_inventory_transfers%ROWTYPE;
   v_role text;
   v_current_stock numeric := 0;
+  v_other_pending numeric := 0;
+  v_available_stock numeric := 0;
   v_out_movement_id uuid;
   v_in_movement_id uuid;
 BEGIN
@@ -561,8 +577,20 @@ BEGIN
     AND m.branch_id = v_transfer.source_branch_id
     AND m.product_variant_id = v_transfer.product_variant_id;
 
-  IF v_current_stock < v_transfer.quantity THEN
-    RAISE EXCEPTION 'insufficient stock at receipt time';
+  -- Preserve stock reserved by other pending transfers.
+  SELECT coalesce(sum(t.quantity), 0)
+  INTO v_other_pending
+  FROM public.dokkan_inventory_transfers t
+  WHERE t.store_id = v_transfer.store_id
+    AND t.source_branch_id = v_transfer.source_branch_id
+    AND t.product_variant_id = v_transfer.product_variant_id
+    AND t.status = 'requested'
+    AND t.id <> v_transfer.id;
+
+  v_available_stock := v_current_stock - v_other_pending;
+
+  IF v_available_stock < v_transfer.quantity THEN
+    RAISE EXCEPTION 'insufficient available stock at receipt time';
   END IF;
 
   INSERT INTO public.dokkan_inventory_movements (
@@ -653,7 +681,7 @@ $function$;
 
 
 -- =========================================================
--- 6. Cancel pending inventory transfer
+-- 7. Cancel a pending inventory transfer
 -- =========================================================
 
 CREATE OR REPLACE FUNCTION public.dokkan_cancel_inventory_transfer(
@@ -749,16 +777,18 @@ $function$;
 
 
 -- =========================================================
--- 7. Restrict RPC execution
+-- 8. Restrict RPC execution
 -- =========================================================
 
 REVOKE ALL ON FUNCTION public.dokkan_request_inventory_transfer(
   uuid, uuid, uuid, uuid, numeric, text, text
-) FROM PUBLIC, anon, authenticated;
+)
+FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.dokkan_request_inventory_transfer(
   uuid, uuid, uuid, uuid, numeric, text, text
-) TO authenticated;
+)
+TO authenticated;
 
 REVOKE ALL ON FUNCTION public.dokkan_receive_inventory_transfer(uuid)
 FROM PUBLIC, anon, authenticated;
@@ -771,3 +801,5 @@ FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.dokkan_cancel_inventory_transfer(uuid)
 TO authenticated;
+
+COMMIT;
