@@ -79,6 +79,30 @@ CREATE TABLE IF NOT EXISTS public.dokkan_inventory_alert_thresholds (
     UNIQUE (branch_id, product_variant_id)
 );
 
+-- Automatically update updated_at whenever a threshold row changes.
+CREATE OR REPLACE FUNCTION private.dokkan_inventory_alert_thresholds_set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO ''
+AS $function$
+BEGIN
+  NEW.updated_at := pg_catalog.now();
+  RETURN NEW;
+END;
+$function$;
+
+-- The function is used only by the trigger, not as a client-callable RPC.
+REVOKE ALL ON FUNCTION private.dokkan_inventory_alert_thresholds_set_updated_at()
+FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS dokkan_inventory_alert_thresholds_set_updated_at
+ON public.dokkan_inventory_alert_thresholds;
+
+CREATE TRIGGER dokkan_inventory_alert_thresholds_set_updated_at
+BEFORE UPDATE ON public.dokkan_inventory_alert_thresholds
+FOR EACH ROW
+EXECUTE FUNCTION private.dokkan_inventory_alert_thresholds_set_updated_at();
+
 CREATE INDEX IF NOT EXISTS dokkan_inventory_alert_thresholds_store_branch_idx
 ON public.dokkan_inventory_alert_thresholds (store_id, branch_id);
 
