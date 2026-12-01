@@ -1,3 +1,4 @@
+
 -- Dokkan: production-ready inventory alerts and branch transfers
 -- Target: existing DOKKAN-PRODUCTION schema
 -- Preparation only. Do not execute without separate approval.
@@ -53,6 +54,12 @@ TO authenticated;
 -- =========================================================
 -- 2. Inventory alert thresholds
 -- =========================================================
+
+-- Required for the composite foreign key below.
+-- product_variant.id is already a primary key, so this adds
+-- the unique key needed for the (id, store_id) reference.
+CREATE UNIQUE INDEX IF NOT EXISTS dokkan_product_variants_id_store_id_production_uidx
+  ON public.dokkan_product_variants (id, store_id);
 
 CREATE TABLE IF NOT EXISTS public.dokkan_inventory_alert_thresholds (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
