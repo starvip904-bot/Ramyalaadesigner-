@@ -2,22 +2,58 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 
+function getSafeNextUrl(next: string | null, origin: string) {
+  if (!next || !next.startsWith('/') || next.startsWith('//')) {
+    return null
+  }
+
+  try {
+    const destination = new URL(next, origin)
+
+    if (destination.origin !== origin) {
+      return null
+    }
+
+    return destination
+  } catch {
+    return null
+  }
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url)
   const code = url.searchParams.get('code')
-  const next = url.searchParams.get('next')
+  const safeNext = getSafeNextUrl(
+    url.searchParams.get('next'),
+    url.origin
+  )
 
   const supabase = await createClient()
 
+  // Exchange the authorization code before redirecting
+  // to the password reset page.
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
+    const { error } =
+      await supabase.auth.exchangeCodeForSession(code)
 
     if (error) {
       console.error('Auth callback exchange failed:', error)
 
+      if (safeNext?.pathname === '/reset-password') {
+        return NextResponse.redirect(
+          new URL('/forgot-password?error=callback', url.origin)
+        )
+      }
+
       return NextResponse.redirect(
         new URL('/login?error=callback', url.origin)
       )
+    }
+
+    // Recovery links must reach the reset page only after
+    // the code has been exchanged successfully.
+    if (safeNext?.pathname === '/reset-password') {
+      return NextResponse.redirect(safeNext)
     }
   }
 
@@ -32,11 +68,9 @@ export async function GET(request: Request) {
     )
   }
 
-  // Handle password recovery before normal owner/store routing.
-  if (next === '/reset-password') {
-    return NextResponse.redirect(
-      new URL('/reset-password', url.origin)
-    )
+  // Handle password recovery when a valid session already exists.
+  if (safeNext?.pathname === '/reset-password') {
+    return NextResponse.redirect(safeNext)
   }
 
   const { data: owner, error: ownerError } = await supabase.rpc(
