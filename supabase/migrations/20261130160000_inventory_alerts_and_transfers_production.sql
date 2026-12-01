@@ -23,6 +23,7 @@ AS $function$
       ON m.store_id = b.store_id
     WHERE b.id = target_branch_id
       AND b.store_id = target_store_id
+      AND b.status = 'active'
       AND m.store_id = target_store_id
       AND m.user_id = auth.uid()
       AND m.status = 'active'
