@@ -22,8 +22,15 @@ function getTransferErrorMessage(error: unknown) {
   const message =
     error instanceof Error ? error.message.toLowerCase() : ''
 
-  if (message.includes('insufficient stock')) {
+  if (
+    message.includes('insufficient available stock') ||
+    message.includes('insufficient stock')
+  ) {
     return 'الكمية المطلوبة أكبر من المخزون المتاح في فرع المصدر'
+  }
+
+  if (message.includes('store is not active')) {
+    return 'هذا المتجر غير نشط حاليًا، ولا يمكن تنفيذ عملية التحويل'
   }
 
   if (message.includes('not authorized for both branches')) {
