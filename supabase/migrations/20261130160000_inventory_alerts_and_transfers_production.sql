@@ -550,6 +550,16 @@ BEGIN
     RAISE EXCEPTION 'not authorized';
   END IF;
 
+  -- Do not allow receiving transfers for a disabled store.
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.dokkan_stores s
+    WHERE s.id = v_transfer.store_id
+      AND s.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'store is not active';
+  END IF;
+
   IF NOT private.dokkan_can_inventory_branch(
     v_transfer.store_id, v_transfer.source_branch_id
   ) OR NOT private.dokkan_can_inventory_branch(
@@ -737,6 +747,16 @@ BEGIN
      OR v_role NOT IN ('owner', 'admin', 'manager', 'stock_manager')
   THEN
     RAISE EXCEPTION 'not authorized';
+  END IF;
+
+  -- Do not allow cancelling transfers for a disabled store.
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.dokkan_stores s
+    WHERE s.id = v_transfer.store_id
+      AND s.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'store is not active';
   END IF;
 
   IF NOT private.dokkan_can_inventory_branch(
