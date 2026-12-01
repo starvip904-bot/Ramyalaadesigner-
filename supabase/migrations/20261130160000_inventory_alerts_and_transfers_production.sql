@@ -1,4 +1,3 @@
-
 -- Dokkan: production-ready inventory alerts and branch transfers
 -- Target: existing DOKKAN-PRODUCTION schema
 -- Preparation only. Do not execute without separate approval.
@@ -195,9 +194,6 @@ $$;
 DROP POLICY IF EXISTS dokkan_transfers_member_read
 ON public.dokkan_inventory_transfers;
 
-DROP POLICY IF EXISTS dokkan_transfers_member_read
-ON public.dokkan_inventory_transfers;
-
 CREATE POLICY dokkan_transfers_member_read
 ON public.dokkan_inventory_transfers
 FOR SELECT
@@ -242,9 +238,10 @@ USING (
   AND private.dokkan_can_inventory_branch(store_id, branch_id)
 );
 
+-- Remove inherited as well as direct anonymous/public access.
 REVOKE ALL PRIVILEGES
 ON TABLE public.dokkan_inventory_movements
-FROM anon;
+FROM PUBLIC, anon;
 
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
 ON TABLE public.dokkan_inventory_movements
