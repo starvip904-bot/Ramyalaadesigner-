@@ -1,10 +1,13 @@
 
--- Dokkan: Prevent total customer refunds from exceeding amount paid.
--- Covers ordinary returns and exchange cash refunds.
--- Does not modify the original sale balance.
+-- Dokkan: Protect cumulative customer refunds.
+-- Total refunds cannot exceed the amount actually paid.
+-- Covers ordinary returns and exchange refunds.
+-- Original invoice balance is never modified.
+-- Sale ownership cannot be changed on existing refund records.
 
 begin;
 
+-- 1. Verify required tables and columns.
 do $preflight$
 begin
   if to_regclass('public.dokkan_sales') is null then
@@ -57,6 +60,8 @@ begin
 end
 $preflight$;
 
+
+-- 2. Shared refund protection trigger function.
 create or replace function private.dokkan_guard_total_customer_refunds()
 returns trigger
 language plpgsql
@@ -71,6 +76,17 @@ declare
   v_new_refund numeric := 0;
   v_total_refunds numeric := 0;
 begin
+
+  -- Do not allow an existing refund record to move
+  -- from one original invoice to another.
+  if tg_op = 'UPDATE' then
+    if new.sale_id is distinct from old.sale_id then
+      raise exception
+        'Changing the original sale on an existing refund record is not allowed'
+        using errcode = '23514';
+    end if;
+  end if;
+
   v_sale_id := new.sale_id;
 
   if v_sale_id is null then
@@ -78,7 +94,7 @@ begin
       using errcode = '23502';
   end if;
 
-  -- Lock the original sale to serialize refund operations.
+  -- Serialize refund operations for the same invoice.
   select s.amount_paid
     into v_amount_paid
   from public.dokkan_sales as s
@@ -90,9 +106,12 @@ begin
       using errcode = '23503';
   end if;
 
+
+  -- 3. Ordinary sale return.
   if tg_table_name = 'dokkan_sale_returns' then
 
-    v_new_refund := greatest(coalesce(new.refund_amount, 0), 0);
+    v_new_refund :=
+      greatest(coalesce(new.refund_amount, 0), 0);
 
     select coalesce(sum(r.refund_amount), 0)
       into v_prior_return_refunds
@@ -106,13 +125,17 @@ begin
     where x.sale_id = v_sale_id
       and x.settlement_type = 'refunded';
 
+
+  -- 4. Exchange settlement.
   elsif tg_table_name = 'dokkan_sale_exchange_settlements' then
 
-    if new.settlement_type <> 'refunded' then
+    -- Collected amounts are not customer refunds.
+    if new.settlement_type is distinct from 'refunded' then
       return new;
     end if;
 
-    v_new_refund := greatest(coalesce(new.amount, 0), 0);
+    v_new_refund :=
+      greatest(coalesce(new.amount, 0), 0);
 
     select coalesce(sum(r.refund_amount), 0)
       into v_prior_return_refunds
@@ -127,17 +150,23 @@ begin
       and x.id is distinct from new.id;
 
   else
-    raise exception 'Unsupported refund table: %', tg_table_name;
+    raise exception
+      'Unsupported refund table: %',
+      tg_table_name;
   end if;
 
+
+  -- 5. Calculate all previous refunds plus this operation.
   v_total_refunds :=
-    coalesce(v_prior_return_refunds, 0)
+      coalesce(v_prior_return_refunds, 0)
     + coalesce(v_prior_exchange_refunds, 0)
     + v_new_refund;
 
+
+  -- 6. Never refund more than the customer actually paid.
   if v_total_refunds > coalesce(v_amount_paid, 0) then
     raise exception
-      'Total refunds (%) exceed amount paid (%)',
+      'Total customer refunds (%) cannot exceed amount paid (%)',
       v_total_refunds,
       coalesce(v_amount_paid, 0)
       using errcode = '23514';
@@ -147,10 +176,16 @@ begin
 end
 $function$;
 
-revoke all on function private.dokkan_guard_total_customer_refunds()
+
+-- 7. Restrict direct execution of the trigger function.
+revoke all
+on function private.dokkan_guard_total_customer_refunds()
 from public, anon, authenticated;
 
-drop trigger if exists dokkan_guard_total_customer_refunds_on_return
+
+-- 8. Ordinary return trigger.
+drop trigger if exists
+  dokkan_guard_total_customer_refunds_on_return
 on public.dokkan_sale_returns;
 
 create trigger dokkan_guard_total_customer_refunds_on_return
@@ -159,7 +194,10 @@ on public.dokkan_sale_returns
 for each row
 execute function private.dokkan_guard_total_customer_refunds();
 
-drop trigger if exists dokkan_guard_total_customer_refunds_on_exchange_settlement
+
+-- 9. Exchange settlement trigger.
+drop trigger if exists
+  dokkan_guard_total_customer_refunds_on_exchange_settlement
 on public.dokkan_sale_exchange_settlements;
 
 create trigger dokkan_guard_total_customer_refunds_on_exchange_settlement
@@ -167,5 +205,6 @@ before insert or update of amount, settlement_type, sale_id
 on public.dokkan_sale_exchange_settlements
 for each row
 execute function private.dokkan_guard_total_customer_refunds();
+
 
 commit;
