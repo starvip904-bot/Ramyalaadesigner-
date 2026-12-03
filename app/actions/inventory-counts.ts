@@ -37,7 +37,7 @@ export async function createInventoryCountAction(input: {
   originalCountId?: string
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   validateId(input.branchId, 'يجب اختيار الفرع.')
   validateId(input.countNumber, 'يجب إدخال رقم الجرد.')
@@ -68,6 +68,7 @@ export async function createInventoryCountAction(input: {
       p_count_type: input.countType,
       p_notes: notes,
       p_original_count_id: input.originalCountId || null,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -81,7 +82,6 @@ export async function createInventoryCountAction(input: {
   }
 
   refreshInventoryCountPages()
-
   return data as string
 }
 
@@ -91,7 +91,7 @@ export async function addInventoryCountItemAction(input: {
   variantId: string
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   validateId(input.countId, 'الجرد غير محدد.')
   validateId(input.branchId, 'الفرع غير محدد.')
@@ -106,6 +106,7 @@ export async function addInventoryCountItemAction(input: {
     {
       p_count_id: input.countId,
       p_product_variant_id: input.variantId,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -117,7 +118,6 @@ export async function addInventoryCountItemAction(input: {
   }
 
   refreshInventoryCountPages()
-
   return data as string
 }
 
@@ -126,7 +126,7 @@ export async function startInventoryCountAction(input: {
   branchId: string
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   validateId(input.countId, 'الجرد غير محدد.')
   validateId(input.branchId, 'الفرع غير محدد.')
@@ -137,6 +137,7 @@ export async function startInventoryCountAction(input: {
     'dokkan_start_inventory_count',
     {
       p_count_id: input.countId,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -157,7 +158,7 @@ export async function recordInventoryCountItemAction(input: {
   actualQuantity: number
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   validateId(input.countId, 'الجرد غير محدد.')
   validateId(input.branchId, 'الفرع غير محدد.')
@@ -186,6 +187,7 @@ export async function recordInventoryCountItemAction(input: {
       p_count_id: input.countId,
       p_product_variant_id: input.variantId,
       p_actual_quantity: quantity,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -204,7 +206,7 @@ export async function submitInventoryCountForReviewAction(input: {
   branchId: string
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   validateId(input.countId, 'الجرد غير محدد.')
   validateId(input.branchId, 'الفرع غير محدد.')
@@ -217,6 +219,7 @@ export async function submitInventoryCountForReviewAction(input: {
     'dokkan_submit_inventory_count_for_review',
     {
       p_count_id: input.countId,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -235,7 +238,7 @@ export async function approveInventoryCountAction(input: {
   branchId: string
 }) {
   const context = await requireRedaContext(APPROVE_ROLES)
-  await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   validateId(input.countId, 'الجرد غير محدد.')
   validateId(input.branchId, 'الفرع غير محدد.')
@@ -248,6 +251,7 @@ export async function approveInventoryCountAction(input: {
     'dokkan_approve_inventory_count',
     {
       p_count_id: input.countId,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
