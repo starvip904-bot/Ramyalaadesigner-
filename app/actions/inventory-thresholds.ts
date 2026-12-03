@@ -33,10 +33,8 @@ export async function saveInventoryAlertThresholdAction(
     throw new Error('راجع بيانات حد تنبيه المخزون.')
   }
 
-  // التحقق من جلسة PIN واسترجاع رمز التحقق.
   const pinTokenHash = await requireStoreSectionPin(context)
 
-  // التأكد أن الفرع تابع للمتجر الحالي ومسموح الوصول إليه.
   await requireRedaBranch(input.branchId)
 
   const { data, error } = await context.supabase.rpc(
@@ -58,10 +56,7 @@ export async function saveInventoryAlertThresholdAction(
 
     const message = error.message?.toLowerCase() ?? ''
 
-    if (
-      message.includes('not authorized') ||
-      message.includes('not authorized for branch')
-    ) {
+    if (message.includes('not authorized')) {
       throw new Error('ليس لديك صلاحية تعديل تنبيهات هذا الفرع.')
     }
 
@@ -73,10 +68,7 @@ export async function saveInventoryAlertThresholdAction(
       throw new Error('هذا المتجر غير نشط حاليًا.')
     }
 
-    if (
-      message.includes('pin') ||
-      message.includes('session')
-    ) {
+    if (message.includes('pin') || message.includes('session')) {
       throw new Error('انتهت صلاحية الحماية. أدخل PIN مرة أخرى.')
     }
 
