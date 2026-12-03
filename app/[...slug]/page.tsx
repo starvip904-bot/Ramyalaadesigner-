@@ -1,11 +1,18 @@
 
 import SalesPage from '@/components/sales-page'
+import ReturnsManagementPage from '@/components/returns-management-page'
+import InventoryCountsPage from '@/components/inventory-counts-page'
+import SupplierStatementPage from '@/components/supplier-statement-page'
+import StoreSectionPinPrompt from '@/components/store-section-pin-prompt'
 import { notFound } from 'next/navigation'
 import DokkanApp from '@/components/dokkan-app'
 import DashboardPage from '@/components/dashboard-page'
 import StoresPage from '@/components/stores-page'
 import ProductInventoryPage from '@/components/product-inventory-page'
+import InventoryThresholdsPanel from '@/components/inventory-thresholds-panel'
+import InventoryTransfersPage from '@/components/inventory-transfers-page'
 import Phase1ManagementPage from '@/components/phase1-management-page'
+import SettingsManagementPage from '@/components/settings-management-page'
 import PurchasesPage from '@/components/purchases-page'
 import PosPage from '@/components/pos-page'
 import EmployeesManagementPage from '@/components/employees-management-page'
@@ -13,9 +20,16 @@ import ExpensesPage from '@/components/expenses-page'
 import ReportsPage from '@/components/reports-page'
 
 import { requireRedaContext } from '@/lib/reda-scope'
+import { requireStoreSectionPin } from '@/lib/store-section-pin'
+
 import { getEmployeesPageData } from '@/lib/employees-repository'
 import { getExpensesPageData } from '@/lib/expenses-repository'
 import { getReportsPageData } from '@/lib/reports-repository'
+import { getReturnsPageData } from '@/lib/returns-repository'
+import { getInventoryCountsPageData } from '@/lib/inventory-counts-repository'
+import { listInventoryAlertThresholds } from '@/lib/inventory-thresholds-repository'
+import { getInventoryTransfersPageData } from '@/lib/inventory-transfers-repository'
+import { listProductSuppliers } from '@/lib/product-suppliers-repository'
 
 import {
   getDashboardData,
@@ -23,11 +37,11 @@ import {
   listDokkanAuditEvents,
   listDokkanCustomers,
   listDokkanProductInventory,
+  listDokkanPosCatalog,
   listDokkanStores,
   listDokkanSuppliers,
   listDokkanPurchases,
   listDokkanPurchaseCatalog,
-  listDokkanSales,
 } from '@/lib/dokkan-repository'
 
 const valid = [
@@ -35,6 +49,7 @@ const valid = [
   'stores',
   'products',
   'inventory',
+  'inventory-counts',
   'pos',
   'sales',
   'purchases',
@@ -47,6 +62,14 @@ const valid = [
   'employees',
   'audit-log',
   'settings',
+]
+
+const PIN_PROTECTED_SECTIONS = [
+  'products',
+  'inventory',
+  'inventory-counts',
+  'transfers',
+  'reports',
 ]
 
 export default async function Page({
@@ -63,6 +86,37 @@ export default async function Page({
 
   const reda = await requireRedaContext()
 
+  if (PIN_PROTECTED_SECTIONS.includes(type)) {
+    try {
+      await requireStoreSectionPin(reda)
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === 'STORE_SECTION_PIN_REQUIRED'
+      ) {
+        const user = {
+          displayName:
+            reda.membership.display_name ||
+            reda.user.user_metadata?.display_name ||
+            reda.user.email ||
+            'مستخدم',
+          role: reda.membership.role || null,
+          storeName: reda.storeName,
+        }
+
+        return (
+          <DokkanApp
+            type={type}
+            user={user}
+            content={<StoreSectionPinPrompt />}
+          />
+        )
+      }
+
+      throw error
+    }
+  }
+
   const user = {
     displayName:
       reda.membership.display_name ||
@@ -73,7 +127,16 @@ export default async function Page({
     storeName: reda.storeName,
   }
 
-  // Dashboard
+  if (type === 'suppliers' && slug[1]) {
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={<SupplierStatementPage supplierId={slug[1]} />}
+      />
+    )
+  }
+
   if (type === 'dashboard') {
     const data = await getDashboardData()
 
@@ -86,7 +149,46 @@ export default async function Page({
     )
   }
 
-  // Stores
+  if (type === 'transfers') {
+    const data = await getInventoryTransfersPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <InventoryTransfersPage
+            role={data.role}
+            branches={data.branches}
+            products={data.products}
+            movements={data.movements}
+            transfers={data.transfers}
+          />
+        }
+      />
+    )
+  }
+
+  if (type === 'returns') {
+    const data = await getReturnsPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <ReturnsManagementPage
+            sales={data.sales}
+            returns={data.returns}
+            userRole={reda.membership.role ?? null}
+            exchangeProducts={data.exchangeProducts}
+            exchangeSettlements={data.exchangeSettlements}
+          />
+        }
+      />
+    )
+  }
+
   if (type === 'stores') {
     const stores = await listDokkanStores()
 
@@ -108,7 +210,6 @@ export default async function Page({
     )
   }
 
-  // Employees
   if (type === 'employees') {
     const data = await getEmployeesPageData()
 
@@ -121,13 +222,13 @@ export default async function Page({
             storeId={data.storeId}
             initialEmployees={data.employees}
             branches={data.branches}
+            isManager={reda.membership.role === 'manager'}
           />
         }
       />
     )
   }
 
-  // Expenses - Real database records
   if (type === 'expenses') {
     const data = await getExpensesPageData()
 
@@ -145,7 +246,6 @@ export default async function Page({
     )
   }
 
-  // Reports - Real database records
   if (type === 'reports') {
     const data = await getReportsPageData()
 
@@ -158,10 +258,49 @@ export default async function Page({
     )
   }
 
-  // Products and Inventory
   if (type === 'products' || type === 'inventory') {
     const storeId = reda.storeId
-    const data = await listDokkanProductInventory(storeId)
+
+    if (type === 'inventory') {
+      const [data, thresholds, suppliers] = await Promise.all([
+        listDokkanProductInventory(storeId),
+        listInventoryAlertThresholds(),
+        listProductSuppliers(storeId),
+      ])
+
+      return (
+        <DokkanApp
+          type={type}
+          user={user}
+          content={
+            <div className="space-y-5">
+              <InventoryThresholdsPanel
+                storeId={storeId}
+                role={reda.membership.role ?? null}
+                products={data.products}
+                branches={data.branches}
+                movements={data.movements}
+                thresholds={thresholds}
+              />
+
+              <ProductInventoryPage
+                mode={type}
+                initialData={{
+                  ...data,
+                  suppliers,
+                }}
+                storeIds={[storeId]}
+              />
+            </div>
+          }
+        />
+      )
+    }
+
+    const [data, suppliers] = await Promise.all([
+      listDokkanProductInventory(storeId),
+      listProductSuppliers(storeId),
+    ])
 
     return (
       <DokkanApp
@@ -170,7 +309,10 @@ export default async function Page({
         content={
           <ProductInventoryPage
             mode={type}
-            initialData={data}
+            initialData={{
+              ...data,
+              suppliers,
+            }}
             storeIds={[storeId]}
           />
         }
@@ -178,13 +320,33 @@ export default async function Page({
     )
   }
 
-  // POS
+  if (type === 'inventory-counts') {
+    const data = await getInventoryCountsPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <InventoryCountsPage
+            storeId={data.storeId}
+            counts={data.counts}
+            branches={data.branches}
+            products={data.products}
+            canApprove={data.canApprove}
+          />
+        }
+      />
+    )
+  }
+
   if (type === 'pos') {
     const storeId = reda.storeId
 
-    const [data, customers] = await Promise.all([
-      listDokkanProductInventory(storeId),
+    const [data, customers, settings] = await Promise.all([
+      listDokkanPosCatalog(storeId),
       listDokkanCustomers(storeId),
+      getDokkanStoreSettings(storeId),
     ])
 
     return (
@@ -197,13 +359,14 @@ export default async function Page({
               ...data,
               customers,
             }}
+            taxEnabled={Boolean(settings?.tax_enabled)}
+            taxRate={Number(settings?.tax_rate ?? 0)}
           />
         }
       />
     )
   }
 
-  // Customers, Suppliers, Settings and Audit Log
   if (
     type === 'customers' ||
     type === 'suppliers' ||
@@ -212,12 +375,7 @@ export default async function Page({
   ) {
     const storeId = reda.storeId
 
-    const [
-      customers,
-      suppliers,
-      settings,
-      audit,
-    ] = await Promise.all([
+    const [customers, suppliers, settings, audit] = await Promise.all([
       type === 'customers'
         ? listDokkanCustomers(storeId)
         : Promise.resolve([]),
@@ -240,34 +398,44 @@ export default async function Page({
         type={type}
         user={user}
         content={
-          <Phase1ManagementPage
-            type={type}
-            storeId={storeId}
-            initialCustomers={customers}
-            initialSuppliers={suppliers}
-            initialSettings={settings}
-            initialAudit={audit}
+          type === 'settings' ? (
+            <SettingsManagementPage
+              storeId={storeId}
+              initial={settings}
+            />
+          ) : (
+            <Phase1ManagementPage
+              type={type}
+              storeId={storeId}
+              initialCustomers={customers}
+              initialSuppliers={suppliers}
+              initialSettings={settings}
+              initialAudit={audit}
+            />
+          )
+        }
+      />
+    )
+  }
+
+  if (type === 'sales') {
+    const data = await getReturnsPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <SalesPage
+            initialSales={data.sales}
+            initialReturns={data.returns}
+            storeName={reda.storeName}
           />
         }
       />
     )
   }
 
-  // Sales
-  if (type === 'sales') {
-    const storeId = reda.storeId
-    const sales = await listDokkanSales(storeId)
-
-    return (
-      <DokkanApp
-        type={type}
-        user={user}
-        content={<SalesPage initialSales={sales} />}
-      />
-    )
-  }
-
-  // Purchases
   if (type === 'purchases') {
     const storeId = reda.storeId
 
@@ -291,7 +459,6 @@ export default async function Page({
     )
   }
 
-  // Other sections
   return (
     <DokkanApp
       type={type}
