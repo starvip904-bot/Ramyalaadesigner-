@@ -7,6 +7,7 @@ import {
   requireRedaBranch,
   requireRedaContext,
 } from '@/lib/reda-scope'
+import { requireStoreSectionPin } from '@/lib/store-section-pin'
 
 async function getAuthorizedStore(storeId: string) {
   const context = await requireRedaContext()
@@ -22,7 +23,6 @@ function generateVariantSku() {
   return `SKU-${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
 }
 
-// إنشاء باركود EAN-13 للاستخدام الداخلي
 function generateVariantBarcode() {
   const body = `20${randomInt(0, 10_000_000_000)
     .toString()
@@ -52,10 +52,10 @@ export async function createProductAction(input: {
   cost: number
 }) {
   const context = await getAuthorizedStore(input.storeId)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   const sku = input.sku.trim() || generateVariantSku()
-  const barcode =
-    input.barcode?.trim() || generateVariantBarcode()
+  const barcode = input.barcode?.trim() || generateVariantBarcode()
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_create_product',
@@ -70,6 +70,7 @@ export async function createProductAction(input: {
       variant_color: input.color?.trim() || null,
       variant_price: input.price,
       variant_cost: input.cost,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -104,6 +105,7 @@ export async function createProductWithVariantsAction(input: {
   variants: ProductVariantInput[]
 }) {
   const context = await getAuthorizedStore(input.storeId)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   if (
     !input.name.trim() ||
@@ -130,8 +132,7 @@ export async function createProductWithVariantsAction(input: {
 
     return {
       sku: variant.sku.trim() || generateVariantSku(),
-      barcode:
-        variant.barcode?.trim() || generateVariantBarcode(),
+      barcode: variant.barcode?.trim() || generateVariantBarcode(),
       size: variant.size?.trim() || null,
       color: variant.color?.trim() || null,
       price,
@@ -147,6 +148,7 @@ export async function createProductWithVariantsAction(input: {
       product_category: input.category.trim(),
       product_brand: input.brand?.trim() || null,
       variants,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -168,18 +170,19 @@ export async function updateProductVariantAction(
   input: { id: string } & ProductVariantInput
 ) {
   const context = await requireRedaContext()
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   const { error } = await context.supabase.rpc(
     'dokkan_update_product_variant',
     {
       target_variant_id: input.id,
       variant_sku: input.sku.trim() || generateVariantSku(),
-      variant_barcode:
-        input.barcode?.trim() || generateVariantBarcode(),
+      variant_barcode: input.barcode?.trim() || generateVariantBarcode(),
       variant_size: input.size?.trim() || null,
       variant_color: input.color?.trim() || null,
       variant_price: input.price,
       variant_cost: input.cost,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -203,6 +206,7 @@ export async function updateProductAction(input: {
   status: 'active' | 'inactive'
 }) {
   const context = await requireRedaContext()
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   const { error } = await context.supabase.rpc(
     'dokkan_update_product',
@@ -212,10 +216,11 @@ export async function updateProductAction(input: {
       product_category: input.category.trim(),
       product_brand: input.brand?.trim() || null,
       product_status: input.status,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
-  if (error) throw new Error('Unable to update product')
+  if (error) throw new Error(error.message)
 
   revalidatePath('/products')
 }
@@ -228,6 +233,7 @@ export async function recordInventoryMovementAction(input: {
   quantity: number
 }) {
   const context = await getAuthorizedStore(input.storeId)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   await requireRedaBranch(input.branchId)
 
@@ -248,6 +254,7 @@ export async function recordInventoryMovementAction(input: {
       movement: input.type,
       movement_quantity: input.quantity,
       target_reference_id: null,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -255,7 +262,7 @@ export async function recordInventoryMovementAction(input: {
     throw new Error(
       error.message.includes('insufficient')
         ? 'Insufficient stock'
-        : 'Unable to record inventory movement'
+        : error.message
     )
   }
 
