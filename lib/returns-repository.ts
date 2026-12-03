@@ -44,7 +44,6 @@ export async function getReturnsPageData() {
       return {
         sales: [],
         returns: [],
-        requests: [],
         exchangeProducts: [],
         exchangeSettlements: [],
       }
@@ -108,6 +107,7 @@ export async function getReturnsPageData() {
         product_variant_id,
         quantity,
         amount,
+        item_condition,
         dokkan_product_variants(
           sku,
           size,
@@ -128,31 +128,6 @@ export async function getReturnsPageData() {
           dokkan_products(name)
         )
       )
-    `)
-    .eq('store_id', storeId)
-    .order('created_at', { ascending: false })
-    .limit(1000)
-
-  let requestsQuery = admin
-    .from('dokkan_sale_return_requests')
-    .select(`
-      id,
-      store_id,
-      sale_id,
-      branch_id,
-      return_type,
-      status,
-      requested_refund_method,
-      exchange_difference,
-      exchange_payment_method,
-      exchange_difference_direction,
-      notes,
-      created_by,
-      created_at,
-      decided_by,
-      decided_at,
-      decision_notes,
-      processed_return_id
     `)
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
@@ -189,20 +164,17 @@ export async function getReturnsPageData() {
   if (allowedBranchIds) {
     salesQuery = salesQuery.in('branch_id', allowedBranchIds)
     returnsQuery = returnsQuery.in('branch_id', allowedBranchIds)
-    requestsQuery = requestsQuery.in('branch_id', allowedBranchIds)
     movementsQuery = movementsQuery.in('branch_id', allowedBranchIds)
   }
 
   const [
     salesResult,
     returnsResult,
-    requestsResult,
     variantsResult,
     movementsResult,
   ] = await Promise.all([
     salesQuery,
     returnsQuery,
-    requestsQuery,
     variantsQuery,
     movementsQuery,
   ])
@@ -215,11 +187,6 @@ export async function getReturnsPageData() {
   if (returnsResult.error) {
     console.error('[Returns] Returns query failed:', returnsResult.error)
     throw new Error('تعذر تحميل سجل المرتجعات')
-  }
-
-  if (requestsResult.error) {
-    console.error('[Returns] Requests query failed:', requestsResult.error)
-    throw new Error('تعذر تحميل طلبات المرتجعات')
   }
 
   if (variantsResult.error) {
@@ -316,88 +283,26 @@ export async function getReturnsPageData() {
     }
   })
 
-  const requestIds = (requestsResult.data ?? []).map(
-    (request) => request.id
-  )
+  // تسويات فرق الأسعار مرتبطة بالمرتجع المنفذ مباشرة.
+  const returnIds = returns.map((record) => record.id)
 
-  const [
-    requestItemsResult,
-    exchangeRequestItemsResult,
-    settlementsResult,
-  ] = await Promise.all([
-    requestIds.length > 0
-      ? admin
-          .from('dokkan_sale_return_request_items')
-          .select(`
-            id,
-            request_id,
-            product_variant_id,
-            quantity,
-            dokkan_product_variants(
-              sku,
-              size,
-              color,
-              dokkan_products(name)
-            )
-          `)
-          .in('request_id', requestIds)
-      : Promise.resolve({ data: [], error: null }),
-
-    requestIds.length > 0
-      ? admin
-          .from('dokkan_sale_return_exchange_request_items')
-          .select(`
-            id,
-            request_id,
-            product_variant_id,
-            quantity,
-            unit_price,
-            amount,
-            dokkan_product_variants(
-              sku,
-              size,
-              color,
-              dokkan_products(name)
-            )
-          `)
-          .in('request_id', requestIds)
-      : Promise.resolve({ data: [], error: null }),
-
-    requestIds.length > 0
-      ? admin
-          .from('dokkan_sale_exchange_settlements')
-          .select(`
-            id,
-            sale_id,
-            branch_id,
-            request_id,
-            return_id,
-            settlement_type,
-            amount,
-            payment_method,
-            created_at
-          `)
-          .eq('store_id', storeId)
-          .in('request_id', requestIds)
-          .order('created_at', { ascending: false })
-      : Promise.resolve({ data: [], error: null }),
-  ])
-
-  if (requestItemsResult.error) {
-    console.error(
-      '[Returns] Request items query failed:',
-      requestItemsResult.error
-    )
-    throw new Error('تعذر تحميل أصناف طلبات المرتجعات')
-  }
-
-  if (exchangeRequestItemsResult.error) {
-    console.error(
-      '[Returns] Exchange request items query failed:',
-      exchangeRequestItemsResult.error
-    )
-    throw new Error('تعذر تحميل أصناف الاستبدال المطلوبة')
-  }
+  const settlementsResult = returnIds.length > 0
+    ? await admin
+        .from('dokkan_sale_exchange_settlements')
+        .select(`
+          id,
+          sale_id,
+          branch_id,
+          return_id,
+          settlement_type,
+          amount,
+          payment_method,
+          created_at
+        `)
+        .eq('store_id', storeId)
+        .in('return_id', returnIds)
+        .order('created_at', { ascending: false })
+    : { data: [], error: null }
 
   if (settlementsResult.error) {
     console.error(
@@ -406,73 +311,6 @@ export async function getReturnsPageData() {
     )
     throw new Error('تعذر تحميل تسويات فروق أسعار الاستبدال')
   }
-
-  const requestItemsById = new Map<
-    string,
-    typeof requestItemsResult.data
-  >()
-
-  const exchangeItemsById = new Map<
-    string,
-    typeof exchangeRequestItemsResult.data
-  >()
-
-  for (const item of requestItemsResult.data ?? []) {
-    const current = requestItemsById.get(item.request_id) ?? []
-    current.push(item)
-    requestItemsById.set(item.request_id, current)
-  }
-
-  for (const item of exchangeRequestItemsResult.data ?? []) {
-    const current = exchangeItemsById.get(item.request_id) ?? []
-    current.push(item)
-    exchangeItemsById.set(item.request_id, current)
-  }
-
-  const requests = (requestsResult.data ?? []).map((request) => {
-    const items = (requestItemsById.get(request.id) ?? []).map((item) => {
-      const variant = normalizeOne(item.dokkan_product_variants)
-      const product = variant
-        ? normalizeOne(variant.dokkan_products)
-        : null
-
-      return {
-        ...item,
-        dokkan_product_variants: variant
-          ? {
-              ...variant,
-              dokkan_products: product,
-            }
-          : null,
-      }
-    })
-
-    const exchangeItems = (
-      exchangeItemsById.get(request.id) ?? []
-    ).map((item) => {
-      const variant = normalizeOne(item.dokkan_product_variants)
-      const product = variant
-        ? normalizeOne(variant.dokkan_products)
-        : null
-
-      return {
-        ...item,
-        dokkan_product_variants: variant
-          ? {
-              ...variant,
-              dokkan_products: product,
-            }
-          : null,
-      }
-    })
-
-    return {
-      ...request,
-      items,
-      exchangeItems,
-      original_sale: salesById.get(request.sale_id) ?? null,
-    }
-  })
 
   // حساب الرصيد الفعلي لكل صنف داخل الفروع المسموح بها.
   const stockByBranchAndVariant = new Map<string, number>()
@@ -553,7 +391,6 @@ export async function getReturnsPageData() {
   return {
     sales,
     returns,
-    requests,
     exchangeProducts,
     exchangeSettlements,
   }
