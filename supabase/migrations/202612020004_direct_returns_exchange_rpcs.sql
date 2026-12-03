@@ -1,15 +1,10 @@
+
 -- Dokkan: Direct customer returns and exchanges.
--- Prerequisites:
---   202612020001_allow_damaged_return_movement.sql
---   202612020002_create_sale_exchange_tables.sql
---   202612020003_add_exchange_columns.sql
---
--- Direct exchange:
---   - No approval workflow for new transactions.
---   - Preserves historical approval records.
---   - Does not create a second sale invoice.
---   - Does not change the original sale balance.
---   - Writes stock movements and settlement atomically.
+-- Idempotency validates the complete transaction details on retries.
+-- No approval workflow for new transactions.
+-- Historical approval records are preserved.
+-- Does not create a second sale invoice.
+-- Does not change the original sale balance during exchange.
 
 begin;
 
@@ -61,9 +56,6 @@ $migration$;
 -- =========================================================
 -- 2. Compatibility with the old Test schema
 -- =========================================================
--- Older Test installations have request_id columns marked NOT NULL.
--- Keep their foreign keys and historical rows, but allow NULL for
--- new direct transactions that do not have an approval request.
 
 do $migration$
 begin
@@ -115,7 +107,9 @@ declare
   v_existing_id uuid;
   v_existing_sale_id uuid;
   v_existing_type text;
-  v_store_id uuid;
+  v_existing_refund_amount numeric(14,2);
+  v_existing_refund_method text;
+  v_existing_notes text;
   v_item jsonb;
   v_variant_id uuid;
   v_condition text;
@@ -189,8 +183,20 @@ begin
     )
   );
 
-  select sr.id, sr.sale_id, sr.return_type
-  into v_existing_id, v_existing_sale_id, v_existing_type
+  select
+    sr.id,
+    sr.sale_id,
+    sr.return_type,
+    sr.refund_amount,
+    sr.refund_method,
+    sr.notes
+  into
+    v_existing_id,
+    v_existing_sale_id,
+    v_existing_type,
+    v_existing_refund_amount,
+    v_existing_refund_method,
+    v_existing_notes
   from public.dokkan_sale_returns sr
   where sr.store_id = v_sale.store_id
     and sr.idempotency_key = trim(p_idempotency_key);
@@ -233,6 +239,17 @@ begin
 
     if v_actual_items <> v_expected_items then
       raise exception 'idempotency key reused with different return items';
+    end if;
+
+    if v_existing_notes is distinct from nullif(trim(p_notes), '')
+       or v_existing_refund_method is distinct from
+          case
+            when coalesce(v_existing_refund_amount, 0) > 0
+              then p_refund_method
+            else null
+          end then
+      raise exception
+        'idempotency key reused with different return details';
     end if;
 
     return v_existing_id;
@@ -301,6 +318,10 @@ declare
   v_existing_id uuid;
   v_existing_sale_id uuid;
   v_existing_type text;
+  v_existing_exchange_difference numeric(14,2);
+  v_existing_exchange_method text;
+  v_existing_exchange_direction text;
+  v_existing_notes text;
 
   v_item jsonb;
   v_variant_id uuid;
@@ -430,10 +451,23 @@ begin
     )
   );
 
-  -- Idempotency: return the old result only if the exact same items
-  -- and conditions are being submitted again.
-  select sr.id, sr.sale_id, sr.return_type
-  into v_existing_id, v_existing_sale_id, v_existing_type
+  -- Idempotency: locate a prior exchange using this key.
+  select
+    sr.id,
+    sr.sale_id,
+    sr.return_type,
+    sr.exchange_difference,
+    sr.exchange_payment_method,
+    sr.exchange_difference_direction,
+    sr.notes
+  into
+    v_existing_id,
+    v_existing_sale_id,
+    v_existing_type,
+    v_existing_exchange_difference,
+    v_existing_exchange_method,
+    v_existing_exchange_direction,
+    v_existing_notes
   from public.dokkan_sale_returns sr
   where sr.store_id = v_sale.store_id
     and sr.idempotency_key = trim(p_idempotency_key);
@@ -504,6 +538,45 @@ begin
     if v_actual_return_items <> v_expected_return_items
        or v_actual_exchange_items <> v_expected_exchange_items then
       raise exception 'idempotency key reused with different exchange items';
+    end if;
+
+    if v_existing_notes is distinct from nullif(trim(p_notes), '')
+       or v_existing_exchange_method is distinct from
+          case
+            when coalesce(v_existing_exchange_difference, 0) > 0
+              then p_settlement_method
+            else null
+          end then
+      raise exception
+        'idempotency key reused with different exchange details';
+    end if;
+
+    -- Verify that the recorded settlement matches the completed exchange.
+    if coalesce(v_existing_exchange_difference, 0) > 0 then
+      if not exists (
+        select 1
+        from public.dokkan_sale_exchange_settlements es
+        where es.return_id = v_existing_id
+          and es.sale_id = p_sale_id
+          and es.payment_method = p_settlement_method
+          and es.amount = v_existing_exchange_difference
+          and es.settlement_type =
+            case
+              when v_existing_exchange_direction = 'customer_pays'
+                then 'collected'
+              when v_existing_exchange_direction = 'customer_refund'
+                then 'refunded'
+              else null
+            end
+      ) then
+        raise exception 'existing exchange settlement mismatch';
+      end if;
+    elsif exists (
+      select 1
+      from public.dokkan_sale_exchange_settlements es
+      where es.return_id = v_existing_id
+    ) then
+      raise exception 'unexpected exchange settlement';
     end if;
 
     return v_existing_id;
@@ -595,8 +668,7 @@ begin
 
   v_item_count := jsonb_array_length(p_return_items);
 
-  -- Calculate remaining original invoice value using the same
-  -- proportional discount logic used by the previous exchange workflow.
+  -- Calculate remaining original invoice value using proportional discount.
   select coalesce(sum(
     remaining.line_base
     * (remaining.sold_quantity - remaining.returned_quantity)
@@ -892,9 +964,6 @@ begin
   end loop;
 
   -- Insert replacement items.
-  -- request_id is intentionally omitted:
-  -- it is nullable in the old Test schema and absent in the new schema.
-
   for v_item in
     select value from jsonb_array_elements(p_exchange_items)
   loop
@@ -947,8 +1016,6 @@ begin
   end loop;
 
   -- Record the financial difference separately.
-  -- No settlement row is required when the difference is zero.
-
   if v_difference <> 0 then
     insert into public.dokkan_sale_exchange_settlements (
       store_id,
