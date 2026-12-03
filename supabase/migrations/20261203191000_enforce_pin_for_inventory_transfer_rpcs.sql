@@ -155,7 +155,24 @@ REVOKE ALL ON FUNCTION
 FROM PUBLIC, anon, authenticated;
 
 
--- 6. Grant access to protected functions only
+-- 6. Remove default PUBLIC execution from protected functions
+
+REVOKE ALL ON FUNCTION
+  public.dokkan_request_inventory_transfer(
+    uuid, uuid, uuid, uuid, numeric, text, text, text
+  )
+FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION
+  public.dokkan_receive_inventory_transfer(uuid, text)
+FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION
+  public.dokkan_cancel_inventory_transfer(uuid, text)
+FROM PUBLIC, anon, authenticated;
+
+
+-- 7. Grant access to protected functions only
 
 GRANT EXECUTE ON FUNCTION
   public.dokkan_request_inventory_transfer(
@@ -172,7 +189,7 @@ GRANT EXECUTE ON FUNCTION
 TO authenticated;
 
 
--- 7. Verify permissions
+-- 8. Verify permissions
 
 DO $verify$
 BEGIN
@@ -243,3 +260,4 @@ COMMIT;
 -- Expected:
 -- Three PIN-protected transfer RPCs are executable by authenticated.
 -- Legacy transfer RPCs are not directly executable.
+-- Public and anonymous execution is revoked.
