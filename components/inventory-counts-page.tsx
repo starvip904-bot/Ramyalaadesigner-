@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useMemo, useState, useTransition } from 'react'
@@ -377,9 +376,7 @@ export default function InventoryCountsPage({
       setSelectedId(newId)
       setMessage('تم إنشاء الجرد بنجاح.')
     })
-  }
-
-  function addItem() {
+  }  function addItem() {
     if (!selectedId || !details || !variantId) {
       setErrorMessage('اختر متغير المنتج أولًا.')
       return
@@ -483,7 +480,6 @@ export default function InventoryCountsPage({
   const isCounting = currentStatus === 'counting'
   const isReview = currentStatus === 'review'
   const isApproved = currentStatus === 'approved'
-
 
   return (
     <div dir="rtl" className="space-y-6 pb-10">
@@ -659,7 +655,6 @@ export default function InventoryCountsPage({
           <div className="flex flex-wrap gap-2 border-t border-[var(--line)] px-4 py-4 sm:px-5">
             <button
               type="button"
-
               disabled={isPending}
               onClick={createCount}
               className="dokkan-primary inline-flex min-h-10 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
@@ -676,9 +671,7 @@ export default function InventoryCountsPage({
             </button>
           </div>
         </section>
-      )}
-
-      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(290px,0.82fr)_minmax(0,1.8fr)]">
+      )}      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(290px,0.82fr)_minmax(0,1.8fr)]">
         <aside className="dokkan-card min-w-0 overflow-hidden">
           <div className="border-b border-[var(--line)] p-4">
             <div className="flex items-center justify-between gap-2">
@@ -805,7 +798,6 @@ export default function InventoryCountsPage({
                       <span>
                         {count.count_type === 'full' ? 'جرد كامل' : 'جرد جزئي'}
                       </span>
-
                       <span className="inline-flex items-center gap-1">
                         <CalendarDays className="h-3.5 w-3.5" />
                         {formatDate(count.created_at)}
@@ -934,7 +926,6 @@ export default function InventoryCountsPage({
                       <p
                         className={`mt-1 text-xl font-bold ${
                           totalDifference < 0
-
                             ? 'text-[var(--danger)]'
                             : totalDifference > 0
                               ? 'text-[var(--success)]'
@@ -961,9 +952,7 @@ export default function InventoryCountsPage({
                     </div>
                   </div>
                 </div>
-              </section>
-
-              {(isDraft || isCounting) && (
+              </section>              {(isDraft || isCounting) && (
                 <section className="flex flex-wrap gap-2">
                   {isDraft && (
                     <button
@@ -1080,8 +1069,7 @@ export default function InventoryCountsPage({
                       const difference = Number(item.difference || 0)
 
                       return (
-
-              <article key={item.id} className="space-y-4 p-4 sm:p-5">
+                        <article key={item.id} className="space-y-4 p-4 sm:p-5">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div className="min-w-0">
                               <h4 className="font-semibold text-[var(--foreground)]">
@@ -1194,17 +1182,14 @@ export default function InventoryCountsPage({
                               </strong>
                               <span className="mx-2 text-[var(--muted)]">|</span>
                               وقت العد: {formatDate(item.count_at)}
-
-         </div>
+                            </div>
                           )}
                         </article>
                       )
                     })}
                   </div>
                 )}
-              </section>
-
-              {isReview && (
+              </section>              {isReview && (
                 <section className="dokkan-card border border-[var(--warning)]/30 p-4 sm:p-5">
                   <div className="flex items-start gap-3">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--warning)]/10 text-[var(--warning)]">
