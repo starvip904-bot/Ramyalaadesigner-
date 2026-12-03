@@ -28,6 +28,9 @@ export default async function ReturnsPage() {
         <ReturnsManagementPage
           sales={data.sales}
           returns={data.returns}
+          userRole={user.role}
+          exchangeProducts={data.exchangeProducts}
+          exchangeSettlements={data.exchangeSettlements}
         />
       }
     />
