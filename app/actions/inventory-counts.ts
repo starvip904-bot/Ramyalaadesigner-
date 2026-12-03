@@ -17,6 +17,18 @@ const COUNT_ROLES = [
 
 const APPROVE_ROLES = ['owner', 'manager']
 
+type StoreContext = Awaited<
+  ReturnType<typeof requireRedaContext>
+>
+
+type CountDetailsResult = {
+  count?: {
+    id: string
+    store_id: string
+    branch_id: string
+  }
+}
+
 function refreshInventoryCountPages() {
   revalidatePath('/inventory-counts')
   revalidatePath('/inventory')
@@ -24,9 +36,95 @@ function refreshInventoryCountPages() {
 }
 
 function validateId(value: string, message: string) {
-  if (!value?.trim()) {
+  if (typeof value !== 'string' || !value.trim()) {
     throw new Error(message)
   }
+}
+
+async function assertManagerBranchAccess(
+  context: StoreContext,
+  branchId: string
+) {
+  if (context.membership.role !== 'manager') {
+    return
+  }
+
+  const { data, error } = await context.supabase
+    .from('dokkan_member_branches')
+    .select('branch_id')
+    .eq('store_id', context.storeId)
+    .eq('member_id', context.membership.id)
+    .eq('branch_id', branchId)
+    .maybeSingle()
+
+  if (error) {
+    console.error(
+      '[Inventory Counts] Branch assignment check failed:',
+      error.code
+    )
+    throw new Error('تعذر التحقق من صلاحية الفرع.')
+  }
+
+  if (!data) {
+    throw new Error('ليس لديك صلاحية الوصول إلى هذا الفرع.')
+  }
+}
+
+async function assertCountBranchAccess(
+  context: StoreContext,
+  countId: string,
+  requestedBranchId: string
+) {
+  validateId(countId, 'الجرد غير محدد.')
+  validateId(requestedBranchId, 'الفرع غير محدد.')
+
+  const { data, error } = await context.supabase.rpc(
+    'dokkan_get_inventory_count',
+    {
+      p_count_id: countId,
+    }
+  )
+
+  if (error || !data) {
+    console.error(
+      '[Inventory Counts] Count access check failed:',
+      error?.code
+    )
+    throw new Error('الجرد غير موجود أو لا تملك صلاحية الوصول إليه.')
+  }
+
+  const details = data as CountDetailsResult
+  const count = details.count
+
+  if (
+    !count ||
+    count.id !== countId ||
+    count.store_id !== context.storeId ||
+    count.branch_id !== requestedBranchId
+  ) {
+    throw new Error('الجرد لا يتبع الفرع المحدد أو لا تملك صلاحية الوصول إليه.')
+  }
+
+  await assertManagerBranchAccess(
+    context,
+    count.branch_id
+  )
+
+  return count
+}
+
+async function assertNewCountBranchAccess(
+  context: StoreContext,
+  branchId: string,
+  activeOnly = true
+) {
+  validateId(branchId, 'يجب اختيار الفرع.')
+
+  await requireRedaBranch(branchId, {
+    activeOnly,
+  })
+
+  await assertManagerBranchAccess(context, branchId)
 }
 
 export async function createInventoryCountAction(input: {
@@ -57,7 +155,15 @@ export async function createInventoryCountAction(input: {
     throw new Error('نوع الجرد غير صحيح.')
   }
 
-  await requireRedaBranch(input.branchId)
+  await assertNewCountBranchAccess(context, input.branchId)
+
+  if (input.originalCountId) {
+    await assertCountBranchAccess(
+      context,
+      input.originalCountId,
+      input.branchId
+    )
+  }
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_create_inventory_count',
@@ -93,13 +199,13 @@ export async function addInventoryCountItemAction(input: {
   const context = await requireRedaContext(COUNT_ROLES)
   const pinTokenHash = await requireStoreSectionPin(context)
 
-  validateId(input.countId, 'الجرد غير محدد.')
-  validateId(input.branchId, 'الفرع غير محدد.')
   validateId(input.variantId, 'يجب اختيار متغير المنتج.')
 
-  await requireRedaBranch(input.branchId, {
-    activeOnly: false,
-  })
+  await assertCountBranchAccess(
+    context,
+    input.countId,
+    input.branchId
+  )
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_add_inventory_count_item',
@@ -128,10 +234,11 @@ export async function startInventoryCountAction(input: {
   const context = await requireRedaContext(COUNT_ROLES)
   const pinTokenHash = await requireStoreSectionPin(context)
 
-  validateId(input.countId, 'الجرد غير محدد.')
-  validateId(input.branchId, 'الفرع غير محدد.')
-
-  await requireRedaBranch(input.branchId)
+  await assertCountBranchAccess(
+    context,
+    input.countId,
+    input.branchId
+  )
 
   const { error } = await context.supabase.rpc(
     'dokkan_start_inventory_count',
@@ -160,8 +267,6 @@ export async function recordInventoryCountItemAction(input: {
   const context = await requireRedaContext(COUNT_ROLES)
   const pinTokenHash = await requireStoreSectionPin(context)
 
-  validateId(input.countId, 'الجرد غير محدد.')
-  validateId(input.branchId, 'الفرع غير محدد.')
   validateId(input.variantId, 'الصنف غير محدد.')
 
   const quantity = Number(input.actualQuantity)
@@ -177,9 +282,11 @@ export async function recordInventoryCountItemAction(input: {
     )
   }
 
-  await requireRedaBranch(input.branchId, {
-    activeOnly: false,
-  })
+  await assertCountBranchAccess(
+    context,
+    input.countId,
+    input.branchId
+  )
 
   const { error } = await context.supabase.rpc(
     'dokkan_record_inventory_count_item',
@@ -208,12 +315,11 @@ export async function submitInventoryCountForReviewAction(input: {
   const context = await requireRedaContext(COUNT_ROLES)
   const pinTokenHash = await requireStoreSectionPin(context)
 
-  validateId(input.countId, 'الجرد غير محدد.')
-  validateId(input.branchId, 'الفرع غير محدد.')
-
-  await requireRedaBranch(input.branchId, {
-    activeOnly: false,
-  })
+  await assertCountBranchAccess(
+    context,
+    input.countId,
+    input.branchId
+  )
 
   const { error } = await context.supabase.rpc(
     'dokkan_submit_inventory_count_for_review',
@@ -240,12 +346,11 @@ export async function approveInventoryCountAction(input: {
   const context = await requireRedaContext(APPROVE_ROLES)
   const pinTokenHash = await requireStoreSectionPin(context)
 
-  validateId(input.countId, 'الجرد غير محدد.')
-  validateId(input.branchId, 'الفرع غير محدد.')
-
-  await requireRedaBranch(input.branchId, {
-    activeOnly: false,
-  })
+  await assertCountBranchAccess(
+    context,
+    input.countId,
+    input.branchId
+  )
 
   const { error } = await context.supabase.rpc(
     'dokkan_approve_inventory_count',
