@@ -13,13 +13,15 @@ export async function getReturnsPageData() {
   // التحقق من المستخدم وعضويته قبل استخدام اتصال الخادم الإداري.
   const context = await requireRedaContext()
   const { storeId } = context
+  const role = context.membership.role
 
   const admin = createAdminClient()
 
-  // مدير الفرع لا يرى إلا الفروع المسندة إليه.
+  // المالك والمدير الإداري لهما صلاحية جميع فروع المتجر.
+  // باقي الأدوار لا ترى إلا الفروع المسندة إليها صراحةً.
   let allowedBranchIds: string[] | null = null
 
-  if (context.membership.role === 'manager') {
+  if (role !== 'owner' && role !== 'admin') {
     const { data: assignments, error: assignmentsError } =
       await context.supabase
         .from('dokkan_member_branches')
@@ -161,6 +163,7 @@ export async function getReturnsPageData() {
     .eq('store_id', storeId)
     .limit(10000)
 
+  // تطبيق نطاق الفروع على كل البيانات الحساسة.
   if (allowedBranchIds) {
     salesQuery = salesQuery.in('branch_id', allowedBranchIds)
     returnsQuery = returnsQuery.in('branch_id', allowedBranchIds)
@@ -283,7 +286,7 @@ export async function getReturnsPageData() {
     }
   })
 
-  // تسويات فرق الأسعار مرتبطة بالمرتجع المنفذ مباشرة.
+  // تحميل تسويات فروق الأسعار للمرتجعات الظاهرة فقط.
   const returnIds = returns.map((record) => record.id)
 
   const settlementsResult = returnIds.length > 0
@@ -312,7 +315,7 @@ export async function getReturnsPageData() {
     throw new Error('تعذر تحميل تسويات فروق أسعار الاستبدال')
   }
 
-  // حساب الرصيد الفعلي لكل صنف داخل الفروع المسموح بها.
+  // حساب رصيد كل صنف داخل الفروع المسموح بها.
   const stockByBranchAndVariant = new Map<string, number>()
 
   const positiveMovementTypes = [
