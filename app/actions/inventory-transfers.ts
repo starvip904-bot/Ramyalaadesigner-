@@ -1,3 +1,4 @@
+
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -47,6 +48,14 @@ function getTransferErrorMessage(error: unknown) {
     return 'انتهت جلسة الدخول، سجل دخولك مرة أخرى'
   }
 
+  if (
+    message.includes('invalid store section pin') ||
+    message.includes('invalid pin') ||
+    message.includes('pin session')
+  ) {
+    return 'انتهت صلاحية رمز الحماية. أدخل PIN مرة أخرى'
+  }
+
   if (message.includes('idempotency key reused')) {
     return 'تم استخدام معرّف الطلب مع بيانات مختلفة. ابدأ طلبًا جديدًا'
   }
@@ -93,7 +102,7 @@ export async function requestInventoryTransfer(
       'stock_manager',
     ])
 
-    await requireStoreSectionPin(context)
+    const pinTokenHash = await requireStoreSectionPin(context)
 
     if (
       !input.sourceBranchId ||
@@ -125,6 +134,7 @@ export async function requestInventoryTransfer(
         p_quantity: input.quantity,
         p_note: input.note?.trim() || null,
         p_idempotency_key: input.idempotencyKey.trim(),
+        p_pin_token_hash: pinTokenHash,
       }
     )
 
@@ -177,7 +187,7 @@ export async function receiveInventoryTransfer(
       'stock_manager',
     ])
 
-    await requireStoreSectionPin(context)
+    const pinTokenHash = await requireStoreSectionPin(context)
 
     if (!transferId?.trim()) {
       return {
@@ -190,6 +200,7 @@ export async function receiveInventoryTransfer(
       'dokkan_receive_inventory_transfer',
       {
         p_transfer_id: transferId,
+        p_pin_token_hash: pinTokenHash,
       }
     )
 
@@ -242,7 +253,7 @@ export async function cancelInventoryTransfer(
       'stock_manager',
     ])
 
-    await requireStoreSectionPin(context)
+    const pinTokenHash = await requireStoreSectionPin(context)
 
     if (!transferId?.trim()) {
       return {
@@ -255,6 +266,7 @@ export async function cancelInventoryTransfer(
       'dokkan_cancel_inventory_transfer',
       {
         p_transfer_id: transferId,
+        p_pin_token_hash: pinTokenHash,
       }
     )
 
