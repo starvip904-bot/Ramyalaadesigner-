@@ -131,6 +131,42 @@ export type InventoryCountProduct = {
   }[]
 }
 
+async function getManagerAllowedBranchIds(context: Awaited<
+  ReturnType<typeof requireRedaContext>
+>): Promise<string[] | null> {
+  if (context.membership.role !== 'manager') {
+    return null
+  }
+
+  const { data, error } = await context.supabase
+    .from('dokkan_member_branches')
+    .select('branch_id')
+    .eq('store_id', context.storeId)
+    .eq('member_id', context.membership.id)
+
+  if (error) {
+    console.error(
+      '[Inventory Counts] Branch assignments failed:',
+      error.code
+    )
+    throw new Error('تعذر التحقق من الفروع المسندة للمدير.')
+  }
+
+  return (data ?? []).map((item) => item.branch_id)
+}
+
+function ensureManagerBranchAccess(
+  branchId: string,
+  allowedBranchIds: string[] | null
+) {
+  if (
+    allowedBranchIds !== null &&
+    !allowedBranchIds.includes(branchId)
+  ) {
+    throw new Error('ليس لديك صلاحية الوصول إلى هذا الفرع.')
+  }
+}
+
 export async function getInventoryCountsPageData(input?: {
   branchId?: string
   status?: InventoryCountStatus
@@ -139,6 +175,13 @@ export async function getInventoryCountsPageData(input?: {
 
   const branchId = input?.branchId || null
   const status = input?.status || null
+
+  const allowedBranchIds =
+    await getManagerAllowedBranchIds(context)
+
+  if (branchId) {
+    ensureManagerBranchAccess(branchId, allowedBranchIds)
+  }
 
   const [
     countsResult,
@@ -204,15 +247,36 @@ export async function getInventoryCountsPageData(input?: {
     throw new Error('تعذر تحميل المنتجات.')
   }
 
+  const allCounts =
+    (countsResult.data ?? []) as InventoryCountSummary[]
+
+  const allBranches =
+    (branchesResult.data ?? []) as InventoryCountBranch[]
+
+  const visibleCounts =
+    allowedBranchIds === null
+      ? allCounts
+      : allCounts.filter((count) =>
+          allowedBranchIds.includes(count.branch_id)
+        )
+
+  const visibleBranches =
+    allowedBranchIds === null
+      ? allBranches
+      : allBranches.filter((branch) =>
+          allowedBranchIds.includes(branch.id)
+        )
+
   return {
     storeId: context.storeId,
     userRole: context.membership.role || null,
     canApprove: ['owner', 'manager'].includes(
       context.membership.role || ''
     ),
-    counts: (countsResult.data ?? []) as InventoryCountSummary[],
-    branches: (branchesResult.data ?? []) as InventoryCountBranch[],
-    products: (productsResult.data ?? []) as InventoryCountProduct[],
+    counts: visibleCounts,
+    branches: visibleBranches,
+    products: (productsResult.data ??
+      []) as InventoryCountProduct[],
   }
 }
 
@@ -240,5 +304,23 @@ export async function getInventoryCountDetails(
     throw new Error('تعذر تحميل تفاصيل الجرد.')
   }
 
-  return data as InventoryCountDetails
+  const details = data as InventoryCountDetails
+
+  if (
+    !details.count ||
+    details.count.store_id !== context.storeId ||
+    !details.count.branch_id
+  ) {
+    throw new Error('بيانات الجرد غير صحيحة أو غير متاحة.')
+  }
+
+  const allowedBranchIds =
+    await getManagerAllowedBranchIds(context)
+
+  ensureManagerBranchAccess(
+    details.count.branch_id,
+    allowedBranchIds
+  )
+
+  return details
 }
