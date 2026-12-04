@@ -3,6 +3,7 @@
 
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import {
   archiveCustomer,
   archiveSupplier,
@@ -19,6 +20,8 @@ type Party = {
   phone: string | null
   address: string | null
   notes: string | null
+  balance?: number | null
+  status?: string | null
 }
 
 type Settings = {
@@ -42,6 +45,13 @@ type Audit = {
   actor_id: string | null
   created_at: string
   branch_id: string | null
+}
+
+function formatMoney(value: number | null | undefined) {
+  return `${Number(value ?? 0).toLocaleString('ar-EG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ج.م`
 }
 
 export default function Phase1ManagementPage({
@@ -112,6 +122,7 @@ function PartyPanel({
       phone: '',
       address: '',
       notes: '',
+      balance: 0,
     })
   }
 
@@ -139,7 +150,6 @@ function PartyPanel({
     setSuccess('')
 
     try {
-      // التعديل يحدث فقط عندما يكون للسجل رقم حقيقي.
       if (editing.id) {
         if (isCustomer) {
           await updateCustomer({
@@ -163,7 +173,6 @@ function PartyPanel({
 
         setSuccess('تم تحديث البيانات بنجاح')
       } else {
-        // السجل الجديد بدون ID يجب أن يمر بعملية إنشاء.
         if (isCustomer) {
           const result = await createCustomer({
             storeId,
@@ -194,6 +203,7 @@ function PartyPanel({
             {
               id,
               ...input,
+              balance: 0,
             },
             ...current,
           ])
@@ -307,15 +317,37 @@ function PartyPanel({
             key={row.id}
             className="flex flex-col gap-3 rounded-xl border border-[#edf0f2] p-4 md:flex-row md:items-center md:justify-between"
           >
-            <div>
+            <div className="min-w-0">
               <p className="font-bold">{row.name}</p>
+
               <p className="mt-1 text-sm text-[#64748b]">
                 {row.phone || 'بدون هاتف'}
                 {row.address ? ` · ${row.address}` : ''}
               </p>
+
+              {!isCustomer && (
+                <div className="mt-3">
+                  <p className="text-xs text-[#94a3b8]">
+                    الرصيد المستحق حسب الفروع المسموح بها
+                  </p>
+
+                  <p className="mt-1 text-lg font-extrabold text-[#172554]">
+                    {formatMoney(row.balance)}
+                  </p>
+                </div>
+              )}
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              {!isCustomer && (
+                <Link
+                  href={`/suppliers/${row.id}`}
+                  className="rounded-lg border border-[#0f766e] px-3 py-2 text-sm font-bold text-[#0f766e]"
+                >
+                  كشف الحساب
+                </Link>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
