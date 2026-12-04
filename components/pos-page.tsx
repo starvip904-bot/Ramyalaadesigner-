@@ -1,3 +1,4 @@
+
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
@@ -12,7 +13,7 @@ import {
 } from 'lucide-react'
 
 import { createPosSale } from '@/app/actions/pos'
-import { calculateSaleTotals, getRemainingBalance, paymentMethods } from '@/lib/pos'
+import { calculateSaleTotals, paymentMethods } from '@/lib/pos'
 import type { PaymentMethod, SaleItem } from '@/data/models'
 
 type PosVariant = {
@@ -75,7 +76,6 @@ export default function PosPage({ initialData }: PosPageProps) {
   const [cart, setCart] = useState<SaleItem[]>([])
   const [discount, setDiscount] = useState(0)
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
-  const [amountPaid, setAmountPaid] = useState('0')
   const [customerId, setCustomerId] = useState('')
   const [notes, setNotes] = useState('')
   const [message, setMessage] = useState<string | null>(null)
@@ -154,8 +154,6 @@ export default function PosPage({ initialData }: PosPageProps) {
   }, [products, query])
 
   const totals = calculateSaleTotals(cart, discount)
-  const paid = Math.max(0, Number(amountPaid) || 0)
-  const remaining = getRemainingBalance(totals.total, paid)
 
   const invalidateRequest = () => {
     requestKey.current = null
@@ -247,8 +245,8 @@ export default function PosPage({ initialData }: PosPageProps) {
       return
     }
 
-    if (!Number.isFinite(paid) || paid > totals.total) {
-      setError('المبلغ المدفوع لا يمكن أن يزيد عن إجمالي الفاتورة')
+    if (!Number.isFinite(totals.total) || totals.total < 0) {
+      setError('تعذر حساب إجمالي الفاتورة')
       return
     }
 
@@ -271,7 +269,8 @@ export default function PosPage({ initialData }: PosPageProps) {
           quantity: item.quantity,
         })),
         discountPercent: discount,
-        amountPaid: paid,
+        // No partial payments: send the complete invoice total.
+        amountPaid: totals.total,
         paymentMethod,
         customerId: customerId || null,
         notes,
@@ -286,7 +285,6 @@ export default function PosPage({ initialData }: PosPageProps) {
       requestKey.current = null
       setCart([])
       setDiscount(0)
-      setAmountPaid('0')
       setCustomerId('')
       setNotes('')
 
@@ -557,25 +555,19 @@ export default function PosPage({ initialData }: PosPageProps) {
               ))}
             </div>
 
-            <label className="mt-3 block text-xs font-bold">
-              المبلغ المدفوع
-              <input
-                type="number"
-                min="0"
-                max={totals.total}
-                step="0.01"
-                value={amountPaid}
-                onChange={(event) => {
-                  invalidateRequest()
-                  setAmountPaid(event.target.value)
-                }}
-                className="mt-1 w-full rounded-lg border border-[#e2e8f0] p-2"
-              />
-            </label>
-
-            <p className="mt-2 text-xs text-[#64748b]">
-              المتبقي: <b>{remaining.toFixed(2)} ج.م</b>
-            </p>
+            <div className="mt-4 rounded-xl bg-[#f1f5f9] p-3 text-sm">
+              <div className="flex justify-between">
+                <span>المبلغ المحصل</span>
+                <b>{totals.total.toFixed(2)} ج.م</b>
+              </div>
+              <div className="mt-2 flex justify-between">
+                <span>المتبقي</span>
+                <b>0.00 ج.م</b>
+              </div>
+              <p className="mt-2 text-xs text-[#64748b]">
+                يجب تحصيل إجمالي الفاتورة بالكامل لإتمام البيع.
+              </p>
+            </div>
 
             <button
               type="button"
