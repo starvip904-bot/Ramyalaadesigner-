@@ -40,7 +40,7 @@ type AddonSettings = {
 type PlatformSettings = {
   currency: string
   currencyLabel: string
-  annualDiscountPercent: number
+  annualDiscountPercent?: number | null
   plans: Record<PlanCode, PlanSettings>
   addons: Record<string, AddonSettings>
   [key: string]: unknown
@@ -161,9 +161,26 @@ export default function PlatformPlanSettingsEditor() {
 
         if (!active) return
 
-        setSettings(
+        const loaded =
           result.settings as unknown as PlatformSettings
-        )
+
+        const normalizedPlans = { ...loaded.plans }
+
+        for (const code of ['basic', 'professional'] as const) {
+          if (normalizedPlans[code]) {
+            normalizedPlans[code] = {
+              ...normalizedPlans[code],
+              annualPriceEgp: null,
+            }
+          }
+        }
+
+        setSettings({
+          ...loaded,
+          annualDiscountPercent: null,
+          plans: normalizedPlans,
+        })
+
         setVersion(result.version)
         setUpdatedAt(result.updatedAt)
       } catch (err) {
@@ -287,11 +304,29 @@ export default function PlatformPlanSettingsEditor() {
     try {
       setSaving(true)
 
+      const normalizedPlans = { ...settings.plans }
+
+      for (const code of ['basic', 'professional'] as const) {
+        if (normalizedPlans[code]) {
+          normalizedPlans[code] = {
+            ...normalizedPlans[code],
+            annualPriceEgp: null,
+          }
+        }
+      }
+
+      const settingsToSave: PlatformSettings = {
+        ...settings,
+        annualDiscountPercent: null,
+        plans: normalizedPlans,
+      }
+
       const result = await updatePlatformPlanSettingsAction({
-        settings,
+        settings: settingsToSave,
         reason,
       })
 
+      setSettings(settingsToSave)
       setSuccess(result.message)
       setVersion(result.version)
       setUpdatedAt(result.updatedAt)
@@ -349,7 +384,7 @@ export default function PlatformPlanSettingsEditor() {
           </h2>
 
           <p className="mt-2 text-sm leading-6 text-slate-500">
-            تعديل الأسعار والحدود والمميزات والإضافات من قاعدة البيانات.
+            تعديل الأسعار الشهرية والحدود والمميزات والإضافات من قاعدة البيانات.
           </p>
         </div>
 
@@ -361,6 +396,7 @@ export default function PlatformPlanSettingsEditor() {
       <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
         التعديلات هنا تؤثر على إعدادات الخطط المستخدمة في المنصة.
         لا تقوم بتغيير اشتراكات المتاجر الحالية أو حذف بياناتها.
+        الفوترة السنوية متوقفة مؤقتًا حتى اعتماد أسعارها رسميًا.
         راجع الأسعار والحدود جيدًا قبل الحفظ.
       </div>
 
@@ -377,23 +413,6 @@ export default function PlatformPlanSettingsEditor() {
           value={settings.currencyLabel || 'جنيه'}
           disabled
           onChange={() => undefined}
-        />
-
-        <Field
-          label="نسبة التوفير السنوي %"
-          type="number"
-          value={settings.annualDiscountPercent}
-          onChange={(value) =>
-            setSettings((current) =>
-              current
-                ? {
-                    ...current,
-                    annualDiscountPercent: parsePrice(value),
-                  }
-                : current
-            )
-          }
-          hint="قيمة توضيحية للخصم السنوي، من 0 إلى 100."
         />
       </div>
 
@@ -440,7 +459,7 @@ export default function PlatformPlanSettingsEditor() {
                   value={
                     isEnterprise
                       ? 'حسب الاتفاق'
-                      : 'شهري / سنوي'
+                      : 'شهري فقط'
                   }
                   disabled
                   onChange={() => undefined}
@@ -459,24 +478,6 @@ export default function PlatformPlanSettingsEditor() {
                     updatePlan(
                       code,
                       'monthlyPriceEgp',
-                      parsePrice(value)
-                    )
-                  }
-                />
-
-                <Field
-                  label="السعر السنوي - جنيه"
-                  type="number"
-                  value={
-                    plan.annualPriceEgp === null
-                      ? 'حسب الاتفاق'
-                      : plan.annualPriceEgp
-                  }
-                  disabled={isEnterprise}
-                  onChange={(value) =>
-                    updatePlan(
-                      code,
-                      'annualPriceEgp',
                       parsePrice(value)
                     )
                   }
