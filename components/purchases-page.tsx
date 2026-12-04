@@ -64,6 +64,43 @@ type PurchaseAttempt = {
   total: number
 }
 
+const PURCHASE_ATTEMPT_STORAGE_KEY = (storeId: string) =>
+  `dokkan:purchase-attempt:${storeId}`
+
+function isValidPurchaseAttempt(value: unknown): value is PurchaseAttempt {
+  if (!value || typeof value !== 'object') return false
+
+  const attempt = value as Partial<PurchaseAttempt>
+  const input = attempt.input
+
+  return (
+    typeof attempt.key === 'string' &&
+    attempt.key.length >= 8 &&
+    typeof attempt.total === 'number' &&
+    Number.isFinite(attempt.total) &&
+    !!input &&
+    typeof input === 'object' &&
+    typeof input.branchId === 'string' &&
+    (typeof input.supplierId === 'string' || input.supplierId === null) &&
+    typeof input.notes === 'string' &&
+    Array.isArray(input.items) &&
+    input.items.length > 0 &&
+    input.items.every((line) =>
+      !!line &&
+      typeof line.variant_id === 'string' &&
+      typeof line.quantity === 'number' &&
+      Number.isFinite(line.quantity) &&
+      line.quantity > 0 &&
+      typeof line.unit_cost === 'number' &&
+      Number.isFinite(line.unit_cost) &&
+      line.unit_cost >= 0 &&
+      typeof line.discount === 'number' &&
+      Number.isFinite(line.discount) &&
+      line.discount >= 0
+    )
+  )
+}
+
 function formatMoney(value: number) {
   return `${value.toFixed(2)} EGP`
 }
@@ -133,6 +170,35 @@ export default function PurchasesPage({
   useEffect(() => {
     setPurchases(initialPurchases)
   }, [initialPurchases])
+
+  // استعادة محاولة إنشاء الفاتورة بعد تحديث الصفحة.
+  // المفتاح مرتبط بالمتجر حتى لا تختلط محاولات المتاجر المختلفة.
+  useEffect(() => {
+    const storageKey = PURCHASE_ATTEMPT_STORAGE_KEY(storeId)
+
+    try {
+      const saved = sessionStorage.getItem(storageKey)
+
+      if (!saved) return
+
+      const parsed: unknown = JSON.parse(saved)
+
+      if (isValidPurchaseAttempt(parsed)) {
+        setPurchaseAttempt(parsed)
+        setMessage(
+          'تم استعادة محاولة فاتورة شراء غير مؤكدة. أعد المحاولة بنفس الفاتورة.'
+        )
+      } else {
+        sessionStorage.removeItem(storageKey)
+      }
+    } catch {
+      try {
+        sessionStorage.removeItem(storageKey)
+      } catch {
+        // تجاهل تعذر الوصول إلى التخزين.
+      }
+    }
+  }, [storeId])
 
   const total = useMemo(
     () =>
@@ -216,7 +282,20 @@ export default function PurchasesPage({
         total,
       }
 
-      // نحفظ المحاولة قبل إرسال الطلب.
+      // نحفظ المحاولة في المتصفح قبل إرسال الطلب.
+      // إذا تعذر الحفظ لا نرسل الطلب حتى لا نفقد مفتاح إعادة المحاولة.
+      try {
+        sessionStorage.setItem(
+          PURCHASE_ATTEMPT_STORAGE_KEY(storeId),
+          JSON.stringify(attempt)
+        )
+      } catch {
+        setMessage(
+          'تعذر حفظ محاولة الفاتورة في المتصفح. تحقق من إعدادات التخزين ثم حاول مرة أخرى.'
+        )
+        return
+      }
+
       setPurchaseAttempt(attempt)
     }
 
@@ -250,7 +329,18 @@ export default function PurchasesPage({
         ]
       })
 
+      // مسح المحاولة بعد تأكيد نجاح الإنشاء فقط.
       setPurchaseAttempt(null)
+
+      try {
+        sessionStorage.removeItem(
+          PURCHASE_ATTEMPT_STORAGE_KEY(storeId)
+        )
+      } catch {
+        // حتى لو تعذر المسح، سيظل المفتاح نفسه آمناً
+        // لأن قاعدة البيانات تتحقق من idempotency.
+      }
+
       setMessage('تم إنشاء فاتورة الشراء كمسودة.')
       router.refresh()
     } catch (error) {
