@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
@@ -159,18 +158,23 @@ export default function PosPage({
     )
   }, [products, query])
 
-  // Match database calculation: round discount first, then tax.
+  // توحيد المجموع الفرعي مع دقة قاعدة البيانات: منزلتان عشريتان.
   const totals = calculateSaleTotals(cart, discount)
 
+  const subtotalAmount =
+    Math.round((totals.subtotal + Number.EPSILON) * 100) / 100
+
+  // حساب الخصم بعد تقريب المجموع الفرعي.
   const discountAmount =
     Math.round(
-      (totals.subtotal * (discount / 100) + Number.EPSILON) * 100
+      (subtotalAmount * (discount / 100) + Number.EPSILON) * 100
     ) / 100
 
-  const taxableAmount = Math.max(0, totals.subtotal - discountAmount)
+  const taxableAmount = Math.max(0, subtotalAmount - discountAmount)
 
   const effectiveTaxRate = Number.isFinite(taxRate) ? taxRate : 0
 
+  // حساب الضريبة بعد الخصم، مع التقريب لمنزلتين.
   const taxAmount = taxEnabled
     ? Math.round(
         (taxableAmount * (effectiveTaxRate / 100) + Number.EPSILON) * 100
@@ -291,6 +295,7 @@ export default function PosPage({
     setSubmitting(true)
 
     try {
+      // الاحتفاظ بنفس المفتاح عند إعادة المحاولة لمنع تكرار الفاتورة.
       requestKey.current ??= crypto.randomUUID()
 
       const result = await createPosSale({
@@ -300,7 +305,7 @@ export default function PosPage({
           quantity: item.quantity,
         })),
         discountPercent: discount,
-        // No partial payments: send the complete invoice total.
+        // لا يوجد بيع جزئي: يتم تحصيل إجمالي الفاتورة بالكامل.
         amountPaid: saleTotal,
         paymentMethod,
         customerId: customerId || null,
@@ -550,7 +555,12 @@ export default function PosPage({
 
             <div className="flex justify-between text-sm">
               <span>المجموع الفرعي</span>
-              <b>{totals.subtotal.toFixed(2)} ج.م</b>
+              <b>{subtotalAmount.toFixed(2)} ج.م</b>
+            </div>
+
+            <div className="mt-2 flex justify-between text-sm">
+              <span>قيمة الخصم</span>
+              <b>{discountAmount.toFixed(2)} ج.م</b>
             </div>
 
             <label className="mt-3 flex items-center justify-between gap-3 text-sm">
