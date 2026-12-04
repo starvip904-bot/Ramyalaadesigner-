@@ -157,10 +157,10 @@ function validateSettings(settings: unknown): string | null {
       (code === 'basic' || code === 'professional') &&
       (
         !isValidPrice(plan.monthlyPriceEgp) ||
-        !isValidPrice(plan.annualPriceEgp)
+        plan.annualPriceEgp !== null
       )
     ) {
-      return `يجب إدخال السعر الشهري والسنوي لخطة ${code}.`
+      return `خطة ${code} تتطلب سعرًا شهريًا معتمدًا، ويجب ترك السعر السنوي غير محدد مؤقتًا.`
     }
   }
 
@@ -185,12 +185,10 @@ function validateSettings(settings: unknown): string | null {
   }
 
   if (
-    typeof settings.annualDiscountPercent !== 'number' ||
-    !Number.isFinite(settings.annualDiscountPercent) ||
-    settings.annualDiscountPercent < 0 ||
-    settings.annualDiscountPercent > 100
+    settings.annualDiscountPercent !== undefined &&
+    settings.annualDiscountPercent !== null
   ) {
-    return 'نسبة الخصم السنوي يجب أن تكون بين صفر و100.'
+    return 'الخصم السنوي متوقف مؤقتًا ولا يجب تحديد نسبة له.'
   }
 
   return null
@@ -269,8 +267,15 @@ export async function getPublicSubscriptionPlanCatalogAction() {
   const plans: JsonObject = {}
 
   for (const code of PLAN_CODES) {
-    if (data.plans[code] !== undefined) {
-      plans[code] = data.plans[code]
+    const rawPlan = data.plans[code]
+
+    if (!isObject(rawPlan)) {
+      continue
+    }
+
+    plans[code] = {
+      ...rawPlan,
+      annualPriceEgp: null,
     }
   }
 
@@ -280,12 +285,8 @@ export async function getPublicSubscriptionPlanCatalogAction() {
 
   const billingCycles: Record<string, string> = {}
 
-  for (const key of ['monthly', 'annual']) {
-    const value = rawCycles[key]
-
-    if (typeof value === 'string') {
-      billingCycles[key] = value
-    }
+  if (typeof rawCycles.monthly === 'string') {
+    billingCycles.monthly = rawCycles.monthly
   }
 
   return {
@@ -301,10 +302,7 @@ export async function getPublicSubscriptionPlanCatalogAction() {
 
     billingCycles,
 
-    annualDiscountPercent:
-      typeof data.annualDiscountPercent === 'number'
-        ? data.annualDiscountPercent
-        : 0,
+    annualDiscountPercent: null,
 
     plans,
     addons: data.addons,
@@ -355,10 +353,27 @@ export async function updatePlatformPlanSettingsAction(input: {
 
   const settings: JsonObject = {
     ...input.settings,
+    annualDiscountPercent: null,
+    billingCycles: {
+      monthly: 'شهري',
+    },
     plans: {
       ...input.settings.plans,
       free: currentPlans.free,
     },
+  }
+
+  const plans = settings.plans as JsonObject
+
+  for (const code of ['basic', 'professional'] as const) {
+    const plan = plans[code]
+
+    if (isObject(plan)) {
+      plans[code] = {
+        ...plan,
+        annualPriceEgp: null,
+      }
+    }
   }
 
   const validationError = validateSettings(settings)
