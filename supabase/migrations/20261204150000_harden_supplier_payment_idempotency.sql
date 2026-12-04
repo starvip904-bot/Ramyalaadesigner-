@@ -1,4 +1,3 @@
-
 -- ============================================================
 -- Dokkan: Harden Supplier Payment
 -- Target: integration/fix-to-main
@@ -7,7 +6,10 @@
 -- 2. Protect branch-level authorization.
 -- 3. Prevent idempotency key reuse across payments.
 -- 4. Verify supplier balance update.
--- 5. Preserve existing payment and audit behavior.
+-- 5. Preserve purchase status behavior.
+-- 6. Reject payments on cancelled purchases.
+-- 7. Preserve payment method in audit metadata.
+-- 8. Reject invalid numeric payment values.
 -- ============================================================
 
 BEGIN;
@@ -43,6 +45,7 @@ BEGIN
   IF auth.uid() IS NULL
      OR p_purchase_id IS NULL
      OR p_amount IS NULL
+     OR p_amount::text IN ('NaN', 'Infinity', '-Infinity')
      OR p_amount <= 0
      OR normalized_key IS NULL
      OR payment_method IS NULL
@@ -108,9 +111,9 @@ BEGIN
 
   IF existing_id IS NOT NULL THEN
 
-    IF existing_purchase_id <> p_purchase_id
-       OR existing_amount <> p_amount
-       OR existing_method <> payment_method
+    IF existing_purchase_id IS DISTINCT FROM p_purchase_id
+       OR existing_amount IS DISTINCT FROM p_amount
+       OR existing_method IS DISTINCT FROM payment_method
     THEN
       RAISE EXCEPTION 'idempotency key conflict';
     END IF;
@@ -118,7 +121,13 @@ BEGIN
     RETURN existing_id;
   END IF;
 
-  -- 6. Validate outstanding amount
+  -- 6. Reject cancelled purchases
+
+  IF purchase_row.status = 'cancelled' THEN
+    RAISE EXCEPTION 'cannot pay a cancelled purchase';
+  END IF;
+
+  -- 7. Validate outstanding amount
 
   IF purchase_row.amount_paid IS NULL
      OR purchase_row.total IS NULL
@@ -127,7 +136,7 @@ BEGIN
     RAISE EXCEPTION 'invalid payment';
   END IF;
 
-  -- 7. Create payment record
+  -- 8. Create payment record
 
   INSERT INTO public.dokkan_supplier_payments (
     store_id,
@@ -151,15 +160,22 @@ BEGIN
   )
   RETURNING id INTO new_id;
 
-  -- 8. Update purchase paid amount and status
+  -- 9. Update purchase paid amount and preserve receiving status
 
   UPDATE public.dokkan_purchases
   SET
     amount_paid = amount_paid + p_amount,
     status = CASE
-      WHEN amount_paid + p_amount >= total THEN 'paid'
-      WHEN status = 'paid' THEN 'pending'
-      ELSE status
+      WHEN purchase_row.status IN (
+        'received',
+        'partially_received'
+      )
+        THEN purchase_row.status
+
+      WHEN amount_paid + p_amount >= total
+        THEN 'paid'
+
+      ELSE purchase_row.status
     END
   WHERE id = p_purchase_id
     AND store_id = purchase_row.store_id;
@@ -170,7 +186,7 @@ BEGIN
     RAISE EXCEPTION 'purchase payment update failed';
   END IF;
 
-  -- 9. Update supplier balance and verify success
+  -- 10. Update supplier balance and verify success
 
   UPDATE public.dokkan_suppliers
   SET
@@ -185,7 +201,7 @@ BEGIN
     RAISE EXCEPTION 'supplier balance update failed';
   END IF;
 
-  -- 10. Record audit event
+  -- 11. Record complete audit event
 
   INSERT INTO public.dokkan_audit_events (
     store_id,
@@ -205,7 +221,8 @@ BEGIN
     auth.uid(),
     jsonb_build_object(
       'amount', p_amount,
-      'purchase_id', p_purchase_id
+      'purchase_id', p_purchase_id,
+      'payment_method', payment_method
     )
   );
 
