@@ -36,6 +36,13 @@ type Line = {
   discount: number
 }
 
+type PurchaseInput = {
+  branchId: string
+  supplierId: string | null
+  notes: string
+  items: Line[]
+}
+
 type Purchase = {
   id: string
   status: string
@@ -49,6 +56,12 @@ type Purchase = {
 type PaymentAttempt = {
   key: string
   amount: number
+}
+
+type PurchaseAttempt = {
+  key: string
+  input: PurchaseInput
+  total: number
 }
 
 function formatMoney(value: number) {
@@ -110,6 +123,10 @@ export default function PurchasesPage({
     Record<string, PaymentAttempt>
   >({})
 
+  // نحفظ محاولة إنشاء الفاتورة كاملة لإعادة إرسال نفس الطلب.
+  const [purchaseAttempt, setPurchaseAttempt] =
+    useState<PurchaseAttempt | null>(null)
+
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -129,10 +146,16 @@ export default function PurchasesPage({
     [lines]
   )
 
+  // عند وجود محاولة معلقة، نستخدم بياناتها المحفوظة
+  // ولا نسمح بتغيير محتوى الفاتورة.
+  const purchaseFormLocked = busy || Boolean(purchaseAttempt)
+
   const updateLine = (
     index: number,
     patch: Partial<Line>
   ) => {
+    if (purchaseFormLocked) return
+
     setLines((current) =>
       current.map((line, lineIndex) =>
         lineIndex === index
@@ -145,68 +168,98 @@ export default function PurchasesPage({
   const submit = async () => {
     if (busy) return
 
-    if (!branchId) {
-      setMessage('اختر الفرع أولاً.')
-      return
-    }
+    // إعادة المحاولة تستخدم المفتاح والبيانات نفسيهما.
+    let attempt = purchaseAttempt
 
-    if (lines.length === 0) {
-      setMessage('أضف صنفاً واحداً على الأقل.')
-      return
-    }
+    if (!attempt) {
+      if (!branchId) {
+        setMessage('اختر الفرع أولاً.')
+        return
+      }
 
-    const invalidLine = lines.some(
-      (line) =>
-        !line.variant_id ||
-        !Number.isFinite(line.quantity) ||
-        line.quantity <= 0 ||
-        !Number.isFinite(line.unit_cost) ||
-        line.unit_cost < 0 ||
-        !Number.isFinite(line.discount) ||
-        line.discount < 0 ||
-        line.discount > line.quantity * line.unit_cost
-    )
+      if (lines.length === 0) {
+        setMessage('أضف صنفاً واحداً على الأقل.')
+        return
+      }
 
-    if (
-      invalidLine ||
-      !Number.isFinite(total) ||
-      total < 0
-    ) {
-      setMessage('راجع الكميات والتكاليف والخصومات.')
-      return
+      const invalidLine = lines.some(
+        (line) =>
+          !line.variant_id ||
+          !Number.isFinite(line.quantity) ||
+          line.quantity <= 0 ||
+          !Number.isFinite(line.unit_cost) ||
+          line.unit_cost < 0 ||
+          !Number.isFinite(line.discount) ||
+          line.discount < 0 ||
+          line.discount > line.quantity * line.unit_cost
+      )
+
+      if (
+        invalidLine ||
+        !Number.isFinite(total) ||
+        total < 0
+      ) {
+        setMessage('راجع الكميات والتكاليف والخصومات.')
+        return
+      }
+
+      const input: PurchaseInput = {
+        branchId,
+        supplierId: supplierId || null,
+        notes: '',
+        items: lines.map((line) => ({ ...line })),
+      }
+
+      attempt = {
+        key: crypto.randomUUID(),
+        input,
+        total,
+      }
+
+      // نحفظ المحاولة قبل إرسال الطلب.
+      setPurchaseAttempt(attempt)
     }
 
     setBusy(true)
     setMessage('')
 
     try {
-      const id = await createPurchase(storeId, {
-        branchId,
-        supplierId: supplierId || null,
-        notes: '',
-        items: lines,
+      const id = await createPurchase(
+        storeId,
+        attempt.input,
+        attempt.key
+      )
+
+      setPurchases((current) => {
+        // لا نضيف الفاتورة مرتين إذا كانت موجودة بالفعل.
+        if (current.some((item) => item.id === id)) {
+          return current
+        }
+
+        return [
+          {
+            id,
+            status: 'pending',
+            total: attempt.total,
+            amount_paid: 0,
+            notes: null,
+            created_at: new Date().toISOString(),
+            supplier_id: attempt.input.supplierId,
+          },
+          ...current,
+        ]
       })
 
-      setPurchases((current) => [
-        {
-          id,
-          status: 'pending',
-          total,
-          amount_paid: 0,
-          notes: null,
-          created_at: new Date().toISOString(),
-          supplier_id: supplierId || null,
-        },
-        ...current,
-      ])
-
+      setPurchaseAttempt(null)
       setMessage('تم إنشاء فاتورة الشراء كمسودة.')
       router.refresh()
     } catch (error) {
+      // لا نمسح المفتاح عند الفشل؛ قد تكون قاعدة البيانات
+      // أنشأت الفاتورة بالفعل ولم يصل الرد إلى المتصفح.
       setMessage(
         error instanceof Error
-          ? error.message
-          : 'تعذر حفظ الفاتورة.'
+          ? `${error.message} يمكنك إعادة المحاولة بنفس البيانات.`
+          : 'تعذر تأكيد إنشاء الفاتورة. أعد المحاولة بنفس البيانات.'
       )
     } finally {
       setBusy(false)
@@ -367,12 +420,19 @@ export default function PurchasesPage({
           فاتورة شراء جديدة
         </h2>
 
+        {purchaseAttempt && (
+          <p className="mb-4 rounded-md border p-3 text-sm">
+            توجد محاولة إنشاء لم يتم تأكيد نتيجتها بعد.
+            أعد المحاولة لإرسال نفس الفاتورة دون إنشاء طلب جديد.
+          </p>
+        )}
+
         <div className="grid gap-3 md:grid-cols-2">
           <select
             className="rounded-md border bg-background p-2"
             value={branchId}
             onChange={(e) => setBranchId(e.target.value)}
-            disabled={busy}
+            disabled={purchaseFormLocked}
           >
             <option value="">اختر الفرع</option>
 
@@ -387,7 +447,7 @@ export default function PurchasesPage({
             className="rounded-md border bg-background p-2"
             value={supplierId}
             onChange={(e) => setSupplierId(e.target.value)}
-            disabled={busy}
+            disabled={purchaseFormLocked}
           >
             <option value="">بدون مورد</option>
 
@@ -413,7 +473,7 @@ export default function PurchasesPage({
                     variant_id: e.target.value,
                   })
                 }
-                disabled={busy}
+                disabled={purchaseFormLocked}
               >
                 {catalog.products
                   .flatMap((product) =>
@@ -442,7 +502,7 @@ export default function PurchasesPage({
                 min="0.01"
                 step="0.01"
                 value={line.quantity}
-                disabled={busy}
+                disabled={purchaseFormLocked}
                 onChange={(e) =>
                   updateLine(index, {
                     quantity: Number(e.target.value),
@@ -457,7 +517,7 @@ export default function PurchasesPage({
                 min="0"
                 step="0.01"
                 value={line.unit_cost}
-                disabled={busy}
+                disabled={purchaseFormLocked}
                 onChange={(e) =>
                   updateLine(index, {
                     unit_cost: Number(e.target.value),
@@ -472,7 +532,7 @@ export default function PurchasesPage({
                 min="0"
                 step="0.01"
                 value={line.discount}
-                disabled={busy}
+                disabled={purchaseFormLocked}
                 onChange={(e) =>
                   updateLine(index, {
                     discount: Number(e.target.value),
@@ -488,7 +548,7 @@ export default function PurchasesPage({
           <button
             type="button"
             className="rounded-md border px-4 py-2"
-            disabled={!firstVariant || busy}
+            disabled={!firstVariant || purchaseFormLocked}
             onClick={() =>
               firstVariant &&
               setLines((current) => [
@@ -512,10 +572,18 @@ export default function PurchasesPage({
           <button
             type="button"
             className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50"
-            disabled={busy || !branchId || lines.length === 0}
+            disabled={
+              busy ||
+              (!purchaseAttempt &&
+                (!branchId || lines.length === 0))
+            }
             onClick={submit}
           >
-            حفظ المسودة
+            {busy
+              ? 'جارٍ الحفظ...'
+              : purchaseAttempt
+                ? 'إعادة المحاولة بنفس الفاتورة'
+                : 'حفظ المسودة'}
           </button>
         </div>
       </section>
