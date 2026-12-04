@@ -63,9 +63,15 @@ type PosCatalog = {
 
 type PosPageProps = {
   initialData: PosCatalog
+  taxEnabled: boolean
+  taxRate: number
 }
 
-export default function PosPage({ initialData }: PosPageProps) {
+export default function PosPage({
+  initialData,
+  taxEnabled,
+  taxRate,
+}: PosPageProps) {
   const router = useRouter()
   const requestKey = useRef<string | null>(null)
 
@@ -153,7 +159,26 @@ export default function PosPage({ initialData }: PosPageProps) {
     )
   }, [products, query])
 
+  // Match database calculation: round discount first, then tax.
   const totals = calculateSaleTotals(cart, discount)
+
+  const discountAmount =
+    Math.round(
+      (totals.subtotal * (discount / 100) + Number.EPSILON) * 100
+    ) / 100
+
+  const taxableAmount = Math.max(0, totals.subtotal - discountAmount)
+
+  const effectiveTaxRate = Number.isFinite(taxRate) ? taxRate : 0
+
+  const taxAmount = taxEnabled
+    ? Math.round(
+        (taxableAmount * (effectiveTaxRate / 100) + Number.EPSILON) * 100
+      ) / 100
+    : 0
+
+  const saleTotal =
+    Math.round((taxableAmount + taxAmount + Number.EPSILON) * 100) / 100
 
   const invalidateRequest = () => {
     requestKey.current = null
@@ -245,8 +270,14 @@ export default function PosPage({ initialData }: PosPageProps) {
       return
     }
 
-    if (!Number.isFinite(totals.total) || totals.total < 0) {
-      setError('تعذر حساب إجمالي الفاتورة')
+    if (
+      !Number.isFinite(saleTotal) ||
+      saleTotal < 0 ||
+      !Number.isFinite(effectiveTaxRate) ||
+      effectiveTaxRate < 0 ||
+      effectiveTaxRate > 100
+    ) {
+      setError('تعذر حساب إجمالي الفاتورة أو إعدادات الضريبة غير صحيحة')
       return
     }
 
@@ -270,7 +301,7 @@ export default function PosPage({ initialData }: PosPageProps) {
         })),
         discountPercent: discount,
         // No partial payments: send the complete invoice total.
-        amountPaid: totals.total,
+        amountPaid: saleTotal,
         paymentMethod,
         customerId: customerId || null,
         notes,
@@ -309,14 +340,20 @@ export default function PosPage({ initialData }: PosPageProps) {
       </header>
 
       {message && (
-        <div role="status" className="flex items-center gap-2 rounded-xl bg-[#e4f4ef] p-4 text-sm font-bold text-[#166534]">
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl bg-[#e4f4ef] p-4 text-sm font-bold text-[#166534]"
+        >
           <CheckCircle2 />
           {message}
         </div>
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl bg-[#ffebeb] p-4 text-sm font-bold text-[#c43e3e]">
+        <div
+          role="alert"
+          className="rounded-xl bg-[#ffebeb] p-4 text-sm font-bold text-[#c43e3e]"
+        >
           {error}
         </div>
       )}
@@ -375,7 +412,8 @@ export default function PosPage({ initialData }: PosPageProps) {
                   <p className="mt-3 text-xs font-bold">{product.name}</p>
 
                   <p className="mt-1 text-[11px] text-[#64748b]">
-                    {[variant.size, variant.color].filter(Boolean).join(' · ') || 'بدون مواصفات'}
+                    {[variant.size, variant.color].filter(Boolean).join(' · ') ||
+                      'بدون مواصفات'}
                   </p>
 
                   <div className="mt-2 flex items-center justify-between gap-2">
@@ -530,9 +568,16 @@ export default function PosPage({ initialData }: PosPageProps) {
               />
             </label>
 
+            {taxEnabled && effectiveTaxRate > 0 && (
+              <div className="mt-3 flex justify-between text-sm">
+                <span>ضريبة القيمة المضافة ({effectiveTaxRate}%)</span>
+                <b>{taxAmount.toFixed(2)} ج.م</b>
+              </div>
+            )}
+
             <div className="mt-3 flex justify-between text-base font-extrabold">
-              <span>الإجمالي</span>
-              <b>{totals.total.toFixed(2)} ج.م</b>
+              <span>الإجمالي شامل الضريبة</span>
+              <b>{saleTotal.toFixed(2)} ج.م</b>
             </div>
 
             <div className="mt-4 grid grid-cols-3 gap-2">
@@ -558,7 +603,7 @@ export default function PosPage({ initialData }: PosPageProps) {
             <div className="mt-4 rounded-xl bg-[#f1f5f9] p-3 text-sm">
               <div className="flex justify-between">
                 <span>المبلغ المحصل</span>
-                <b>{totals.total.toFixed(2)} ج.م</b>
+                <b>{saleTotal.toFixed(2)} ج.م</b>
               </div>
               <div className="mt-2 flex justify-between">
                 <span>المتبقي</span>
