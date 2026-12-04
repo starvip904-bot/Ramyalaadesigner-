@@ -46,6 +46,11 @@ type Purchase = {
   supplier_id: string | null
 }
 
+type PaymentAttempt = {
+  key: string
+  amount: number
+}
+
 export default function PurchasesPage({
   storeId,
   initialPurchases,
@@ -82,8 +87,8 @@ export default function PurchasesPage({
     Record<string, string>
   >({})
 
-  const [paymentKeys, setPaymentKeys] = useState<
-    Record<string, string>
+  const [paymentAttempts, setPaymentAttempts] = useState<
+    Record<string, PaymentAttempt>
   >({})
 
   const [message, setMessage] = useState('')
@@ -212,65 +217,88 @@ export default function PurchasesPage({
   }
 
   const pay = async (purchase: Purchase) => {
-    const amount = Number(paymentAmounts[purchase.id])
+    const existingAttempt = paymentAttempts[purchase.id]
+
+    // عند إعادة المحاولة نستخدم نفس المبلغ والمفتاح المحفوظين.
+    const amount = existingAttempt
+      ? existingAttempt.amount
+      : Number(paymentAmounts[purchase.id])
+
     const remaining =
       Number(purchase.total) - Number(purchase.paid_amount)
 
     if (
       !Number.isFinite(amount) ||
       amount <= 0 ||
-      amount > remaining
+      (!existingAttempt && amount > remaining)
     ) {
       setMessage('تحقق من مبلغ الدفعة والمتبقي.')
       return
+    }
+
+    // ننشئ محاولة واحدة ونحتفظ بها حتى نتأكد من نجاح الدفع.
+    const attempt: PaymentAttempt = existingAttempt ?? {
+      key: crypto.randomUUID(),
+      amount,
+    }
+
+    if (!existingAttempt) {
+      setPaymentAttempts((current) => ({
+        ...current,
+        [purchase.id]: attempt,
+      }))
     }
 
     setBusy(true)
     setMessage('')
 
     try {
-      const key =
-        paymentKeys[purchase.id] ?? crypto.randomUUID()
-
-      setPaymentKeys((current) => ({
-        ...current,
-        [purchase.id]: key,
-      }))
-
       const result = await recordSupplierPayment(
         storeId,
         purchase.id,
-        amount,
+        attempt.amount,
         'cash',
         '',
-        key
+        attempt.key
       )
 
       if (!result.ok) {
         setMessage(
-          `${result.message} (${result.diagnosticId})`
+          `${result.message} (${result.diagnosticId}) أعد المحاولة بنفس المبلغ.`
         )
         return
       }
+
+      // لا نحذف المحاولة إلا بعد تأكيد نجاح العملية.
+      setPaymentAttempts((current) => {
+        const next = { ...current }
+        delete next[purchase.id]
+        return next
+      })
 
       setPaymentAmounts((current) => ({
         ...current,
         [purchase.id]: '',
       }))
 
-      setPaymentKeys((current) => {
-        const next = { ...current }
-        delete next[purchase.id]
-        return next
-      })
+      setPurchases((current) =>
+        current.map((item) =>
+          item.id === purchase.id
+            ? {
+                ...item,
+                paid_amount:
+                  Number(item.paid_amount) + attempt.amount,
+              }
+            : item
+        )
+      )
 
       setMessage(result.message)
       router.refresh()
-    } catch (error) {
+    } catch {
+      // نحتفظ بالمبلغ والمفتاح لأن نتيجة العملية غير مؤكدة.
       setMessage(
-        error instanceof Error
-          ? error.message
-          : 'تعذر تسجيل الدفعة'
+        'لم نتمكن من تأكيد نتيجة الدفع. أعد المحاولة بنفس المبلغ دون تغييره.'
       )
     } finally {
       setBusy(false)
@@ -417,7 +445,7 @@ export default function PurchasesPage({
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
             className="rounded-md border px-4 py-2"
-            disabled={!firstVariant}
+            disabled={!firstVariant || busy}
             onClick={() =>
               firstVariant &&
               setLines((current) => [
@@ -476,6 +504,9 @@ export default function PurchasesPage({
                   purchase.status === 'pending' ||
                   purchase.status === 'paid'
 
+                const paymentAttempt =
+                  paymentAttempts[purchase.id]
+
                 return (
                   <tr
                     key={purchase.id}
@@ -520,13 +551,16 @@ export default function PurchasesPage({
                       {remaining > 0 && (
                         <>
                           <input
-                            className="w-24 rounded-md border bg-background px-2 py-1"
+                            className="w-24 rounded-md border bg-background px-2 py-1 disabled:opacity-60"
                             type="number"
                             min="0.01"
                             max={remaining}
                             step="0.01"
+                            disabled={busy || Boolean(paymentAttempt)}
                             value={
-                              paymentAmounts[purchase.id] ?? ''
+                              paymentAttempt
+                                ? String(paymentAttempt.amount)
+                                : paymentAmounts[purchase.id] ?? ''
                             }
                             onChange={(e) =>
                               setPaymentAmounts((current) => ({
@@ -538,14 +572,17 @@ export default function PurchasesPage({
                           />
 
                           <button
-                            className="rounded-md border px-3 py-1"
+                            className="rounded-md border px-3 py-1 disabled:opacity-50"
                             disabled={
                               busy ||
-                              !paymentAmounts[purchase.id]
+                              (!paymentAttempt &&
+                                !paymentAmounts[purchase.id])
                             }
                             onClick={() => pay(purchase)}
                           >
-                            دفع
+                            {paymentAttempt
+                              ? 'إعادة المحاولة بنفس المبلغ'
+                              : 'دفع'}
                           </button>
                         </>
                       )}
