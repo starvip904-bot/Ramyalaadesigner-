@@ -38,6 +38,17 @@ function getSaleErrorMessage(error: unknown) {
     return 'انتهت جلسة الدخول، سجل دخولك مرة أخرى'
   }
 
+  if (message.includes('idempotency key conflict')) {
+    return 'تعذر تأكيد الفاتورة: مفتاح العملية مستخدم سابقًا مع بيانات مختلفة أو لفاتورة قديمة. حدّث الصفحة وابدأ فاتورة جديدة'
+  }
+
+  if (
+    message.includes('invalid sale items format') ||
+    message.includes('empty sale items')
+  ) {
+    return 'أضف منتجات صحيحة إلى الفاتورة'
+  }
+
   if (message.includes('invalid customer')) {
     return 'العميل المحدد غير موجود أو غير نشط'
   }
@@ -46,11 +57,18 @@ function getSaleErrorMessage(error: unknown) {
     return 'راجع المبلغ المدفوع'
   }
 
-  if (message.includes('invalid product') || message.includes('invalid product variant')) {
+  if (
+    message.includes('invalid product') ||
+    message.includes('invalid product variant')
+  ) {
     return 'أحد المنتجات غير موجود أو غير نشط'
   }
 
-  if (message.includes('invalid quantity') || message.includes('invalid sale') || message.includes('duplicate sale item')) {
+  if (
+    message.includes('invalid quantity') ||
+    message.includes('invalid sale') ||
+    message.includes('duplicate sale item')
+  ) {
     return 'راجع بيانات الفاتورة والكميات'
   }
 
