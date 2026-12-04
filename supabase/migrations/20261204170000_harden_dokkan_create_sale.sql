@@ -1,4 +1,3 @@
-
 -- Dokkan: Harden POS sale creation
 -- Target: TEST / integration validation first.
 -- Does not apply itself to any database.
@@ -49,17 +48,13 @@ DECLARE
   v_stock numeric(14,3);
   v_product_status text;
 BEGIN
-  -- Authentication
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'not authenticated';
   END IF;
 
-  -- Basic request validation
   IF p_store_id IS NULL
      OR p_branch_id IS NULL
      OR p_items IS NULL
-     OR jsonb_typeof(p_items) IS DISTINCT FROM 'array'
-     OR jsonb_array_length(p_items) = 0
      OR p_discount_percent IS NULL
      OR p_discount_percent < 0
      OR p_discount_percent > 100
@@ -74,11 +69,19 @@ BEGIN
     RAISE EXCEPTION 'invalid sale';
   END IF;
 
+  -- Validate JSON type and array length separately.
+  IF jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'invalid sale items format';
+  END IF;
+
+  IF jsonb_array_length(p_items) = 0 THEN
+    RAISE EXCEPTION 'empty sale items';
+  END IF;
+
   IF p_notes IS NOT NULL AND length(p_notes) > 1000 THEN
     RAISE EXCEPTION 'invalid sale notes';
   END IF;
 
-  -- Store, role, branch and active-branch validation
   IF NOT private.dokkan_has_role(
        p_store_id,
        ARRAY['owner','admin','manager','cashier']
@@ -95,7 +98,6 @@ BEGIN
     RAISE EXCEPTION 'not authorized';
   END IF;
 
-  -- Customer must belong to the same store
   IF p_customer_id IS NOT NULL
      AND NOT EXISTS (
        SELECT 1
@@ -118,10 +120,8 @@ BEGIN
           '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
        OR COALESCE(v_item->>'quantity','') !~
           '^[0-9]+([.][0-9]+)?$'
-       OR (
-         COALESCE(v_item->>'discount','0') !~
-         '^[0-9]+([.][0-9]+)?$'
-       )
+       OR COALESCE(v_item->>'discount','0') !~
+          '^[0-9]+([.][0-9]+)?$'
     THEN
       RAISE EXCEPTION 'invalid sale item';
     END IF;
@@ -140,7 +140,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- No duplicate variants in the same invoice
+  -- No duplicate variants in the same invoice.
   IF EXISTS (
     SELECT 1
     FROM (
@@ -154,7 +154,6 @@ BEGIN
   END IF;
 
   -- Fingerprint the complete request.
-  -- JSONB normalizes object key ordering.
   v_request_fingerprint := encode(
     extensions.digest(
       convert_to(
@@ -182,7 +181,7 @@ BEGIN
     )
   );
 
-  -- Idempotency: same key is only reusable for the same request.
+  -- Idempotency: same key only works for the same request.
   SELECT s.id, s.request_fingerprint
   INTO v_sale_id, v_existing_fingerprint
   FROM public.dokkan_sales s
@@ -200,7 +199,7 @@ BEGIN
     RETURN v_sale_id;
   END IF;
 
-  -- Lock all variants in deterministic order.
+  -- Lock variants in deterministic order.
   FOR v_variant_id IN
     SELECT (e->>'variant_id')::uuid
     FROM jsonb_array_elements(p_items) e
@@ -277,14 +276,13 @@ BEGIN
       v_subtotal + (v_unit_price * v_quantity);
   END LOOP;
 
-  -- Invoice discount
   v_discount :=
     ROUND(v_subtotal * (p_discount_percent / 100), 2);
 
   v_taxable_amount :=
     GREATEST(0, v_subtotal - v_discount);
 
-  -- Tax settings; also handle a store without a settings row.
+  -- Tax settings.
   SELECT
     COALESCE(ss.tax_enabled, false),
     COALESCE(ss.tax_rate, 0)
@@ -309,7 +307,6 @@ BEGIN
   v_total := v_taxable_amount + v_tax_amount;
 
   -- Dokkan does not support partial sale payments.
-  -- The database always records full payment.
   p_amount_paid := v_total;
   v_remaining := 0;
 
@@ -407,7 +404,6 @@ BEGIN
     );
   END LOOP;
 
-  -- Audit event
   INSERT INTO public.dokkan_audit_events (
     store_id,
     branch_id,
@@ -429,7 +425,6 @@ BEGIN
 END;
 $function$;
 
--- Preserve the current execution model.
 REVOKE ALL ON FUNCTION public.dokkan_create_sale(
   uuid, uuid, jsonb, numeric, numeric, text, uuid, text, text
 ) FROM PUBLIC, anon;
