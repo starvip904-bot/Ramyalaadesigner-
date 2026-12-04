@@ -76,7 +76,7 @@ export async function requireRedaPurchase(purchaseId: string) {
 
   const { data, error } = await context.supabase
     .from('dokkan_purchases')
-    .select('id, store_id')
+    .select('id, store_id, branch_id')
     .eq('id', purchaseId)
     .eq('store_id', context.storeId)
     .maybeSingle()
@@ -88,6 +88,13 @@ export async function requireRedaPurchase(purchaseId: string) {
   if (!data) {
     throw new Error('PURCHASE_ACCESS_DENIED')
   }
+
+  if (!data.branch_id) {
+    throw new Error('PURCHASE_BRANCH_MISSING')
+  }
+
+  // التأكد من أن المستخدم مسموح له بالوصول إلى فرع المشتريات.
+  await requireRedaBranch(data.branch_id)
 
   return data
 }
