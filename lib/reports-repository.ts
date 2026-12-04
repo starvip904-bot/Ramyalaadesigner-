@@ -59,13 +59,8 @@ export async function getReportsPageData() {
   const supabase = context.supabase
   const storeId = context.storeId
 
-  let branches
-  let sales
-  let returns
-  let expenses
-
-  try {
-    ;[branches, sales, returns, expenses] = await Promise.all([
+  const [branches, sales, returns, expenses] =
+    await Promise.all([
       fetchAllPages((from, to) =>
         supabase
           .from('dokkan_branches')
@@ -111,17 +106,14 @@ export async function getReportsPageData() {
           .order('id', { ascending: false })
           .range(from, to)
       ),
-    ])
-  } catch (error) {
-    console.error('[Reports] Failed to load report records:', error)
-    throw new Error('تعذر تحميل بيانات التقارير')
-  }
+    ]).catch((error) => {
+      console.error('[Reports] Failed to load report records:', error)
+      throw new Error('تعذر تحميل بيانات التقارير')
+    })
 
   const safeSales = sales ?? []
   const safeReturns = returns ?? []
 
-  // Include original sale IDs referenced by returns,
-  // even if the original sale is outside the current sales period.
   const saleIds = Array.from(
     new Set([
       ...safeSales.map((sale) => sale.id),
@@ -153,7 +145,6 @@ export async function getReportsPageData() {
   const returnItems: ReturnItemRow[] = []
 
   try {
-    // Fetch sale items in small ID batches and paginate every batch.
     for (const batch of splitIntoBatches(saleIds, ID_BATCH_SIZE)) {
       const rows = await fetchAllPages((from, to) =>
         supabase
@@ -169,7 +160,6 @@ export async function getReportsPageData() {
       saleItems.push(...rows)
     }
 
-    // Fetch return items in small ID batches and paginate every batch.
     for (const batch of splitIntoBatches(returnIds, ID_BATCH_SIZE)) {
       const rows = await fetchAllPages((from, to) =>
         supabase
@@ -194,11 +184,11 @@ export async function getReportsPageData() {
   }
 
   return {
-    branches: branches ?? [],
+    branches,
     sales: safeSales,
     saleItems,
     returns: safeReturns,
     returnItems,
-    expenses: expenses ?? [],
+    expenses,
   }
 }
