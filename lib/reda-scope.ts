@@ -1,3 +1,4 @@
+
 import 'server-only'
 
 import {
@@ -35,6 +36,31 @@ export async function requireRedaBranch(
   }
 
   if (!data) {
+    throw new Error('BRANCH_ACCESS_DENIED')
+  }
+
+  // المالك والمدير الإداري لهما صلاحية جميع فروع المتجر.
+  const role = context.membership.role
+
+  if (role === 'owner' || role === 'admin') {
+    return data
+  }
+
+  // باقي الأدوار لا تصل إلا للفروع المسندة إليها.
+  const { data: assignment, error: assignmentError } =
+    await context.supabase
+      .from('dokkan_member_branches')
+      .select('branch_id')
+      .eq('store_id', context.storeId)
+      .eq('member_id', context.membership.id)
+      .eq('branch_id', branchId)
+      .maybeSingle()
+
+  if (assignmentError) {
+    throw new Error('BRANCH_ASSIGNMENT_LOOKUP_FAILED')
+  }
+
+  if (!assignment) {
     throw new Error('BRANCH_ACCESS_DENIED')
   }
 
