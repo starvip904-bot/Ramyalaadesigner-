@@ -40,7 +40,7 @@ type Purchase = {
   id: string
   status: string
   total: number
-  paid_amount: number
+  amount_paid: number
   notes: string | null
   created_at: string
   supplier_id: string | null
@@ -49,6 +49,22 @@ type Purchase = {
 type PaymentAttempt = {
   key: string
   amount: number
+}
+
+function formatMoney(value: number) {
+  return `${value.toFixed(2)} EGP`
+}
+
+function getPurchaseStatus(status: string) {
+  const labels: Record<string, string> = {
+    pending: 'مسودة',
+    paid: 'مدفوعة',
+    received: 'تم الاستلام',
+    partially_received: 'استلام جزئي',
+    cancelled: 'ملغاة',
+  }
+
+  return labels[status] ?? status
 }
 
 export default function PurchasesPage({
@@ -62,12 +78,15 @@ export default function PurchasesPage({
 }) {
   const router = useRouter()
 
-  const firstVariant = catalog.products[0]?.dokkan_product_variants[0]
+  const firstVariant =
+    catalog.products[0]?.dokkan_product_variants[0]
 
   const [purchases, setPurchases] = useState(initialPurchases)
+
   const [branchId, setBranchId] = useState(
     catalog.branches[0]?.id ?? ''
   )
+
   const [supplierId, setSupplierId] = useState('')
 
   const [lines, setLines] = useState<Line[]>(
@@ -124,6 +143,8 @@ export default function PurchasesPage({
   }
 
   const submit = async () => {
+    if (busy) return
+
     if (!branchId) {
       setMessage('اختر الفرع أولاً.')
       return
@@ -146,7 +167,11 @@ export default function PurchasesPage({
         line.discount > line.quantity * line.unit_cost
     )
 
-    if (invalidLine || !Number.isFinite(total) || total < 0) {
+    if (
+      invalidLine ||
+      !Number.isFinite(total) ||
+      total < 0
+    ) {
       setMessage('راجع الكميات والتكاليف والخصومات.')
       return
     }
@@ -167,7 +192,7 @@ export default function PurchasesPage({
           id,
           status: 'pending',
           total,
-          paid_amount: 0,
+          amount_paid: 0,
           notes: null,
           created_at: new Date().toISOString(),
           supplier_id: supplierId || null,
@@ -181,35 +206,42 @@ export default function PurchasesPage({
       setMessage(
         error instanceof Error
           ? error.message
-          : 'تعذر حفظ الفاتورة'
+          : 'تعذر حفظ الفاتورة.'
       )
     } finally {
       setBusy(false)
     }
   }
 
-  const receive = async (id: string) => {
+  const receive = async (purchase: Purchase) => {
+    if (busy) return
+
     setBusy(true)
     setMessage('')
 
     try {
-      await receivePurchase(storeId, id)
+      await receivePurchase(storeId, purchase.id)
 
       setPurchases((current) =>
-        current.map((purchase) =>
-          purchase.id === id
-            ? { ...purchase, status: 'received' }
-            : purchase
+        current.map((item) =>
+          item.id === purchase.id
+            ? { ...item, status: 'received' }
+            : item
         )
       )
 
-      setMessage('تم استلام الفاتورة وتحديث المخزون.')
+      setMessage(
+        purchase.status === 'partially_received'
+          ? 'تم استكمال استلام الكميات المتبقية وتحديث المخزون.'
+          : 'تم استلام الفاتورة وتحديث المخزون.'
+      )
+
       router.refresh()
     } catch (error) {
       setMessage(
         error instanceof Error
           ? error.message
-          : 'تعذر الاستلام'
+          : 'تعذر الاستلام.'
       )
     } finally {
       setBusy(false)
@@ -217,30 +249,32 @@ export default function PurchasesPage({
   }
 
   const pay = async (purchase: Purchase) => {
+    if (busy) return
+
     const existingAttempt = paymentAttempts[purchase.id]
 
-    // عند إعادة المحاولة نستخدم نفس المبلغ والمفتاح المحفوظين.
+    // إعادة المحاولة تستخدم نفس المبلغ والمفتاح السابقين.
     const amount = existingAttempt
       ? existingAttempt.amount
       : Number(paymentAmounts[purchase.id])
 
     const remaining =
-      Number(purchase.total) - Number(purchase.paid_amount)
+      Number(purchase.total) - Number(purchase.amount_paid)
 
     if (
       !Number.isFinite(amount) ||
       amount <= 0 ||
       (!existingAttempt && amount > remaining)
     ) {
-      setMessage('تحقق من مبلغ الدفعة والمتبقي.')
+      setMessage('تحقق من مبلغ الدفعة والمبلغ المتبقي.')
       return
     }
 
-    // ننشئ محاولة واحدة ونحتفظ بها حتى نتأكد من نجاح الدفع.
-    const attempt: PaymentAttempt = existingAttempt ?? {
-      key: crypto.randomUUID(),
-      amount,
-    }
+    const attempt: PaymentAttempt =
+      existingAttempt ?? {
+        key: crypto.randomUUID(),
+        amount,
+      }
 
     if (!existingAttempt) {
       setPaymentAttempts((current) => ({
@@ -269,7 +303,6 @@ export default function PurchasesPage({
         return
       }
 
-      // لا نحذف المحاولة إلا بعد تأكيد نجاح العملية.
       setPaymentAttempts((current) => {
         const next = { ...current }
         delete next[purchase.id]
@@ -286,8 +319,8 @@ export default function PurchasesPage({
           item.id === purchase.id
             ? {
                 ...item,
-                paid_amount:
-                  Number(item.paid_amount) + attempt.amount,
+                amount_paid:
+                  Number(item.amount_paid) + attempt.amount,
               }
             : item
         )
@@ -296,7 +329,7 @@ export default function PurchasesPage({
       setMessage(result.message)
       router.refresh()
     } catch {
-      // نحتفظ بالمبلغ والمفتاح لأن نتيجة العملية غير مؤكدة.
+      // نحتفظ بالمبلغ والمفتاح حتى لا ننشئ دفعة مكررة.
       setMessage(
         'لم نتمكن من تأكيد نتيجة الدفع. أعد المحاولة بنفس المبلغ دون تغييره.'
       )
@@ -321,7 +354,10 @@ export default function PurchasesPage({
       </header>
 
       {message && (
-        <p className="rounded-md border p-3 text-sm">
+        <p
+          className="rounded-md border p-3 text-sm"
+          role="status"
+        >
           {message}
         </p>
       )}
@@ -336,6 +372,7 @@ export default function PurchasesPage({
             className="rounded-md border bg-background p-2"
             value={branchId}
             onChange={(e) => setBranchId(e.target.value)}
+            disabled={busy}
           >
             <option value="">اختر الفرع</option>
 
@@ -350,6 +387,7 @@ export default function PurchasesPage({
             className="rounded-md border bg-background p-2"
             value={supplierId}
             onChange={(e) => setSupplierId(e.target.value)}
+            disabled={busy}
           >
             <option value="">بدون مورد</option>
 
@@ -375,6 +413,7 @@ export default function PurchasesPage({
                     variant_id: e.target.value,
                   })
                 }
+                disabled={busy}
               >
                 {catalog.products
                   .flatMap((product) =>
@@ -403,6 +442,7 @@ export default function PurchasesPage({
                 min="0.01"
                 step="0.01"
                 value={line.quantity}
+                disabled={busy}
                 onChange={(e) =>
                   updateLine(index, {
                     quantity: Number(e.target.value),
@@ -417,6 +457,7 @@ export default function PurchasesPage({
                 min="0"
                 step="0.01"
                 value={line.unit_cost}
+                disabled={busy}
                 onChange={(e) =>
                   updateLine(index, {
                     unit_cost: Number(e.target.value),
@@ -431,6 +472,7 @@ export default function PurchasesPage({
                 min="0"
                 step="0.01"
                 value={line.discount}
+                disabled={busy}
                 onChange={(e) =>
                   updateLine(index, {
                     discount: Number(e.target.value),
@@ -444,6 +486,7 @@ export default function PurchasesPage({
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
+            type="button"
             className="rounded-md border px-4 py-2"
             disabled={!firstVariant || busy}
             onClick={() =>
@@ -463,10 +506,11 @@ export default function PurchasesPage({
           </button>
 
           <span className="font-semibold">
-            الإجمالي: {total.toFixed(2)} EGP
+            الإجمالي: {formatMoney(total)}
           </span>
 
           <button
+            type="button"
             className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50"
             disabled={busy || !branchId || lines.length === 0}
             onClick={submit}
@@ -496,16 +540,25 @@ export default function PurchasesPage({
 
             <tbody>
               {purchases.map((purchase) => {
-                const remaining =
-                  Number(purchase.total) -
-                  Number(purchase.paid_amount)
+                const totalAmount = Number(purchase.total) || 0
+                const paidAmount = Number(purchase.amount_paid) || 0
+
+                const remaining = Math.max(
+                  0,
+                  totalAmount - paidAmount
+                )
 
                 const canReceive =
                   purchase.status === 'pending' ||
-                  purchase.status === 'paid'
+                  purchase.status === 'paid' ||
+                  purchase.status === 'partially_received'
 
                 const paymentAttempt =
                   paymentAttempts[purchase.id]
+
+                const canPay =
+                  remaining > 0 &&
+                  purchase.status !== 'cancelled'
 
                 return (
                   <tr
@@ -519,77 +572,93 @@ export default function PurchasesPage({
                     </td>
 
                     <td className="p-2">
-                      {purchase.status}
+                      {getPurchaseStatus(purchase.status)}
                     </td>
 
                     <td className="p-2">
-                      {Number(purchase.total).toFixed(2)} EGP
+                      {formatMoney(totalAmount)}
                     </td>
 
                     <td className="p-2">
-                      {Number(
-                        purchase.paid_amount
-                      ).toFixed(2)}{' '}
-                      EGP
+                      {formatMoney(paidAmount)}
                     </td>
 
                     <td className="p-2">
-                      {remaining.toFixed(2)} EGP
+                      {formatMoney(remaining)}
                     </td>
 
-                    <td className="flex flex-wrap gap-2 p-2">
-                      {canReceive && (
-                        <button
-                          className="rounded-md border px-3 py-1"
-                          disabled={busy}
-                          onClick={() => receive(purchase.id)}
-                        >
-                          استلام
-                        </button>
-                      )}
-
-                      {remaining > 0 && (
-                        <>
-                          <input
-                            className="w-24 rounded-md border bg-background px-2 py-1 disabled:opacity-60"
-                            type="number"
-                            min="0.01"
-                            max={remaining}
-                            step="0.01"
-                            disabled={busy || Boolean(paymentAttempt)}
-                            value={
-                              paymentAttempt
-                                ? String(paymentAttempt.amount)
-                                : paymentAmounts[purchase.id] ?? ''
-                            }
-                            onChange={(e) =>
-                              setPaymentAmounts((current) => ({
-                                ...current,
-                                [purchase.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="دفعة"
-                          />
-
+                    <td className="p-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canReceive && (
                           <button
+                            type="button"
                             className="rounded-md border px-3 py-1 disabled:opacity-50"
-                            disabled={
-                              busy ||
-                              (!paymentAttempt &&
-                                !paymentAmounts[purchase.id])
-                            }
-                            onClick={() => pay(purchase)}
+                            disabled={busy}
+                            onClick={() => receive(purchase)}
                           >
-                            {paymentAttempt
-                              ? 'إعادة المحاولة بنفس المبلغ'
-                              : 'دفع'}
+                            {purchase.status === 'partially_received'
+                              ? 'استكمال الاستلام'
+                              : 'استلام'}
                           </button>
-                        </>
-                      )}
+                        )}
+
+                        {canPay && (
+                          <>
+                            <input
+                              className="w-24 rounded-md border bg-background px-2 py-1 disabled:opacity-60"
+                              type="number"
+                              min="0.01"
+                              max={remaining}
+                              step="0.01"
+                              disabled={
+                                busy || Boolean(paymentAttempt)
+                              }
+                              value={
+                                paymentAttempt
+                                  ? String(paymentAttempt.amount)
+                                  : paymentAmounts[purchase.id] ?? ''
+                              }
+                              onChange={(e) =>
+                                setPaymentAmounts((current) => ({
+                                  ...current,
+                                  [purchase.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="دفعة"
+                            />
+
+                            <button
+                              type="button"
+                              className="rounded-md border px-3 py-1 disabled:opacity-50"
+                              disabled={
+                                busy ||
+                                (!paymentAttempt &&
+                                  !paymentAmounts[purchase.id])
+                              }
+                              onClick={() => pay(purchase)}
+                            >
+                              {paymentAttempt
+                                ? 'إعادة المحاولة بنفس المبلغ'
+                                : 'دفع'}
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )
               })}
+
+              {purchases.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="p-6 text-center text-muted-foreground"
+                  >
+                    لا توجد فواتير شراء حتى الآن.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
