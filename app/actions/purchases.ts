@@ -40,8 +40,17 @@ export async function createPurchase(
       unit_cost: number
       discount: number
     }>
-  }
+  },
+  idempotencyKey: string
 ) {
+  if (
+    typeof idempotencyKey !== 'string' ||
+    !idempotencyKey.trim() ||
+    idempotencyKey.length > 200
+  ) {
+    throw new Error('مفتاح إنشاء الفاتورة غير صالح.')
+  }
+
   const { supabase, storeId: scopedStoreId } =
     await assertStore(storeId, input.branchId)
 
@@ -53,14 +62,21 @@ export async function createPurchase(
       p_supplier_id: input.supplierId,
       p_items: input.items,
       p_notes: input.notes || null,
+      p_idempotency_key: idempotencyKey.trim(),
     }
   )
 
   if (error) {
+    console.error('[purchase-create]', {
+      code: error.code,
+    })
+
     throw new Error(
       error.message.includes('not authorized')
         ? 'لا تملك صلاحية إنشاء فاتورة لهذا المتجر'
-        : 'تعذر إنشاء فاتورة الشراء'
+        : error.message.includes('idempotency key payload mismatch')
+          ? 'بيانات محاولة إنشاء الفاتورة مختلفة. ابدأ محاولة جديدة.'
+          : 'تعذر إنشاء فاتورة الشراء'
     )
   }
 
