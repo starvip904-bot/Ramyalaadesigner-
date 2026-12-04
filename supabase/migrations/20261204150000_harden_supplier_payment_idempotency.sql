@@ -45,6 +45,7 @@ BEGIN
      OR p_amount IS NULL
      OR p_amount <= 0
      OR normalized_key IS NULL
+     OR payment_method IS NULL
      OR payment_method NOT IN ('cash', 'card', 'transfer')
   THEN
     RAISE EXCEPTION 'invalid payment';
