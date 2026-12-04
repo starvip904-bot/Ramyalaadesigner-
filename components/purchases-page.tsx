@@ -67,6 +67,33 @@ type PurchaseAttempt = {
 const PURCHASE_ATTEMPT_STORAGE_KEY = (storeId: string) =>
   `dokkan:purchase-attempt:${storeId}`
 
+const PAYMENT_ATTEMPTS_STORAGE_KEY = (storeId: string) =>
+  `dokkan:supplier-payment-attempts:${storeId}`
+
+function isValidPaymentAttempts(
+  value: unknown
+): value is Record<string, PaymentAttempt> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false
+  }
+
+  return Object.entries(value).every(([purchaseId, attempt]) => {
+    if (!purchaseId || !attempt || typeof attempt !== 'object') {
+      return false
+    }
+
+    const candidate = attempt as Partial<PaymentAttempt>
+
+    return (
+      typeof candidate.key === 'string' &&
+      candidate.key.length >= 8 &&
+      typeof candidate.amount === 'number' &&
+      Number.isFinite(candidate.amount) &&
+      candidate.amount > 0
+    )
+  })
+}
+
 function isValidPurchaseAttempt(value: unknown): value is PurchaseAttempt {
   if (!value || typeof value !== 'object') return false
 
@@ -188,6 +215,38 @@ export default function PurchasesPage({
         setMessage(
           'تم استعادة محاولة فاتورة شراء غير مؤكدة. أعد المحاولة بنفس الفاتورة.'
         )
+      } else {
+        sessionStorage.removeItem(storageKey)
+      }
+    } catch {
+      try {
+        sessionStorage.removeItem(storageKey)
+      } catch {
+        // تجاهل تعذر الوصول إلى التخزين.
+      }
+    }
+  }, [storeId])
+
+  // استعادة محاولات دفعات الموردين بعد تحديث الصفحة.
+  // نحفظها حسب المتجر، وبحسب رقم فاتورة الشراء داخل المتجر.
+  useEffect(() => {
+    const storageKey = PAYMENT_ATTEMPTS_STORAGE_KEY(storeId)
+
+    try {
+      const saved = sessionStorage.getItem(storageKey)
+
+      if (!saved) return
+
+      const parsed: unknown = JSON.parse(saved)
+
+      if (isValidPaymentAttempts(parsed)) {
+        setPaymentAttempts(parsed)
+
+        if (Object.keys(parsed).length > 0) {
+          setMessage(
+            'تم استعادة محاولة دفع مورد غير مؤكدة. أعد المحاولة بنفس المبلغ دون تغييره.'
+          )
+        }
       } else {
         sessionStorage.removeItem(storageKey)
       }
@@ -419,12 +478,26 @@ export default function PurchasesPage({
         amount,
       }
 
-    if (!existingAttempt) {
-      setPaymentAttempts((current) => ({
-        ...current,
-        [purchase.id]: attempt,
-      }))
+    // نحفظ المفتاح والمبلغ قبل إرسال الدفعة.
+    // إعادة المحاولة بعد تحديث الصفحة ستستخدم القيم نفسها.
+    const nextAttempts = {
+      ...paymentAttempts,
+      [purchase.id]: attempt,
     }
+
+    try {
+      sessionStorage.setItem(
+        PAYMENT_ATTEMPTS_STORAGE_KEY(storeId),
+        JSON.stringify(nextAttempts)
+      )
+    } catch {
+      setMessage(
+        'تعذر حفظ محاولة دفع المورد في المتصفح. لم يتم إرسال الدفعة؛ تحقق من إعدادات التخزين ثم حاول مرة أخرى.'
+      )
+      return
+    }
+
+    setPaymentAttempts(nextAttempts)
 
     setBusy(true)
     setMessage('')
@@ -446,11 +519,25 @@ export default function PurchasesPage({
         return
       }
 
-      setPaymentAttempts((current) => {
-        const next = { ...current }
-        delete next[purchase.id]
-        return next
-      })
+      const remainingAttempts = { ...paymentAttempts }
+      delete remainingAttempts[purchase.id]
+      setPaymentAttempts(remainingAttempts)
+
+      try {
+        if (Object.keys(remainingAttempts).length > 0) {
+          sessionStorage.setItem(
+            PAYMENT_ATTEMPTS_STORAGE_KEY(storeId),
+            JSON.stringify(remainingAttempts)
+          )
+        } else {
+          sessionStorage.removeItem(
+            PAYMENT_ATTEMPTS_STORAGE_KEY(storeId)
+          )
+        }
+      } catch {
+        // قاعدة البيانات تستخدم مفتاح idempotency؛
+        // تعذر المسح لا يبرر إنشاء مفتاح جديد للدفعة.
+      }
 
       setPaymentAmounts((current) => ({
         ...current,
