@@ -107,6 +107,7 @@ export async function receivePurchase(
   }
 
   revalidatePath('/purchases')
+  revalidatePath('/suppliers')
 }
 
 export type PaymentResult = {
@@ -130,11 +131,12 @@ export async function recordSupplierPayment(
     if (
       !Number.isFinite(amount) ||
       amount <= 0 ||
-      !idempotencyKey.trim()
+      !idempotencyKey.trim() ||
+      !['cash', 'card', 'transfer'].includes(paymentMethod)
     ) {
       return {
         ok: false,
-        message: 'تحقق من مبلغ الدفعة وحاول مرة أخرى.',
+        message: 'تحقق من مبلغ الدفعة وطريقة الدفع.',
         diagnosticId,
       }
     }
@@ -176,6 +178,7 @@ export async function recordSupplierPayment(
 
     try {
       revalidatePath('/purchases')
+      revalidatePath('/suppliers')
     } catch (error) {
       console.error('[phase1-payment]', {
         diagnosticId,
@@ -216,4 +219,42 @@ export async function recordSupplierPayment(
       diagnosticId,
     }
   }
+}
+
+/**
+ * تحميل تفاصيل فاتورة شراء واحدة.
+ * يتحقق أولاً من صلاحية المستخدم للوصول إلى الفاتورة،
+ * ثم يستدعي RPC القراءة المخصص.
+ */
+export async function getPurchaseDetailsAction(
+  purchaseId: string
+) {
+  if (!purchaseId) {
+    throw new Error('رقم فاتورة الشراء غير صحيح.')
+  }
+
+  await requireRedaPurchase(purchaseId)
+
+  const { supabase } = await requireRedaContext()
+
+  const { data, error } = await supabase.rpc(
+    'dokkan_get_purchase',
+    {
+      p_purchase_id: purchaseId,
+    }
+  )
+
+  if (error) {
+    console.error('[purchase-details]', {
+      code: error.code,
+    })
+
+    throw new Error('تعذر تحميل تفاصيل فاتورة الشراء.')
+  }
+
+  if (!data) {
+    throw new Error('فاتورة الشراء غير موجودة.')
+  }
+
+  return data
 }
