@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -641,17 +640,18 @@ export default function ReturnsManagementPage({
 <meta charset="UTF-8" />
 <title>${isExchange ? 'إيصال استبدال' : 'فاتورة مرتجع'}</title>
 <style>
-body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#111827}
+body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#142B45}
 .receipt{max-width:760px;margin:auto}
 h1,.center{text-align:center}
-.notice{background:#f1f5f9;padding:12px;text-align:center;margin:18px 0;font-weight:bold}
+h1{color:#142B45}
+.notice{background:#F0FAF9;border:1px solid #159B9B;color:#142B45;padding:12px;text-align:center;margin:18px 0;font-weight:bold}
 .info{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.info div{border:1px solid #ddd;padding:10px}
+.info div{border:1px solid #dbe7e9;padding:10px;border-radius:8px}
 table{width:100%;border-collapse:collapse;margin-top:16px}
-th,td{border:1px solid #ddd;padding:10px;text-align:right}
-th{background:#f3f4f6}
-.total{margin-top:20px;font-weight:bold;font-size:18px}
-button{padding:10px 20px;margin-bottom:20px}
+th,td{border:1px solid #dbe7e9;padding:10px;text-align:right}
+th{background:#F0FAF9;color:#142B45}
+.total{margin-top:20px;font-weight:bold;font-size:18px;color:#142B45}
+button{padding:10px 20px;margin-bottom:20px;background:#142B45;color:white;border:0;border-radius:8px;cursor:pointer}
 @media print{button{display:none}}
 </style>
 </head>
@@ -722,45 +722,49 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
   }
 
   const selectClass =
-    'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-normal'
+    'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-normal focus:border-[#159B9B] focus:outline-none focus:ring-2 focus:ring-[#159B9B]/10'
 
   const inputClass =
-    'w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-slate-400 disabled:bg-slate-100'
+    'w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none transition focus:border-[#159B9B] focus:ring-2 focus:ring-[#159B9B]/10 disabled:bg-slate-100'
 
   return (
     <div dir="rtl" className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <div className="flex items-center gap-2">
-            <RotateCcw className="text-slate-600" />
-            <h2 className="text-2xl font-extrabold">المرتجعات والاستبدال</h2>
+            <RotateCcw className="text-[#159B9B]" size={25} />
+            <h2 className="text-2xl font-extrabold text-[#142B45]">
+              المرتجعات والاستبدال
+            </h2>
           </div>
           <p className="mt-2 text-sm text-slate-500">
             تنفيذ المرتجع والاستبدال مباشرة أمام العميل، مع حفظ سجل العمليات
           </p>
         </div>
 
-        <div className="rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold text-slate-700">
+        <div className="rounded-xl border border-[#159B9B]/20 bg-[#F0FAF9] px-4 py-3 text-sm font-bold text-[#142B45]">
           {returns.length} عملية منفذة
         </div>
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <h3 className="mb-4 font-extrabold">تنفيذ مرتجع أو استبدال جديد</h3>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h3 className="mb-4 font-extrabold text-[#142B45]">
+          تنفيذ مرتجع أو استبدال جديد
+        </h3>
 
         <div className="mb-4 grid gap-3 sm:grid-cols-2">
           <button
             type="button"
             onClick={() => changeOperationType('return')}
             disabled={Boolean(pendingAttempt) || loading}
-            className={`rounded-xl border p-4 text-right ${
+            className={`rounded-xl border p-4 text-right transition ${
               operationType === 'return'
-                ? 'border-slate-500 bg-slate-50'
-                : 'border-slate-200'
+                ? 'border-[#159B9B] bg-[#F0FAF9] text-[#142B45] shadow-sm'
+                : 'border-slate-200 text-slate-700 hover:border-[#159B9B]/50 hover:bg-slate-50'
             }`}
           >
             <div className="flex items-center gap-2 font-bold">
-              <RotateCcw size={18} />
+              <RotateCcw size={18} className="text-[#159B9B]" />
               مرتجع مباشر
             </div>
             <p className="mt-1 text-xs text-slate-500">
@@ -772,14 +776,14 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
             type="button"
             onClick={() => changeOperationType('exchange')}
             disabled={Boolean(pendingAttempt) || loading}
-            className={`rounded-xl border p-4 text-right ${
+            className={`rounded-xl border p-4 text-right transition ${
               operationType === 'exchange'
-                ? 'border-slate-500 bg-slate-50'
-                : 'border-slate-200'
+                ? 'border-[#159B9B] bg-[#F0FAF9] text-[#142B45] shadow-sm'
+                : 'border-slate-200 text-slate-700 hover:border-[#159B9B]/50 hover:bg-slate-50'
             }`}
           >
             <div className="flex items-center gap-2 font-bold">
-              <ArrowLeftRight size={18} />
+              <ArrowLeftRight size={18} className="text-[#159B9B]" />
               استبدال مباشر
             </div>
             <p className="mt-1 text-xs text-slate-500">
@@ -788,12 +792,12 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
           </button>
         </div>
 
-        <label className="mb-2 block text-sm font-bold">
+        <label className="mb-2 block text-sm font-bold text-[#142B45]">
           البحث عن فاتورة
         </label>
 
         <div className="relative mb-3">
-          <Search size={18} className="absolute right-3 top-3 text-slate-400" />
+          <Search size={18} className="absolute right-3 top-3 text-[#159B9B]" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -812,12 +816,12 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
               disabled={Boolean(pendingAttempt) || loading}
               className={`w-full rounded-xl border p-3 text-right transition ${
                 selectedSaleId === sale.id
-                  ? 'border-slate-500 bg-slate-50'
-                  : 'border-slate-200 hover:bg-slate-50'
+                  ? 'border-[#159B9B] bg-[#F0FAF9]'
+                  : 'border-slate-200 hover:border-[#159B9B]/40 hover:bg-slate-50'
               }`}
             >
               <div className="flex flex-wrap justify-between gap-2">
-                <span className="font-bold">
+                <span className="font-bold text-[#142B45]">
                   فاتورة #{sale.id.slice(0, 8)}
                 </span>
                 <span className="text-xs text-slate-500">
@@ -845,36 +849,38 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
         {selectedSale && (
           <>
             <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl bg-slate-50 p-4">
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
                 <p className="text-xs text-slate-500">إجمالي الفاتورة</p>
-                <p className="mt-2 font-extrabold">
+                <p className="mt-2 font-extrabold text-[#142B45]">
                   {money(Number(selectedSale.total))}
                 </p>
               </div>
 
-              <div className="rounded-xl bg-slate-50 p-4">
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
                 <p className="text-xs text-slate-500">المبلغ المدفوع</p>
-                <p className="mt-2 font-extrabold">
+                <p className="mt-2 font-extrabold text-[#142B45]">
                   {money(Number(selectedSale.amount_paid))}
                 </p>
               </div>
 
-              <div className="rounded-xl bg-slate-50 p-4">
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
                 <p className="text-xs text-slate-500">المبلغ المتبقي</p>
-                <p className="mt-2 font-extrabold">
+                <p className="mt-2 font-extrabold text-[#142B45]">
                   {money(Number(selectedSale.remaining))}
                 </p>
               </div>
 
-              <div className="rounded-xl bg-slate-50 p-4">
+              <div className="rounded-xl border border-[#159B9B]/20 bg-[#F0FAF9] p-4">
                 <p className="text-xs text-slate-500">الكميات المتاحة للمرتجع</p>
-                <p className="mt-2 font-extrabold">{totalReturnQuantity}</p>
+                <p className="mt-2 font-extrabold text-[#142B45]">
+                  {totalReturnQuantity}
+                </p>
               </div>
             </div>
 
             <div className="mb-4 flex items-center gap-2">
-              <Package className="text-slate-600" />
-              <h4 className="font-extrabold">أصناف الفاتورة</h4>
+              <Package className="text-[#159B9B]" />
+              <h4 className="font-extrabold text-[#142B45]">أصناف الفاتورة</h4>
             </div>
 
             <div className="space-y-3">
@@ -885,10 +891,10 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                 return (
                   <div
                     key={item.variantId}
-                    className="grid gap-3 rounded-xl border border-slate-100 p-4 sm:grid-cols-[1fr_auto_auto]"
+                    className="grid gap-3 rounded-xl border border-slate-100 p-4 transition hover:border-[#159B9B]/30 sm:grid-cols-[1fr_auto_auto]"
                   >
                     <div>
-                      <p className="font-bold">{item.name}</p>
+                      <p className="font-bold text-[#142B45]">{item.name}</p>
 
                       <p className="mt-1 text-xs text-slate-500">
                         {[
@@ -906,7 +912,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
 
                       {quantitySelected && (
                         <div className="mt-3 max-w-xs">
-                          <label className="mb-1 block text-xs font-bold text-slate-600">
+                          <label className="mb-1 block text-xs font-bold text-[#142B45]">
                             حالة الصنف عند استلامه
                           </label>
 
@@ -919,7 +925,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                               )
                             }
                             disabled={Boolean(pendingAttempt) || loading}
-                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-[#159B9B] focus:outline-none"
                           >
                             <option value="sellable">
                               صالح للبيع — يضاف للمخزون المتاح
@@ -934,7 +940,9 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
 
                     <div className="self-center text-sm">
                       <p className="text-slate-500">المتاح</p>
-                      <p className="mt-1 font-extrabold">{item.available}</p>
+                      <p className="mt-1 font-extrabold text-[#142B45]">
+                        {item.available}
+                      </p>
                     </div>
 
                     <div className="self-center">
@@ -959,7 +967,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                           updateReturnQuantity(item.variantId, e.target.value)
                         }
                         placeholder="0"
-                        className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-center outline-none focus:border-slate-400 disabled:bg-slate-100"
+                        className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-center outline-none transition focus:border-[#159B9B] focus:ring-2 focus:ring-[#159B9B]/10 disabled:bg-slate-100"
                       />
                     </div>
                   </div>
@@ -970,8 +978,10 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
             {operationType === 'exchange' && (
               <div className="mt-6 border-t border-slate-100 pt-5">
                 <div className="mb-3 flex items-center gap-2">
-                  <ArrowLeftRight className="text-slate-600" />
-                  <h4 className="font-extrabold">اختيار الأصناف البديلة</h4>
+                  <ArrowLeftRight className="text-[#159B9B]" />
+                  <h4 className="font-extrabold text-[#142B45]">
+                    اختيار الأصناف البديلة
+                  </h4>
                 </div>
 
                 <input
@@ -983,7 +993,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                 />
 
                 {availableExchangeProducts.length === 0 ? (
-                  <p className="rounded-xl bg-orange-50 p-4 text-sm text-orange-800">
+                  <p className="rounded-xl border border-orange-100 bg-orange-50 p-4 text-sm text-orange-800">
                     لا توجد أصناف بديلة متاحة في مخزون هذا الفرع حسب البيانات المحملة.
                   </p>
                 ) : (
@@ -996,10 +1006,12 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                       return (
                         <div
                           key={product.id}
-                          className="grid gap-3 rounded-xl border border-slate-100 p-4 sm:grid-cols-[1fr_auto_auto]"
+                          className="grid gap-3 rounded-xl border border-slate-100 p-4 transition hover:border-[#159B9B]/30 sm:grid-cols-[1fr_auto_auto]"
                         >
                           <div>
-                            <p className="font-bold">{product.name}</p>
+                            <p className="font-bold text-[#142B45]">
+                              {product.name}
+                            </p>
 
                             <p className="mt-1 text-xs text-slate-500">
                               {[
@@ -1009,14 +1021,16 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                               ].filter(Boolean).join(' — ') || 'بدون تفاصيل إضافية'}
                             </p>
 
-                            <p className="mt-2 text-sm font-bold">
+                            <p className="mt-2 text-sm font-bold text-[#159B9B]">
                               {money(product.price)}
                             </p>
                           </div>
 
                           <div className="self-center text-sm">
                             <p className="text-slate-500">المتاح بالفرع</p>
-                            <p className="mt-1 font-extrabold">{stock}</p>
+                            <p className="mt-1 font-extrabold text-[#142B45]">
+                              {stock}
+                            </p>
                           </div>
 
                           <div className="self-center">
@@ -1035,7 +1049,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                                 updateExchangeQuantity(product.id, e.target.value)
                               }
                               placeholder="0"
-                              className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-center outline-none focus:border-slate-400 disabled:bg-slate-100"
+                              className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-center outline-none transition focus:border-[#159B9B] focus:ring-2 focus:ring-[#159B9B]/10 disabled:bg-slate-100"
                             />
                           </div>
                         </div>
@@ -1045,13 +1059,13 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                 )}
 
                 {selectedExchangeProducts.length > 0 && (
-                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="mt-4 rounded-xl border border-[#159B9B]/20 bg-[#F0FAF9] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h5 className="font-extrabold">
+                      <h5 className="font-extrabold text-[#142B45]">
                         الأصناف البديلة المختارة
                       </h5>
 
-                      <span className="text-sm font-extrabold">
+                      <span className="text-sm font-extrabold text-[#159B9B]">
                         إجمالي قيمة البدائل: {money(selectedExchangeTotal)}
                       </span>
                     </div>
@@ -1060,13 +1074,13 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                       {selectedExchangeProducts.map((product) => (
                         <div
                           key={product.id}
-                          className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 py-2 text-sm last:border-0"
+                          className="flex flex-wrap items-center justify-between gap-2 border-b border-[#159B9B]/10 py-2 text-sm last:border-0"
                         >
-                          <span>
+                          <span className="text-[#142B45]">
                             {product.name} × {product.selectedQuantity}
                           </span>
 
-                          <span className="font-bold">
+                          <span className="font-bold text-[#142B45]">
                             {money(
                               product.selectedQuantity * Number(product.price || 0)
                             )}
@@ -1075,7 +1089,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                       ))}
                     </div>
 
-                    <p className="mt-3 text-xs leading-6 text-slate-500">
+                    <p className="mt-3 text-xs leading-6 text-slate-600">
                       قيمة البدائل للمعاينة فقط. فرق السعر النهائي يُحسب داخل قاعدة البيانات اعتمادًا على قيمة الأصناف المرتجعة والفاتورة والمرتجعات السابقة، ثم يتم تحصيله أو رده بالطريقة المحددة.
                     </p>
                   </div>
@@ -1084,11 +1098,13 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
             )}
 
             <div className="mt-6 border-t border-slate-100 pt-5">
-              <h4 className="mb-4 font-extrabold">بيانات التنفيذ</h4>
+              <h4 className="mb-4 font-extrabold text-[#142B45]">
+                بيانات التنفيذ
+              </h4>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 {operationType === 'return' ? (
-                  <label className="text-sm font-bold">
+                  <label className="text-sm font-bold text-[#142B45]">
                     طريقة رد المبلغ
 
                     <select
@@ -1105,7 +1121,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                     </select>
                   </label>
                 ) : (
-                  <label className="text-sm font-bold">
+                  <label className="text-sm font-bold text-[#142B45]">
                     طريقة تسوية فرق السعر (عند وجود فرق)
 
                     <select
@@ -1131,7 +1147,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                   </label>
                 )}
 
-                <label className="text-sm font-bold">
+                <label className="text-sm font-bold text-[#142B45]">
                   ملاحظات العملية
 
                   <input
@@ -1145,20 +1161,22 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                 </label>
               </div>
 
-              <p className="mt-4 rounded-xl bg-slate-100 p-3 text-xs leading-6 text-slate-700">
+              <p className="mt-4 rounded-xl border border-[#159B9B]/15 bg-[#F0FAF9] p-3 text-xs leading-6 text-[#142B45]">
                 عند التأكيد ينفذ الكاشير العملية مباشرة دون انتظار موافقة مدير. الصنف الصالح للبيع يعود إلى مخزون الفرع، أما التالف فيسجل كمرتجع تالف دون إضافته إلى المخزون المتاح. وفي الاستبدال يعاد التحقق من مخزون البديل داخل قاعدة البيانات، ويُحسب فرق السعر النهائي وتتم تسويته ضمن نفس العملية.
               </p>
 
               {(hasReturnQuantities ||
                 (operationType === 'exchange' && hasExchangeQuantities)) && (
-                <div className="mt-3 rounded-xl border border-slate-200 p-3 text-sm">
-                  <p className="font-extrabold">ملخص قبل التنفيذ</p>
+                <div className="mt-3 rounded-xl border border-[#159B9B]/25 bg-white p-3 text-sm">
+                  <p className="font-extrabold text-[#142B45]">
+                    ملخص قبل التنفيذ
+                  </p>
 
                   <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-slate-600">
                     <span>
                       كمية المرتجع:
                       {' '}
-                      <b className="text-slate-900">
+                      <b className="text-[#142B45]">
                         {selectedReturnQuantity}
                       </b>
                     </span>
@@ -1168,7 +1186,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                         <span>
                           عدد أصناف البديل:
                           {' '}
-                          <b className="text-slate-900">
+                          <b className="text-[#142B45]">
                             {selectedExchangeProducts.length}
                           </b>
                         </span>
@@ -1176,7 +1194,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                         <span>
                           قيمة البدائل:
                           {' '}
-                          <b className="text-slate-900">
+                          <b className="text-[#142B45]">
                             {money(selectedExchangeTotal)}
                           </b>
                         </span>
@@ -1193,14 +1211,14 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
               )}
 
               {message && (
-                <div className="mt-4 flex items-center gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+                <div className="mt-4 flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700">
                   <AlertCircle size={18} />
                   {message}
                 </div>
               )}
 
               {success && (
-                <div className="mt-4 flex items-center gap-2 rounded-xl bg-green-50 p-3 text-sm text-green-700">
+                <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-700">
                   <CheckCircle2 size={18} />
                   {success}
                 </div>
@@ -1215,7 +1233,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                     (!hasReturnQuantities ||
                       (operationType === 'exchange' && !hasExchangeQuantities)))
                 }
-                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-800 px-5 py-3 font-bold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#142B45] px-5 py-3 font-bold text-white shadow-sm transition hover:bg-[#0F2238] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 {loading ? (
                   <>
@@ -1242,8 +1260,8 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
       </section>
 
       {selectedReturns.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h3 className="mb-4 font-extrabold">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="mb-4 font-extrabold text-[#142B45]">
             سجل العمليات المرتبطة بالفاتورة
           </h3>
 
@@ -1254,10 +1272,10 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
               return (
                 <div
                   key={record.id}
-                  className="rounded-xl border border-slate-100 p-4"
+                  className="rounded-xl border border-slate-100 p-4 transition hover:border-[#159B9B]/30"
                 >
                   <div className="flex flex-wrap justify-between gap-2">
-                    <span className="text-sm font-bold">
+                    <span className="text-sm font-bold text-[#142B45]">
                       {operationLabel(record.return_type)} #{record.id.slice(0, 8)}
                     </span>
 
@@ -1282,10 +1300,10 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
 
                   {isExchange ? (
                     <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-                      <p>
+                      <p className="text-slate-600">
                         فرق السعر:
                         {' '}
-                        <b>
+                        <b className="text-[#142B45]">
                           <DifferenceText
                             direction={record.exchange_difference_direction}
                             amount={record.exchange_difference}
@@ -1293,30 +1311,38 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                         </b>
                       </p>
 
-                      <p>
+                      <p className="text-slate-600">
                         طريقة التسوية:
                         {' '}
-                        <b>{paymentLabel(record.exchange_payment_method)}</b>
+                        <b className="text-[#142B45]">
+                          {paymentLabel(record.exchange_payment_method)}
+                        </b>
                       </p>
                     </div>
                   ) : (
                     <div className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
-                      <p>
+                      <p className="text-slate-600">
                         رد نقدي:
                         {' '}
-                        <b>{money(Number(record.refund_amount))}</b>
+                        <b className="text-[#142B45]">
+                          {money(Number(record.refund_amount))}
+                        </b>
                       </p>
 
-                      <p>
+                      <p className="text-slate-600">
                         خصم من المتبقي:
                         {' '}
-                        <b>{money(Number(record.applied_to_balance))}</b>
+                        <b className="text-[#142B45]">
+                          {money(Number(record.applied_to_balance))}
+                        </b>
                       </p>
 
-                      <p>
+                      <p className="text-slate-600">
                         طريقة الرد:
                         {' '}
-                        <b>{paymentLabel(record.refund_method)}</b>
+                        <b className="text-[#142B45]">
+                          {paymentLabel(record.refund_method)}
+                        </b>
                       </p>
                     </div>
                   )}
@@ -1331,7 +1357,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                     <button
                       type="button"
                       onClick={() => printReturn(record)}
-                      className="inline-flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white transition hover:bg-slate-700"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#142B45] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#0F2238]"
                     >
                       <Printer size={16} />
                       طباعة الإيصال
@@ -1345,8 +1371,8 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
       )}
 
       {exchangeSettlements.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h3 className="mb-4 font-extrabold">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="mb-4 font-extrabold text-[#142B45]">
             سجل تسويات فروق أسعار الاستبدال
           </h3>
 
@@ -1354,10 +1380,10 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
             {exchangeSettlements.map((settlement) => (
               <div
                 key={settlement.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4 transition hover:border-[#159B9B]/30"
               >
                 <div>
-                  <p className="font-bold">
+                  <p className="font-bold text-[#142B45]">
                     {settlement.settlement_type === 'collected'
                       ? 'فرق سعر محصل من العميل'
                       : 'فرق سعر مردود للعميل'}
@@ -1371,7 +1397,7 @@ ${record.notes ? `<p>ملاحظات: ${escapeHtml(record.notes)}</p>` : ''}
                 </div>
 
                 <div className="text-left">
-                  <p className="font-extrabold">
+                  <p className="font-extrabold text-[#142B45]">
                     {money(Number(settlement.amount))}
                   </p>
 
