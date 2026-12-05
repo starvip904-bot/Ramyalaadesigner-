@@ -1,4 +1,3 @@
-
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -11,6 +10,7 @@ type EmployeeInput = {
   phone?: string
   role?: EmployeeRole
   branchId?: string | null
+  branchIds?: string[]
 }
 
 async function getEmployeeContext() {
@@ -47,29 +47,100 @@ function validateRole(role?: EmployeeRole) {
 }
 
 function getRequestedBranchIds(input: EmployeeInput) {
-  const requested = input.branchId ? [input.branchId] : []
-  return [...new Set(requested)]
+  const requested = Array.isArray(input.branchIds)
+    ? input.branchIds
+    : input.branchId
+      ? [input.branchId]
+      : []
+
+  return [...new Set(
+    requested
+      .filter((id): id is string => typeof id === 'string')
+      .map((id) => id.trim())
+      .filter(Boolean)
+  )]
 }
 
-async function validateBranch(
+async function validateBranches(
   context: Awaited<ReturnType<typeof getEmployeeContext>>,
-  branchId?: string | null
+  branchIds: string[]
 ) {
-  if (!branchId) return null
+  if (branchIds.length === 0) return []
 
   const { data, error } = await context.supabase
     .from('dokkan_branches')
     .select('id')
-    .eq('id', branchId)
     .eq('store_id', context.storeId)
     .eq('status', 'active')
-    .maybeSingle()
+    .in('id', branchIds)
 
-  if (error || !data) {
-    throw new Error('الفرع غير صحيح أو غير نشط')
+  if (error) {
+    console.error(
+      '[Employees] Branch validation failed:',
+      error.code
+    )
+    throw new Error('تعذر التحقق من الفروع المحددة')
   }
 
-  return data.id
+  const validIds = new Set((data ?? []).map((branch) => branch.id))
+
+  if (
+    validIds.size !== branchIds.length ||
+    branchIds.some((id) => !validIds.has(id))
+  ) {
+    throw new Error('يوجد فرع غير صحيح أو غير نشط ضمن الاختيارات')
+  }
+
+  return branchIds
+}
+
+async function getManagerBranchIds(
+  context: Awaited<ReturnType<typeof getEmployeeContext>>
+) {
+  const { data, error } = await context.supabase
+    .from('dokkan_member_branches')
+    .select('branch_id')
+    .eq('store_id', context.storeId)
+    .eq('member_id', context.membership.id)
+
+  if (error) {
+    console.error(
+      '[Employees] Manager branches lookup failed:',
+      error.code
+    )
+    throw new Error('تعذر التحقق من فروع المدير')
+  }
+
+  return new Set((data ?? []).map((item) => item.branch_id))
+}
+
+async function ensureManagerCanAccessEmployee(
+  context: Awaited<ReturnType<typeof getEmployeeContext>>,
+  employeeId: string
+) {
+  const managerBranchIds = await getManagerBranchIds(context)
+
+  const { data, error } = await context.supabase
+    .from('dokkan_employee_branches')
+    .select('branch_id')
+    .eq('store_id', context.storeId)
+    .eq('employee_id', employeeId)
+
+  if (error) {
+    console.error(
+      '[Employees] Employee assignments lookup failed:',
+      error.code
+    )
+    throw new Error('تعذر التحقق من فروع الموظف')
+  }
+
+  const canAccess = (data ?? []).some((assignment) =>
+    managerBranchIds.has(assignment.branch_id)
+  )
+
+  if (!canAccess) {
+    throw new Error('ليس لديك صلاحية الوصول إلى هذا الموظف')
+  }
 }
 
 export async function createEmployee(input: EmployeeInput) {
@@ -81,8 +152,12 @@ export async function createEmployee(input: EmployeeInput) {
 
   const name = validateNameAndPhone(input)
   const role = validateRole(input.role)
-  const branchId = await validateBranch(context, input.branchId)
-  const branchIds = getRequestedBranchIds({ ...input, branchId })
+
+  const requestedBranchIds = getRequestedBranchIds(input)
+  const branchIds = await validateBranches(
+    context,
+    requestedBranchIds
+  )
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_create_employee',
@@ -137,32 +212,66 @@ export async function updateEmployee(
     throw new Error('الموظف غير موجود أو لا يمكن الوصول إليه')
   }
 
+  if (isManager) {
+    await ensureManagerCanAccessEmployee(context, id)
+  }
+
+  const { data: currentAssignments, error: assignmentsError } =
+    await context.supabase
+      .from('dokkan_employee_branches')
+      .select('branch_id')
+      .eq('store_id', context.storeId)
+      .eq('employee_id', id)
+
+  if (assignmentsError) {
+    console.error(
+      '[Employees] Current assignments lookup failed:',
+      assignmentsError.code
+    )
+    throw new Error('تعذر تحميل تعيينات فروع الموظف')
+  }
+
+  const currentBranchIds = [
+    ...new Set(
+      (currentAssignments ?? []).map((item) => item.branch_id)
+    ),
+  ].sort()
+
   const requestedRole = input.role
     ? validateRole(input.role)
     : currentEmployee.role
 
-  const requestedBranchId = await validateBranch(
-    context,
-    input.branchId
-  )
+  const requestedBranchIds = getRequestedBranchIds(input)
 
-  // المدير يستطيع تعديل الاسم والهاتف فقط.
-  // إذا أرسلت الواجهة الدور والفرع الحاليين، نسمح بهما دون تغيير.
-  if (
-    isManager &&
-    (
+  const branchIdsProvided =
+    Array.isArray(input.branchIds) ||
+    Object.prototype.hasOwnProperty.call(input, 'branchId')
+
+  const validatedBranchIds = branchIdsProvided
+    ? await validateBranches(context, requestedBranchIds)
+    : currentBranchIds
+
+  // Managers may edit basic employee information only.
+  if (isManager) {
+    if (
       requestedRole !== currentEmployee.role ||
-      requestedBranchId !== currentEmployee.branch_id
-    )
-  ) {
-    throw new Error('المدير يستطيع تعديل الاسم ورقم الهاتف فقط')
+      (
+        branchIdsProvided &&
+        JSON.stringify([...validatedBranchIds].sort()) !==
+          JSON.stringify(currentBranchIds)
+      )
+    ) {
+      throw new Error('المدير يستطيع تعديل الاسم ورقم الهاتف فقط')
+    }
   }
 
   const branchChanged =
-    requestedBranchId !== currentEmployee.branch_id
+    JSON.stringify([...validatedBranchIds].sort()) !==
+    JSON.stringify(currentBranchIds)
 
-  // حماية سجلات الحضور من تغيير الفرع أو نقل الموظف مباشرة.
-  if (branchChanged) {
+  // Preserve historical attendance and its original branch.
+  // Do not replace employee assignments when attendance exists.
+  if (isOwnerOrAdmin && branchChanged) {
     const {
       count: attendanceCount,
       error: attendanceError,
@@ -184,15 +293,10 @@ export async function updateEmployee(
 
     if ((attendanceCount ?? 0) > 0) {
       throw new Error(
-        'لا يمكن تغيير فرع الموظف لوجود سجلات حضور سابقة. ستظل سجلات الحضور مرتبطة بالفرع الذي تم تسجيلها فيه. سيتم توفير آلية نقل آمنة تحفظ السجلات القديمة لاحقًا.'
+        'لا يمكن تغيير فروع الموظف لوجود سجلات حضور سابقة. حفاظًا على سجل الحضور، يجب الإبقاء على تعيينات الفروع الحالية.'
       )
     }
   }
-
-  const branchIds = getRequestedBranchIds({
-    ...input,
-    branchId: requestedBranchId,
-  })
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_update_employee',
@@ -204,8 +308,8 @@ export async function updateEmployee(
       p_email: null,
       p_email_provided: false,
       p_role: isOwnerOrAdmin ? requestedRole : null,
-      p_branch_ids: isOwnerOrAdmin ? branchIds : [],
-      p_branches_provided: isOwnerOrAdmin,
+      p_branch_ids: isOwnerOrAdmin ? validatedBranchIds : [],
+      p_branches_provided: isOwnerOrAdmin && branchIdsProvided,
     }
   )
 
