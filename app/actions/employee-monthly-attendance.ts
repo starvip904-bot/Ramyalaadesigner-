@@ -41,12 +41,13 @@ function isValidMonth(value: string) {
 
 function getMonthRange(month: string) {
   const [year, monthNumber] = month.split('-').map(Number)
-
   const startDate = `${month}-01`
   const nextMonth = new Date(Date.UTC(year, monthNumber, 1))
-  const endDate = nextMonth.toISOString().slice(0, 10)
 
-  return { startDate, endDate }
+  return {
+    startDate,
+    endDate: nextMonth.toISOString().slice(0, 10),
+  }
 }
 
 function normalizeTimestamp(value?: string | null) {
@@ -111,28 +112,37 @@ function validateAttendanceInput(input: SaveMonthlyAttendanceInput) {
   return { checkInAt, checkOutAt, notes }
 }
 
-async function requireEmployeeBranchAssignment(
+async function getAssignedEmployee(
   supabase: Awaited<ReturnType<typeof requireRedaContext>>['supabase'],
   storeId: string,
   employeeId: string,
   branchId: string
 ) {
-  const { data, error } = await supabase
-    .from('dokkan_employee_branches')
-    .select('employee_id')
+  const { data: employee, error } = await supabase
+    .from('dokkan_employees')
+    .select('id, status, branch_id')
+    .eq('id', employeeId)
     .eq('store_id', storeId)
-    .eq('employee_id', employeeId)
-    .eq('branch_id', branchId)
     .maybeSingle()
 
   if (error) {
-    console.error('[MonthlyAttendance] Assignment lookup failed:', error.code)
-    throw new Error('تعذر التحقق من تعيين الموظف للفرع')
+    console.error('[MonthlyAttendance] Employee lookup failed:', error.code)
+    throw new Error('تعذر التحقق من بيانات الموظف')
   }
 
-  if (!data) {
+  if (!employee) {
+    throw new Error('الموظف غير موجود في هذا المتجر')
+  }
+
+  if (employee.status !== 'active') {
+    throw new Error('لا يمكن تسجيل حضور موظف غير نشط')
+  }
+
+  if (employee.branch_id !== branchId) {
     throw new Error('الموظف غير معين للعمل في الفرع المحدد')
   }
+
+  return employee
 }
 
 export async function getMonthlyEmployeeAttendance(
@@ -212,7 +222,10 @@ export async function getMonthlyEmployeeAttendance(
         .order('changed_at', { ascending: false })
 
     if (historyError) {
-      console.error('[MonthlyAttendance] History load failed:', historyError.code)
+      console.error(
+        '[MonthlyAttendance] History load failed:',
+        historyError.code
+      )
       throw new Error('تعذر تحميل سجل تعديلات الحضور')
     }
 
@@ -235,19 +248,7 @@ export async function saveMonthlyEmployeeAttendance(
 
   await requireRedaBranch(input.branchId)
 
-  const { data: employee, error: employeeError } =
-    await context.supabase
-      .from('dokkan_employees')
-      .select('id, status')
-      .eq('id', input.employeeId)
-      .eq('store_id', context.storeId)
-      .maybeSingle()
-
-  if (employeeError || !employee) {
-    throw new Error('الموظف غير موجود في هذا المتجر')
-  }
-
-  await requireEmployeeBranchAssignment(
+  await getAssignedEmployee(
     context.supabase,
     context.storeId,
     input.employeeId,
@@ -265,7 +266,10 @@ export async function saveMonthlyEmployeeAttendance(
       .maybeSingle()
 
   if (existingError) {
-    console.error('[MonthlyAttendance] Existing record lookup failed:', existingError.code)
+    console.error(
+      '[MonthlyAttendance] Existing record lookup failed:',
+      existingError.code
+    )
     throw new Error('تعذر التحقق من سجل اليوم')
   }
 
@@ -303,7 +307,10 @@ export async function saveMonthlyEmployeeAttendance(
       .maybeSingle()
 
     if (error || !data) {
-      console.error('[MonthlyAttendance] Update failed:', error?.code)
+      console.error(
+        '[MonthlyAttendance] Update failed:',
+        error?.code
+      )
       throw new Error('تعذر تعديل سجل الحضور. تأكد من صلاحيات الفرع')
     }
 
@@ -326,7 +333,10 @@ export async function saveMonthlyEmployeeAttendance(
     .single()
 
   if (error || !data) {
-    console.error('[MonthlyAttendance] Insert failed:', error?.code)
+    console.error(
+      '[MonthlyAttendance] Insert failed:',
+      error?.code
+    )
     throw new Error('تعذر تسجيل الحضور. تأكد من صلاحيات الفرع')
   }
 
