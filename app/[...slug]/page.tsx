@@ -1,4 +1,3 @@
-
 import SalesPage from '@/components/sales-page'
 import ReturnsManagementPage from '@/components/returns-management-page'
 import InventoryCountsPage from '@/components/inventory-counts-page'
@@ -22,6 +21,7 @@ import ReportsPage from '@/components/reports-page'
 import { requireRedaContext } from '@/lib/reda-scope'
 import { requireStoreSectionPin } from '@/lib/store-section-pin'
 
+import { getDashboardData } from '@/lib/dashboard-repository'
 import { getEmployeesPageData } from '@/lib/employees-repository'
 import { getExpensesPageData } from '@/lib/expenses-repository'
 import { getReportsPageData } from '@/lib/reports-repository'
@@ -31,7 +31,6 @@ import { listInventoryAlertThresholds } from '@/lib/inventory-thresholds-reposit
 import { getInventoryTransfersPageData } from '@/lib/inventory-transfers-repository'
 
 import {
-  getDashboardData,
   getDokkanStoreSettings,
   listDokkanAuditEvents,
   listDokkanCustomers,
