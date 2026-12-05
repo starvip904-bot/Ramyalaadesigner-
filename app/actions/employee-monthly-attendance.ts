@@ -1,4 +1,3 @@
-
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -23,6 +22,8 @@ export type SaveMonthlyAttendanceInput = {
 
 const ATTENDANCE_TABLE = 'dokkan_employee_monthly_attendance'
 const HISTORY_TABLE = 'dokkan_employee_monthly_attendance_history'
+const EMPLOYEES_TABLE = 'dokkan_employees'
+const EMPLOYEE_BRANCHES_TABLE = 'dokkan_employee_branches'
 
 function isValidDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -118,15 +119,18 @@ async function getAssignedEmployee(
   employeeId: string,
   branchId: string
 ) {
-  const { data: employee, error } = await supabase
-    .from('dokkan_employees')
-    .select('id, status, branch_id')
+  const { data: employee, error: employeeError } = await supabase
+    .from(EMPLOYEES_TABLE)
+    .select('id, status')
     .eq('id', employeeId)
     .eq('store_id', storeId)
     .maybeSingle()
 
-  if (error) {
-    console.error('[MonthlyAttendance] Employee lookup failed:', error.code)
+  if (employeeError) {
+    console.error(
+      '[MonthlyAttendance] Employee lookup failed:',
+      employeeError.code
+    )
     throw new Error('تعذر التحقق من بيانات الموظف')
   }
 
@@ -138,7 +142,23 @@ async function getAssignedEmployee(
     throw new Error('لا يمكن تسجيل حضور موظف غير نشط')
   }
 
-  if (employee.branch_id !== branchId) {
+  const { data: assignment, error: assignmentError } = await supabase
+    .from(EMPLOYEE_BRANCHES_TABLE)
+    .select('employee_id')
+    .eq('employee_id', employeeId)
+    .eq('store_id', storeId)
+    .eq('branch_id', branchId)
+    .maybeSingle()
+
+  if (assignmentError) {
+    console.error(
+      '[MonthlyAttendance] Branch assignment lookup failed:',
+      assignmentError.code
+    )
+    throw new Error('تعذر التحقق من تعيين الموظف للفرع')
+  }
+
+  if (!assignment) {
     throw new Error('الموظف غير معين للعمل في الفرع المحدد')
   }
 
@@ -255,12 +275,13 @@ export async function saveMonthlyEmployeeAttendance(
     input.branchId
   )
 
+  // Search for the employee's attendance for the entire day,
+  // not only inside the currently selected branch.
   const { data: existing, error: existingError } =
     await context.supabase
       .from(ATTENDANCE_TABLE)
-      .select('id')
+      .select('id, branch_id')
       .eq('store_id', context.storeId)
-      .eq('branch_id', input.branchId)
       .eq('employee_id', input.employeeId)
       .eq('work_date', input.workDate)
       .maybeSingle()
@@ -270,7 +291,15 @@ export async function saveMonthlyEmployeeAttendance(
       '[MonthlyAttendance] Existing record lookup failed:',
       existingError.code
     )
-    throw new Error('تعذر التحقق من سجل اليوم')
+    throw new Error('تعذر التحقق من سجل حضور الموظف لهذا اليوم')
+  }
+
+  // A daily record must remain unique across all branches.
+  // Do not silently move an existing record to another branch.
+  if (existing && existing.branch_id !== input.branchId) {
+    throw new Error(
+      'تم تسجيل حضور الموظف اليوم في فرع آخر. لا يمكن تسجيله مرة ثانية في فرع مختلف'
+    )
   }
 
   const suppliedReason = input.changeReason?.trim() || ''
@@ -282,11 +311,7 @@ export async function saveMonthlyEmployeeAttendance(
   const changeReason = suppliedReason || 'تسجيل أولي للحضور'
   const now = new Date().toISOString()
 
-  const record = {
-    store_id: context.storeId,
-    branch_id: input.branchId,
-    employee_id: input.employeeId,
-    work_date: input.workDate,
+  const updateValues = {
     check_in_at: values.checkInAt,
     check_out_at: values.checkOutAt,
     status: input.status,
@@ -299,7 +324,7 @@ export async function saveMonthlyEmployeeAttendance(
   if (existing) {
     const { data, error } = await context.supabase
       .from(ATTENDANCE_TABLE)
-      .update(record)
+      .update(updateValues)
       .eq('id', existing.id)
       .eq('store_id', context.storeId)
       .eq('branch_id', input.branchId)
@@ -311,7 +336,9 @@ export async function saveMonthlyEmployeeAttendance(
         '[MonthlyAttendance] Update failed:',
         error?.code
       )
-      throw new Error('تعذر تعديل سجل الحضور. تأكد من صلاحيات الفرع')
+      throw new Error(
+        'تعذر تعديل سجل الحضور. تأكد من صلاحيات الفرع'
+      )
     }
 
     revalidatePath('/employees')
@@ -326,7 +353,11 @@ export async function saveMonthlyEmployeeAttendance(
   const { data, error } = await context.supabase
     .from(ATTENDANCE_TABLE)
     .insert({
-      ...record,
+      store_id: context.storeId,
+      branch_id: input.branchId,
+      employee_id: input.employeeId,
+      work_date: input.workDate,
+      ...updateValues,
       created_by: context.user.id,
     })
     .select('id')
@@ -337,7 +368,16 @@ export async function saveMonthlyEmployeeAttendance(
       '[MonthlyAttendance] Insert failed:',
       error?.code
     )
-    throw new Error('تعذر تسجيل الحضور. تأكد من صلاحيات الفرع')
+
+    if (error?.code === '23505') {
+      throw new Error(
+        'تم تسجيل حضور هذا الموظف بالفعل في هذا اليوم، حتى لو كان التسجيل في فرع آخر'
+      )
+    }
+
+    throw new Error(
+      'تعذر تسجيل الحضور. تأكد من صلاحيات الفرع وتعيين الموظف'
+    )
   }
 
   revalidatePath('/employees')
