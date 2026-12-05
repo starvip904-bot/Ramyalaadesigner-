@@ -41,6 +41,7 @@ type Props = {
   storeId: string
   initialEmployees: Employee[]
   branches: Branch[]
+  isManager?: boolean
 }
 
 const roleLabels: Record<EmployeeRole, string> = {
