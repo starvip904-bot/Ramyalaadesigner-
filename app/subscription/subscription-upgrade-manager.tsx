@@ -2,6 +2,7 @@
 'use client'
 
 import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { useRouter } from 'next/navigation'
 
 import { createSubscriptionUpgradeDraftAction } from '@/app/actions/subscription-upgrades'
 import { uploadSubscriptionProofAndSubmitAction } from '@/app/actions/subscription-requests'
@@ -85,6 +86,8 @@ export default function SubscriptionUpgradeManager({
   catalog: SubscriptionCatalog
   existingRequest: ExistingUpgradeRequest
 }) {
+  const router = useRouter()
+
   const currencyLabel = catalog.currencyLabel ?? 'جنيه'
   const targetPlanCode = 'professional'
 
@@ -217,6 +220,8 @@ export default function SubscriptionUpgradeManager({
 
       setFile(null)
       setRequestId(null)
+
+      router.refresh()
     } catch (error) {
       setErrorMessage(getErrorMessage(error))
     } finally {
@@ -418,8 +423,7 @@ export default function SubscriptionUpgradeManager({
         </button>
 
         <p className="text-xs leading-6 text-slate-500">
-          لا تتغير خطتك الحالية بمجرد إرسال الطلب. تتم الترقية فقط بعد مراجعة
-          الإدارة واعتماد المبلغ. وتحتفظ بتاريخ انتهاء اشتراكك الحالي.
+          لن تتغير خطتك الحالية بمجرد إرسال الطلب. يتم تطبيق الترقية بعد مراجعة الإثبات واعتماد مالك المنصة.
         </p>
       </form>
     </section>
