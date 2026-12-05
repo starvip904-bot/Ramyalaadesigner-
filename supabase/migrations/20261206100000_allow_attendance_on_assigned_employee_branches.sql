@@ -1,11 +1,10 @@
 -- Dokkan: Allow monthly attendance on any assigned employee branch.
--- One attendance record per employee per calendar day.
--- Preserves existing attendance rows and history.
--- Apply to DOKKAN-ATTENDANCE-TEST only after review.
+-- Enforce one attendance record per employee per calendar day.
+-- Preserve existing attendance rows and history.
 
 BEGIN;
 
--- 1) Safety checks before changing existing constraints.
+-- 1) Validate the expected schema and existing data.
 DO $$
 BEGIN
   IF to_regclass('public.dokkan_employees') IS NULL
@@ -44,8 +43,7 @@ BEGIN
 END;
 $$;
 
--- 2) Keep one attendance row per employee per day.
--- This constraint already exists in the expected schema.
+-- 2) The employee/day unique constraint already exists in TEST.
 -- Verify it rather than creating a duplicate.
 DO $$
 BEGIN
@@ -54,7 +52,23 @@ BEGIN
     FROM pg_constraint
     WHERE conrelid =
       'public.dokkan_employee_monthly_attendance'::regclass
-      AND conname = 'dokkan_monthly_attendance_employee_day_unique'
+      AND contype = 'u'
+      AND conkey = ARRAY[
+        (
+          SELECT attnum
+          FROM pg_attribute
+          WHERE attrelid =
+            'public.dokkan_employee_monthly_attendance'::regclass
+            AND attname = 'employee_id'
+        ),
+        (
+          SELECT attnum
+          FROM pg_attribute
+          WHERE attrelid =
+            'public.dokkan_employee_monthly_attendance'::regclass
+            AND attname = 'work_date'
+        )
+      ]::smallint[]
   ) THEN
     ALTER TABLE public.dokkan_employee_monthly_attendance
       ADD CONSTRAINT dokkan_monthly_attendance_employee_day_unique
@@ -63,15 +77,12 @@ BEGIN
 END;
 $$;
 
--- 3) Attendance is linked to the employee and selected branch
--- through application validation and RLS, not the employee's
--- primary branch_id column.
+-- 3) Remove only the old composite FK that forces attendance
+-- to use the employee's primary branch.
 ALTER TABLE public.dokkan_employee_monthly_attendance
   DROP CONSTRAINT IF EXISTS dokkan_monthly_employee_branch_fk;
 
--- 4) Read policy:
--- A permitted store role may read attendance for an employee
--- in the selected branch, provided the caller can access that branch.
+-- 4) Read policy: caller must have access to the attendance branch.
 DROP POLICY IF EXISTS dokkan_monthly_attendance_read
 ON public.dokkan_employee_monthly_attendance;
 
@@ -93,8 +104,8 @@ USING (
   )
 );
 
--- 5) Insert policy:
--- The employee must be active and assigned to the selected branch.
+-- 5) Insert policy: employee must be active and assigned
+-- to the selected branch.
 DROP POLICY IF EXISTS dokkan_monthly_attendance_insert
 ON public.dokkan_employee_monthly_attendance;
 
@@ -123,9 +134,8 @@ WITH CHECK (
   )
 );
 
--- 6) Update policy:
--- Existing attendance can be edited only by a role authorized
--- for its branch. The employee must remain in the same store.
+-- 6) Update policy: the employee and selected branch must
+-- still belong together in the employee's current assignments.
 DROP POLICY IF EXISTS dokkan_monthly_attendance_update
 ON public.dokkan_employee_monthly_attendance;
 
@@ -142,6 +152,10 @@ USING (
   AND EXISTS (
     SELECT 1
     FROM public.dokkan_employees e
+    JOIN public.dokkan_employee_branches eb
+      ON eb.employee_id = e.id
+     AND eb.store_id = e.store_id
+     AND eb.branch_id = dokkan_employee_monthly_attendance.branch_id
     WHERE e.id = dokkan_employee_monthly_attendance.employee_id
       AND e.store_id = dokkan_employee_monthly_attendance.store_id
   )
@@ -156,12 +170,16 @@ WITH CHECK (
   AND EXISTS (
     SELECT 1
     FROM public.dokkan_employees e
+    JOIN public.dokkan_employee_branches eb
+      ON eb.employee_id = e.id
+     AND eb.store_id = e.store_id
+     AND eb.branch_id = dokkan_employee_monthly_attendance.branch_id
     WHERE e.id = dokkan_employee_monthly_attendance.employee_id
       AND e.store_id = dokkan_employee_monthly_attendance.store_id
   )
 );
 
--- 7) Keep the existing history table, history trigger,
--- history function and their permissions unchanged.
+-- 7) Keep the existing history table, trigger, function,
+-- and permissions unchanged.
 
 COMMIT;
