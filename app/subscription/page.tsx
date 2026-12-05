@@ -2,8 +2,11 @@
 import { redirect } from 'next/navigation'
 
 import SubscriptionRequestManager from './subscription-request-manager'
+import SubscriptionUpgradeManager from './subscription-upgrade-manager'
+
 import { SubscriptionHero } from '@/components/subscription-plans'
 import { getPublicSubscriptionPlanCatalogAction } from '@/app/actions/platform-plan-settings'
+import { getMySubscriptionRequestsAction } from '@/app/actions/subscription-requests'
 import { requireSubscriptionStoreContext } from '@/lib/tenant-context'
 
 export const metadata = {
@@ -76,9 +79,44 @@ export default async function SubscriptionPage() {
 
   const isOwner = context.membership.role === 'owner'
 
+  const isEligibleForUpgrade =
+    isOwner &&
+    planCode === 'basic' &&
+    store.subscription_status === 'active' &&
+    !!store.subscription_ends_at &&
+    new Date(store.subscription_ends_at).getTime() > Date.now()
+
   const catalog = isOwner
     ? await getPublicSubscriptionPlanCatalogAction()
     : null
+
+  let upgradeRequest:
+    | Parameters<typeof SubscriptionUpgradeManager>[0]['existingRequest']
+    = null
+
+  if (isEligibleForUpgrade) {
+    const requests = await getMySubscriptionRequestsAction()
+
+    const existing = requests.find(
+      (request) =>
+        request.request_type === 'upgrade' &&
+        (request.status === 'draft' ||
+          request.status === 'pending')
+    )
+
+    if (existing) {
+      upgradeRequest = {
+        id: existing.id,
+        status: existing.status as 'draft' | 'pending',
+        proof_mime_type: existing.proof_mime_type,
+        billing_cycle: existing.billing_cycle,
+        current_plan_code: existing.current_plan_code,
+        target_plan_price_egp: existing.target_plan_price_egp,
+        upgrade_credit_egp: existing.upgrade_credit_egp,
+        amount_due_egp: existing.amount_due_egp,
+      }
+    }
+  }
 
   return (
     <main
@@ -110,7 +148,7 @@ export default async function SubscriptionPage() {
           description={
             isPermanentFree
               ? 'تستفيد من خطة Dokkan Free دون رسوم اشتراك ودون تاريخ انتهاء. لن يتم تفعيل أي خطة مدفوعة تلقائيًا.'
-              : 'يمكنك متابعة حالة اشتراكك وتقديم طلب للانتقال إلى خطة مدفوعة من خلال نظام التحويل والمراجعة اليدوية.'
+              : 'يمكنك متابعة حالة اشتراكك وتقديم طلب الاشتراك أو الترقية وفق الخطة المتاحة.'
           }
         />
 
@@ -171,10 +209,18 @@ export default async function SubscriptionPage() {
         </section>
 
         {isOwner && catalog ? (
-          <SubscriptionRequestManager
-            storeName={context.storeName}
-            catalog={catalog}
-          />
+          isEligibleForUpgrade ? (
+            <SubscriptionUpgradeManager
+              currentPlanCode={planCode}
+              catalog={catalog}
+              existingRequest={upgradeRequest}
+            />
+          ) : (
+            <SubscriptionRequestManager
+              storeName={context.storeName}
+              catalog={catalog}
+            />
+          )
         ) : (
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="text-lg font-extrabold">
