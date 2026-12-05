@@ -1,4 +1,3 @@
-
 import Link from "next/link";
 import { ArrowLeft, Store } from "lucide-react";
 
@@ -7,6 +6,7 @@ import {
   PlanGrid,
   SubscriptionHero,
   type LandingCatalog,
+  type LandingAddon,
 } from "@/components/subscription-plans";
 
 export const metadata = {
@@ -39,10 +39,10 @@ export default async function PricingPage() {
     "extra_storage_10gb",
   ];
 
-  const addons = catalog
+  const addons: LandingAddon[] = catalog
     ? addonOrder
         .map((code) => catalog?.addons?.[code])
-        .filter((addon) => Boolean(addon))
+        .filter((addon): addon is LandingAddon => Boolean(addon))
     : [];
 
   return (
