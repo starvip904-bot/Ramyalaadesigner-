@@ -95,12 +95,14 @@ export async function getEmployeesPageData() {
       (employee) => employee.id
     )
 
-    const { data: assignments, error: assignmentsError } =
-      await context.supabase
-        .from('dokkan_employee_branches')
-        .select('employee_id, branch_id')
-        .eq('store_id', context.storeId)
-        .in('employee_id', employeeIds)
+    const {
+      data: assignments,
+      error: assignmentsError,
+    } = await context.supabase
+      .from('dokkan_employee_branches')
+      .select('employee_id, branch_id')
+      .eq('store_id', context.storeId)
+      .in('employee_id', employeeIds)
 
     if (assignmentsError) {
       console.error(
@@ -150,9 +152,19 @@ export async function getEmployeesPageData() {
     }
   })
 
+  // الحماية الأساسية: لا نعيد للمدير أي موظف
+  // ليس معيّنًا في فرع واحد على الأقل من فروعه.
+  const visibleEmployees = isManager
+    ? employeesWithAssignments.filter((employee) =>
+        employee.branch_ids.some((branchId) =>
+          managerBranchIds.has(branchId)
+        )
+      )
+    : employeesWithAssignments
+
   return {
     storeId: context.storeId,
-    employees: employeesWithAssignments,
+    employees: visibleEmployees,
     branches: visibleBranches,
   }
 }
