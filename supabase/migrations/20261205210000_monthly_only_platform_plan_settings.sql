@@ -3,15 +3,15 @@ begin;
 
 -- ============================================================
 -- Dokkan: Monthly-only platform plan settings
--- Keeps the Free plan permanent.
--- Keeps public catalog access authenticated-only.
--- Allows eligible owners to complete pending-payment stores.
--- Preserves existing subscription requests and subscriptions.
+-- Free remains permanent.
+-- Paid plans are monthly-only.
+-- Enterprise remains custom-priced.
+-- Existing annual subscriptions and requests are preserved.
 -- ============================================================
 
--- 1. Update central settings.
--- Free keeps its permanent zero annual compatibility value.
--- Paid plans no longer offer annual prices.
+-- 1. Update central settings without changing existing plan limits.
+-- Free keeps its zero annual compatibility value.
+-- Paid plans no longer have annual prices.
 
 update public.dokkan_platform_plan_settings
 set
@@ -40,9 +40,8 @@ set
   updated_at = now()
 where singleton = true;
 
--- 2. Public plan catalog.
--- "Public" here means merchant-facing catalog,
--- but access remains authenticated-only as originally designed.
+-- 2. Merchant-facing subscription plan catalog.
+-- Access remains authenticated-only.
 
 create or replace function public.dokkan_get_public_subscription_plan_catalog()
 returns jsonb
@@ -116,8 +115,7 @@ grant execute on function
 to authenticated;
 
 -- 3. Platform-owner settings update.
--- Annual paid prices must be JSON null.
--- Free remains lifetime and zero-priced.
+-- Paid plans must use monthly billing and null annual prices.
 
 create or replace function public.dokkan_update_platform_plan_settings(
   p_settings jsonb,
@@ -259,6 +257,7 @@ begin
       raise exception 'invalid monthly price value';
     end if;
 
+    -- Free must remain permanent and free.
     if v_plan_code = 'free' then
       if v_plan ->> 'billing' is distinct from 'lifetime'
          or jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'number'
@@ -268,7 +267,13 @@ begin
         raise exception 'Free plan must remain lifetime and free';
       end if;
 
+    -- Basic and Professional must be monthly-only.
     elsif v_plan_code in ('basic', 'professional') then
+      if v_plan ->> 'billing' is distinct from 'monthly' then
+        raise exception
+          'Basic and Professional plans must use monthly billing';
+      end if;
+
       if jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'number'
          or v_plan -> 'annualPriceEgp'
             is distinct from 'null'::jsonb then
@@ -276,6 +281,7 @@ begin
           'paid plans require a monthly price and null annual price';
       end if;
 
+    -- Enterprise remains custom-priced.
     elsif v_plan_code = 'enterprise' then
       if v_plan ->> 'billing' is distinct from 'custom'
          or jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'null'
@@ -286,6 +292,7 @@ begin
     end if;
   end loop;
 
+  -- Validate required add-ons.
   foreach v_addon_code in array array[
     'extra_branch',
     'extra_user',
@@ -370,11 +377,11 @@ grant execute on function
 to authenticated;
 
 -- 4. New subscription requests are monthly-only.
--- Keep support for:
---   a) active store owner
---   b) inactive store owner with pending_payment status
--- Do not permit admin/manager to create subscription requests.
+-- Only the store owner may create a request.
+-- Supports active stores and pending-payment stores.
 -- Existing annual requests remain unchanged.
+-- The existing unique index prevents multiple open requests
+-- for the same store.
 
 create or replace function public.dokkan_create_subscription_request(
   p_plan_code text,
@@ -401,11 +408,12 @@ begin
     raise exception 'not authenticated';
   end if;
 
-  if p_plan_code not in (
-    'basic',
-    'professional',
-    'enterprise'
-  ) then
+  if p_plan_code is null
+     or p_plan_code not in (
+       'basic',
+       'professional',
+       'enterprise'
+     ) then
     raise exception 'invalid subscription plan';
   end if;
 
@@ -417,6 +425,7 @@ begin
      and (
        p_claimed_amount_egp < 0
        or p_claimed_amount_egp > 9999999999.99
+       or p_claimed_amount_egp = 'NaN'::numeric
      ) then
     raise exception 'invalid claimed amount';
   end if;
