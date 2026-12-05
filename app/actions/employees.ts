@@ -104,13 +104,58 @@ export async function updateEmployee(
   const context = await getEmployeeContext()
   const name = validateEmployee(input)
 
-  if (!id) throw new Error('معرف الموظف غير صحيح')
+  if (!id) {
+    throw new Error('معرف الموظف غير صحيح')
+  }
 
   const branchId = await validateBranch(
     context.supabase,
     context.storeId,
     input.branchId
   )
+
+  // قراءة الفرع الحالي للموظف داخل المتجر نفسه.
+  const { data: currentEmployee, error: employeeError } =
+    await context.supabase
+      .from('dokkan_employees')
+      .select('id, branch_id')
+      .eq('id', id)
+      .eq('store_id', context.storeId)
+      .maybeSingle()
+
+  if (employeeError || !currentEmployee) {
+    throw new Error('الموظف غير موجود أو لا يمكن الوصول إليه')
+  }
+
+  // لا نسمح بتغيير الفرع إذا كان للموظف أي سجل حضور سابق.
+  const branchChanged = currentEmployee.branch_id !== branchId
+
+  if (branchChanged) {
+    const {
+      count: attendanceCount,
+      error: attendanceError,
+    } = await context.supabase
+      .from('dokkan_employee_monthly_attendance')
+      .select('id', { count: 'exact', head: true })
+      .eq('employee_id', id)
+      .eq('store_id', context.storeId)
+
+    if (attendanceError) {
+      console.error(
+        '[Employees] Attendance check failed:',
+        attendanceError.code
+      )
+      throw new Error(
+        'تعذر التحقق من سجلات حضور الموظف. حاول مرة أخرى'
+      )
+    }
+
+    if ((attendanceCount ?? 0) > 0) {
+      throw new Error(
+        'لا يمكن تغيير فرع الموظف لوجود سجلات حضور سابقة. سجلات الحضور تظل مرتبطة بالفرع الذي تم تسجيلها فيه. سيتم توفير آلية نقل آمنة للموظف لاحقًا.'
+      )
+    }
+  }
 
   const { data, error } = await context.supabase
     .from('dokkan_employees')
