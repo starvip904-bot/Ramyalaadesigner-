@@ -1,8 +1,9 @@
+
 BEGIN;
 
 -- ============================================================
 -- Dokkan: Fix subscription proof upload policy
--- Fix incorrect comparison between proof_path and store name.
+-- Match the exact Storage object path, not the store name.
 -- Keep uploads restricted to the request owner and store owner.
 -- ============================================================
 
@@ -15,7 +16,7 @@ ON storage.objects
 FOR INSERT
 TO authenticated
 WITH CHECK (
-  bucket_id = 'dokkan-subscription-proofs'
+  storage.objects.bucket_id = 'dokkan-subscription-proofs'
 
   AND EXISTS (
     SELECT 1
@@ -24,17 +25,10 @@ WITH CHECK (
       ON s.id = r.store_id
 
     WHERE
-      -- Match the exact uploaded object path.
-      r.proof_path = name
-
-      -- Only unfinished requests may receive a proof.
+      r.proof_path = storage.objects.name
       AND r.status = 'draft'
-
-      -- The authenticated user must have created this request.
       AND r.created_by = (SELECT auth.uid())
 
-      -- Active stores are allowed.
-      -- Inactive stores are allowed only while awaiting payment.
       AND (
         s.status = 'active'
         OR (
@@ -43,16 +37,13 @@ WITH CHECK (
         )
       )
 
-      -- Only the store owner may upload subscription proofs.
       AND private.dokkan_has_role(
         r.store_id,
         ARRAY['owner']::text[]
       )
 
-      -- Enforce the expected storage folder structure:
-      -- store_id / request_id / filename
-      AND (storage.foldername(name))[1] = r.store_id::text
-      AND (storage.foldername(name))[2] = r.id::text
+      AND (storage.foldername(storage.objects.name))[1] = r.store_id::text
+      AND (storage.foldername(storage.objects.name))[2] = r.id::text
   )
 );
 
