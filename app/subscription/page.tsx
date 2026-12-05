@@ -1,4 +1,3 @@
-
 import { redirect } from 'next/navigation'
 
 import SubscriptionRequestManager from './subscription-request-manager'
@@ -125,7 +124,7 @@ export default async function SubscriptionPage() {
     >
       <div className="mx-auto flex max-w-[1500px] flex-col gap-8">
         <header>
-          <p className="text-sm font-extrabold tracking-wide text-blue-700">
+          <p className="text-sm font-extrabold tracking-wide text-teal-700">
             الاشتراك والفوترة
           </p>
 
