@@ -29,7 +29,6 @@ import { getReturnsPageData } from '@/lib/returns-repository'
 import { getInventoryCountsPageData } from '@/lib/inventory-counts-repository'
 import { listInventoryAlertThresholds } from '@/lib/inventory-thresholds-repository'
 import { getInventoryTransfersPageData } from '@/lib/inventory-transfers-repository'
-import { listProductSuppliers } from '@/lib/product-suppliers-repository'
 
 import {
   getDashboardData,
@@ -262,10 +261,9 @@ export default async function Page({
     const storeId = reda.storeId
 
     if (type === 'inventory') {
-      const [data, thresholds, suppliers] = await Promise.all([
+      const [data, thresholds] = await Promise.all([
         listDokkanProductInventory(storeId),
         listInventoryAlertThresholds(),
-        listProductSuppliers(storeId),
       ])
 
       return (
@@ -285,10 +283,7 @@ export default async function Page({
 
               <ProductInventoryPage
                 mode={type}
-                initialData={{
-                  ...data,
-                  suppliers,
-                }}
+                initialData={data}
                 storeIds={[storeId]}
               />
             </div>
@@ -297,10 +292,7 @@ export default async function Page({
       )
     }
 
-    const [data, suppliers] = await Promise.all([
-      listDokkanProductInventory(storeId),
-      listProductSuppliers(storeId),
-    ])
+    const data = await listDokkanProductInventory(storeId)
 
     return (
       <DokkanApp
@@ -309,10 +301,7 @@ export default async function Page({
         content={
           <ProductInventoryPage
             mode={type}
-            initialData={{
-              ...data,
-              suppliers,
-            }}
+            initialData={data}
             storeIds={[storeId]}
           />
         }
@@ -425,13 +414,7 @@ export default async function Page({
       <DokkanApp
         type={type}
         user={user}
-        content={
-          <SalesPage
-            initialSales={data.sales}
-            initialReturns={data.returns}
-            storeName={reda.storeName}
-          />
-        }
+        content={<SalesPage initialSales={data.sales} />}
       />
     )
   }
