@@ -1,12 +1,314 @@
+
 'use client'
 
 import Link from 'next/link'
-import { FormEvent, useState } from 'react'
-import { ArrowLeft, Check, LockKeyhole, Mail, UserRound } from 'lucide-react'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import {
+  ArrowLeft,
+  Check,
+  LockKeyhole,
+  Mail,
+  ShieldCheck,
+  Store,
+  UserRound,
+} from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
 export default function SignUpPage() {
-  const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [confirmPassword, setConfirmPassword] = useState(''); const [message, setMessage] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false)
-  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setError(''); setMessage(''); if (password !== confirmPassword) { setError('كلمتا المرور غير متطابقتين.'); return }; setBusy(true); const { data, error: signUpError } = await createClient().auth.signUp({ email: email.trim(), password, options: { data: { display_name: name.trim() }, emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL || `${window.location.origin}/auth/callback?next=/onboarding/store` } }); if (signUpError) setError(signUpError.message.toLowerCase().includes('rate') ? 'تم تجاوز عدد المحاولات. حاول لاحقًا.' : signUpError.message.toLowerCase().includes('password') ? 'كلمة المرور ضعيفة. استخدم ٦ أحرف على الأقل.' : 'تعذر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.'); else if (data.session) window.location.assign('/onboarding/store'); else setMessage('تم إنشاء الحساب. افتح رسالة التأكيد في بريدك الإلكتروني، ثم سننقلك لإنشاء متجرك.'); setBusy(false) }
-  return <main dir="rtl" className="flex min-h-screen items-center justify-center bg-[#f7f8fa] p-4"><section className="w-full max-w-lg rounded-3xl border border-[#e2e8f0] bg-white p-7 shadow-xl shadow-[#2563eb]/5 sm:p-12"><div className="flex items-center gap-3 text-[#2563eb]"><div className="flex size-11 items-center justify-center rounded-xl bg-[#2563eb] text-2xl font-extrabold text-white">د</div><span className="text-2xl font-extrabold">دكان</span></div><p className="mt-10 text-sm text-[#64748b]">ابدأ مساحة متجرك</p><h1 className="mt-1 text-2xl font-extrabold">إنشاء حساب جديد</h1><p className="mt-2 text-sm leading-6 text-[#64748b]">أنشئ حسابك، فعّل بريدك الإلكتروني، ثم ابدأ بإعداد أول متجر لك.</p><form onSubmit={submit} className="mt-8 flex flex-col gap-5"><label className="flex flex-col gap-2 text-sm font-bold">الاسم<div className="flex items-center gap-3 rounded-xl border border-[#e1e5e8] px-4 py-3 text-[#94a3b8] focus-within:border-[#2563eb]"><UserRound size={18}/><input required maxLength={120} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} className="w-full outline-none" /></div></label><label className="flex flex-col gap-2 text-sm font-bold">البريد الإلكتروني<div className="flex items-center gap-3 rounded-xl border border-[#e1e5e8] px-4 py-3 text-[#94a3b8] focus-within:border-[#2563eb]"><Mail size={18}/><input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className="w-full outline-none" /></div></label><label className="flex flex-col gap-2 text-sm font-bold">كلمة المرور<div className="flex items-center gap-3 rounded-xl border border-[#e1e5e8] px-4 py-3 text-[#94a3b8] focus-within:border-[#2563eb]"><LockKeyhole size={18}/><input required minLength={6} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} className="w-full outline-none" /></div></label><label className="flex flex-col gap-2 text-sm font-bold">تأكيد كلمة المرور<div className="flex items-center gap-3 rounded-xl border border-[#e1e5e8] px-4 py-3 text-[#94a3b8] focus-within:border-[#2563eb]"><Check size={18}/><input required minLength={6} type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="w-full outline-none" /></div></label>{error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-bold leading-6 text-red-700">{error}</p>}{message && <p role="status" className="rounded-xl bg-[#eaf5f2] p-3 text-sm font-bold leading-6 text-[#2563eb]">{message}</p>}<button disabled={busy} className="flex items-center justify-center gap-2 rounded-xl bg-[#2563eb] py-3.5 font-bold text-white transition hover:bg-[#084c44] disabled:opacity-60">{busy ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب'}<ArrowLeft size={18}/></button></form><p className="mt-8 text-center text-sm text-[#64748b]">لديك حساب بالفعل؟ <Link href="/login" className="font-extrabold text-[#2563eb] hover:underline">تسجيل الدخول</Link></p></section></main>
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (busy) return
+
+    setError('')
+    setMessage('')
+
+    if (password.length < 6) {
+      setError('كلمة المرور يجب ألا تقل عن 6 أحرف.')
+      return
+    }
+
+    if (password !== confirmPassword) {
+      setError('كلمتا المرور غير متطابقتين.')
+      return
+    }
+
+    setBusy(true)
+
+    try {
+      const { data, error: signUpError } =
+        await createClient().auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            data: {
+              display_name: name.trim(),
+            },
+            emailRedirectTo:
+              process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ||
+              `${window.location.origin}/auth/callback?next=/onboarding/store`,
+          },
+        })
+
+      if (signUpError) {
+        const errorMessage = signUpError.message.toLowerCase()
+
+        if (errorMessage.includes('rate')) {
+          setError('تم تجاوز عدد المحاولات. حاول لاحقًا.')
+        } else if (errorMessage.includes('password')) {
+          setError('كلمة المرور ضعيفة. استخدم ٦ أحرف على الأقل.')
+        } else if (
+          errorMessage.includes('already registered') ||
+          errorMessage.includes('already exists')
+        ) {
+          setError('هذا البريد الإلكتروني مسجل بالفعل. جرّب تسجيل الدخول.')
+        } else {
+          setError('تعذر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.')
+        }
+
+        return
+      }
+
+      if (data.session) {
+        window.location.assign('/onboarding/store')
+        return
+      }
+
+      setMessage(
+        'تم إنشاء الحساب بنجاح. افتح رسالة التأكيد في بريدك الإلكتروني، ثم سننقلك لإنشاء متجرك.'
+      )
+    } catch {
+      setError('حدث خطأ أثناء إنشاء الحساب. حاول مرة أخرى بعد قليل.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center bg-[#F5F7FA] p-4 sm:p-6"
+    >
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-[2rem] border border-[#E1E8EE] bg-white shadow-[0_20px_60px_rgba(20,43,69,0.10)] md:min-h-[700px] md:grid-cols-2">
+
+        {/* Brand panel */}
+        <section className="relative hidden overflow-hidden bg-[#142B45] p-10 text-white md:flex md:flex-col md:justify-between lg:p-14">
+          <div className="pointer-events-none absolute -left-24 -top-24 size-80 rounded-full bg-[#159B9B]/20 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-28 -right-20 size-80 rounded-full bg-[#159B9B]/15 blur-3xl" />
+
+          <div className="relative z-10">
+            <Link href="/" className="inline-flex items-center gap-3">
+              <span className="flex size-12 items-center justify-center rounded-2xl bg-[#159B9B] text-white shadow-lg shadow-[#159B9B]/20">
+                <Store size={25} />
+              </span>
+              <span className="text-2xl font-extrabold tracking-tight text-white">
+                DOKKAN
+              </span>
+            </Link>
+
+            <div className="mt-28">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-bold text-[#A8DDD5]">
+                <ShieldCheck size={17} />
+                ابدأ رحلتك التجارية
+              </span>
+
+              <h1 className="mt-7 text-4xl font-extrabold leading-[1.5] lg:text-5xl">
+                حسابك الجديد،
+                <br />
+                <span className="text-[#39C6B5]">
+                  بداية نجاحك.
+                </span>
+              </h1>
+
+              <p className="mt-6 max-w-sm text-base leading-9 text-[#C3CFD9]">
+                أنشئ حسابك وابدأ تنظيم تجارتك وإدارة منتجاتك ومخزونك
+                ومبيعاتك وفروعك من مكان واحد.
+              </p>
+            </div>
+          </div>
+
+          <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-6 text-xs text-[#A8B8C8]">
+            <span>© ٢٠٢٦ DOKKAN</span>
+            <span>إدارة متجرك بذكاء</span>
+          </div>
+        </section>
+
+        {/* Sign up form */}
+        <section className="flex flex-col justify-center p-7 sm:p-10 lg:p-12">
+          <div className="mb-8 md:hidden">
+            <Link href="/" className="inline-flex items-center gap-3">
+              <span className="flex size-11 items-center justify-center rounded-xl bg-[#159B9B] text-white">
+                <Store size={23} />
+              </span>
+              <span className="text-2xl font-extrabold text-[#142B45]">
+                DOKKAN
+              </span>
+            </Link>
+          </div>
+
+          <div>
+            <span className="text-sm font-bold text-[#159B9B]">
+              أهلًا بك في دكان
+            </span>
+
+            <h1 className="mt-2 text-2xl font-extrabold text-[#142B45] sm:text-3xl">
+              إنشاء حساب جديد
+            </h1>
+
+            <p className="mt-3 text-sm leading-7 text-[#647789]">
+              أدخل بياناتك لإنشاء حسابك والبدء في إعداد متجرك.
+            </p>
+          </div>
+
+          <form
+            onSubmit={submit}
+            className="mt-7 flex flex-col gap-4"
+          >
+            <label className="flex flex-col gap-2 text-sm font-bold text-[#26384A]">
+              الاسم
+
+              <div className="flex items-center gap-3 rounded-xl border border-[#DCE4EB] bg-white px-4 py-3.5 transition focus-within:border-[#159B9B] focus-within:ring-4 focus-within:ring-[#159B9B]/10">
+                <UserRound size={19} className="shrink-0 text-[#94A3B8]" />
+
+                <input
+                  required
+                  maxLength={120}
+                  autoComplete="name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="الاسم بالكامل"
+                  className="w-full bg-transparent text-sm text-[#142B45] outline-none placeholder:text-[#94A3B8]"
+                />
+              </div>
+            </label>
+
+            <label className="flex flex-col gap-2 text-sm font-bold text-[#26384A]">
+              البريد الإلكتروني
+
+              <div className="flex items-center gap-3 rounded-xl border border-[#DCE4EB] bg-white px-4 py-3.5 transition focus-within:border-[#159B9B] focus-within:ring-4 focus-within:ring-[#159B9B]/10">
+                <Mail size={19} className="shrink-0 text-[#94A3B8]" />
+
+                <input
+                  required
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="name@company.com"
+                  className="w-full bg-transparent text-sm text-[#142B45] outline-none placeholder:text-[#94A3B8]"
+                />
+              </div>
+            </label>
+
+            <label className="flex flex-col gap-2 text-sm font-bold text-[#26384A]">
+              كلمة المرور
+
+              <div className="flex items-center gap-3 rounded-xl border border-[#DCE4EB] bg-white px-4 py-3.5 transition focus-within:border-[#159B9B] focus-within:ring-4 focus-within:ring-[#159B9B]/10">
+                <LockKeyhole size={19} className="shrink-0 text-[#94A3B8]" />
+
+                <input
+                  required
+                  minLength={6}
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="٦ أحرف على الأقل"
+                  className="w-full bg-transparent text-sm text-[#142B45] outline-none placeholder:text-[#94A3B8]"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  className="shrink-0 text-xs font-bold text-[#159B9B] hover:text-[#117F80]"
+                >
+                  {showPassword ? 'إخفاء' : 'إظهار'}
+                </button>
+              </div>
+            </label>
+
+            <label className="flex flex-col gap-2 text-sm font-bold text-[#26384A]">
+              تأكيد كلمة المرور
+
+              <div className="flex items-center gap-3 rounded-xl border border-[#DCE4EB] bg-white px-4 py-3.5 transition focus-within:border-[#159B9B] focus-within:ring-4 focus-within:ring-[#159B9B]/10">
+                <Check size={19} className="shrink-0 text-[#94A3B8]" />
+
+                <input
+                  required
+                  minLength={6}
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  placeholder="أعد كتابة كلمة المرور"
+                  className="w-full bg-transparent text-sm text-[#142B45] outline-none placeholder:text-[#94A3B8]"
+                />
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowConfirmPassword((value) => !value)
+                  }
+                  className="shrink-0 text-xs font-bold text-[#159B9B] hover:text-[#117F80]"
+                >
+                  {showConfirmPassword ? 'إخفاء' : 'إظهار'}
+                </button>
+              </div>
+            </label>
+
+            {error && (
+              <p
+                role="alert"
+                className="rounded-xl border border-[#F5CACA] bg-[#FCEAEA] p-3 text-sm font-bold leading-7 text-[#C44545]"
+              >
+                {error}
+              </p>
+            )}
+
+            {message && (
+              <p
+                role="status"
+                className="rounded-xl border border-[#BDE5D9] bg-[#EAF7F2] p-3 text-sm font-bold leading-7 text-[#187A68]"
+              >
+                {message}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="mt-2 flex items-center justify-center gap-3 rounded-xl bg-[#159B9B] py-4 font-extrabold text-white shadow-lg shadow-[#159B9B]/15 transition hover:bg-[#117F80] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {busy ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب'}
+              {!busy && <ArrowLeft size={19} />}
+            </button>
+          </form>
+
+          <div className="mt-7 border-t border-[#E1E8EE] pt-6">
+            <p className="text-center text-sm text-[#647789]">
+              لديك حساب بالفعل؟
+              {' '}
+              <Link
+                href="/login"
+                className="font-extrabold text-[#159B9B] transition hover:text-[#117F80] hover:underline"
+              >
+                تسجيل الدخول
+              </Link>
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+  )
 }
