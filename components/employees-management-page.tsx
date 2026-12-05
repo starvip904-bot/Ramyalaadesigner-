@@ -1,3 +1,4 @@
+
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -21,7 +22,6 @@ import {
 } from '@/app/actions/employees'
 import EmployeeMonthlyAttendancePanel from '@/components/employee-monthly-attendance-panel'
 
-type EmployeeRole = 'manager' | 'cashier' | 'stock_manager' | 'viewer'
 type EmployeeStatus = 'active' | 'inactive'
 type PageTab = 'employees' | 'attendance'
 
@@ -29,7 +29,7 @@ type Employee = {
   id: string
   name: string
   phone: string | null
-  role: EmployeeRole
+  role?: string
   status: EmployeeStatus
   branch_id: string | null
   branch_ids?: string[]
@@ -50,17 +50,9 @@ type Props = {
   isManager?: boolean
 }
 
-const roleLabels: Record<EmployeeRole, string> = {
-  manager: 'مدير',
-  cashier: 'كاشير',
-  stock_manager: 'مسؤول مخزون',
-  viewer: 'مشاهد',
-}
-
 const emptyForm = {
   name: '',
   phone: '',
-  role: 'cashier' as EmployeeRole,
   branchIds: [] as string[],
 }
 
@@ -101,9 +93,7 @@ export default function EmployeesManagementPage({
         .map((branch) => branch.name)
         .join(' ')
 
-      return `${employee.name} ${employee.phone || ''} ${branchNames} ${
-        roleLabels[employee.role]
-      }`
+      return `${employee.name} ${employee.phone || ''} ${branchNames}`
         .toLowerCase()
         .includes(search)
     })
@@ -142,7 +132,6 @@ export default function EmployeesManagementPage({
     setForm({
       name: employee.name,
       phone: employee.phone || '',
-      role: employee.role,
       branchIds: getEmployeeBranchIds(employee),
     })
 
@@ -177,7 +166,7 @@ export default function EmployeesManagementPage({
       return
     }
 
-    if (!editingId && form.branchIds.length === 0) {
+    if (!isManager && form.branchIds.length === 0) {
       setError('اختر فرعًا واحدًا على الأقل للموظف')
       return
     }
@@ -195,7 +184,6 @@ export default function EmployeesManagementPage({
           await updateEmployee(editingId, {
             name: form.name.trim(),
             phone: form.phone.trim() || undefined,
-            role: form.role,
             branchIds: form.branchIds,
           })
         }
@@ -203,7 +191,7 @@ export default function EmployeesManagementPage({
         await createEmployee({
           name: form.name.trim(),
           phone: form.phone.trim() || undefined,
-          role: form.role,
+          role: 'cashier',
           branchIds: form.branchIds,
         })
       }
@@ -262,10 +250,10 @@ export default function EmployeesManagementPage({
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h2 className="text-2xl font-extrabold">
-            الموظفون والحضور
+            الموظفون والحضور والانصراف
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            إدارة بيانات الموظفين وتوزيعهم على الفروع ومتابعة الحضور الشهري
+            إدارة بيانات العاملين وتسجيل الحضور والانصراف ومتابعة التقارير
           </p>
         </div>
 
@@ -295,7 +283,7 @@ export default function EmployeesManagementPage({
           }`}
         >
           <UsersRound size={18} />
-          إدارة الموظفين
+          قائمة الموظفين
         </button>
 
         <button
@@ -311,7 +299,7 @@ export default function EmployeesManagementPage({
           }`}
         >
           <CalendarDays size={18} />
-          الحضور الشهري
+          الحضور والانصراف
         </button>
       </div>
 
@@ -322,17 +310,9 @@ export default function EmployeesManagementPage({
         />
       ) : (
         <div className="space-y-6">
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-800">
-            الأدوار المعروضة هنا للتنظيم وتحديد طبيعة عمل الموظف فقط.
-            لا يتم إنشاء حساب دخول للموظف ولا تمنحه هذه البيانات حسابًا
-            مستقلًا للدخول إلى النظام.
-          </div>
-
           {isManager && (
             <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm leading-7 text-teal-800">
-              يمكنك تعديل أسماء الموظفين وأرقام هواتفهم ضمن الفروع
-              المسموح لك بإدارتها. تغيير الأدوار وتعيينات الفروع متاح
-              لصاحب المتجر أو المسؤول فقط.
+              يمكنك تعديل بيانات الموظفين ضمن الفروع المسموح لك بإدارتها.
             </div>
           )}
 
@@ -404,10 +384,6 @@ export default function EmployeesManagementPage({
                       </p>
 
                       <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                        <span className="rounded-full bg-teal-50 px-3 py-1 font-bold text-teal-800">
-                          {roleLabels[employee.role]}
-                        </span>
-
                         {employeeBranches.map((branchName) => (
                           <span
                             key={`${employee.id}-${branchName}`}
@@ -520,100 +496,79 @@ export default function EmployeesManagementPage({
                 </label>
 
                 {!isManager && (
-                  <>
-                    <label className="block space-y-2 text-sm font-bold">
-                      طبيعة العمل
-                      <select
-                        value={form.role}
-                        onChange={(event) =>
-                          setForm({
-                            ...form,
-                            role: event.target.value as EmployeeRole,
-                          })
-                        }
-                        className="w-full rounded-xl border px-3 py-3 font-normal"
-                      >
-                        <option value="cashier">كاشير</option>
-                        <option value="stock_manager">مسؤول مخزون</option>
-                        <option value="manager">مدير</option>
-                        <option value="viewer">مشاهد</option>
-                      </select>
-                    </label>
-
-                    <div className="space-y-3">
-                      <div>
-                        <p className="text-sm font-bold">
-                          الفروع المعيّن لها الموظف
-                        </p>
-                        <p className="mt-1 text-xs leading-6 text-slate-500">
-                          يمكنك اختيار فرع واحد أو عدة فروع. سيُسمح
-                          بتسجيل حضور الموظف في أحد الفروع المعيّنة له.
-                        </p>
-                      </div>
-
-                      {activeBranches.length === 0 ? (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                          لا توجد فروع نشطة متاحة حاليًا.
-                        </div>
-                      ) : (
-                        <div className="max-h-52 space-y-2 overflow-y-auto rounded-xl border p-3">
-                          {activeBranches.map((branch) => {
-                            const checked = form.branchIds.includes(branch.id)
-
-                            return (
-                              <label
-                                key={branch.id}
-                                className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border p-3 transition ${
-                                  checked
-                                    ? 'border-teal-300 bg-teal-50'
-                                    : 'border-slate-100 hover:bg-slate-50'
-                                }`}
-                              >
-                                <span className="flex items-center gap-2 text-sm font-semibold">
-                                  <Building2
-                                    size={17}
-                                    className={
-                                      checked
-                                        ? 'text-teal-700'
-                                        : 'text-slate-400'
-                                    }
-                                  />
-                                  {branch.name}
-                                </span>
-
-                                <span
-                                  className={`flex h-5 w-5 items-center justify-center rounded-md border ${
-                                    checked
-                                      ? 'border-teal-700 bg-teal-700 text-white'
-                                      : 'border-slate-300 bg-white'
-                                  }`}
-                                >
-                                  {checked && <Check size={14} />}
-                                </span>
-
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => toggleBranch(branch.id)}
-                                  className="sr-only"
-                                />
-                              </label>
-                            )
-                          })}
-                        </div>
-                      )}
-
-                      <p className="text-xs font-bold text-teal-800">
-                        الفروع المختارة: {form.branchIds.length}
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-sm font-bold">
+                        فروع عمل الموظف
+                      </p>
+                      <p className="mt-1 text-xs leading-6 text-slate-500">
+                        اختر الفرع أو الفروع التي يعمل بها الموظف. سيتم تسجيل
+                        الحضور والانصراف على أحد الفروع المعيّنة له.
                       </p>
                     </div>
-                  </>
+
+                    {activeBranches.length === 0 ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                        لا توجد فروع نشطة متاحة حاليًا.
+                      </div>
+                    ) : (
+                      <div className="max-h-52 space-y-2 overflow-y-auto rounded-xl border p-3">
+                        {activeBranches.map((branch) => {
+                          const checked = form.branchIds.includes(branch.id)
+
+                          return (
+                            <label
+                              key={branch.id}
+                              className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border p-3 transition ${
+                                checked
+                                  ? 'border-teal-300 bg-teal-50'
+                                  : 'border-slate-100 hover:bg-slate-50'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 text-sm font-semibold">
+                                <Building2
+                                  size={17}
+                                  className={
+                                    checked
+                                      ? 'text-teal-700'
+                                      : 'text-slate-400'
+                                  }
+                                />
+                                {branch.name}
+                              </span>
+
+                              <span
+                                className={`flex h-5 w-5 items-center justify-center rounded-md border ${
+                                  checked
+                                    ? 'border-teal-700 bg-teal-700 text-white'
+                                    : 'border-slate-300 bg-white'
+                                }`}
+                              >
+                                {checked && <Check size={14} />}
+                              </span>
+
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleBranch(branch.id)}
+                                className="sr-only"
+                              />
+                            </label>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    <p className="text-xs font-bold text-teal-800">
+                      الفروع المختارة: {form.branchIds.length}
+                    </p>
+                  </div>
                 )}
 
                 {isManager && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-600">
-                    تعديل الاسم ورقم الهاتف فقط. لا يمكنك تغيير طبيعة
-                    العمل أو الفروع المعيّن لها الموظف.
+                    يمكنك تعديل الاسم ورقم الهاتف فقط من خلال نطاق الفروع
+                    المسموح لك بإدارته.
                   </div>
                 )}
 
