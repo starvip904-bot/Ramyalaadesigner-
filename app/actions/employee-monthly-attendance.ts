@@ -1,3 +1,4 @@
+
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -18,6 +19,14 @@ export type SaveMonthlyAttendanceInput = {
   checkOutAt?: string | null
   notes?: string | null
   changeReason?: string | null
+}
+
+export type EmployeePunchInput = {
+  employeeId: string
+  branchId: string
+  workDate: string
+  timestamp: string
+  action: 'check_in' | 'check_out'
 }
 
 const ATTENDANCE_TABLE = 'dokkan_employee_monthly_attendance'
@@ -255,6 +264,192 @@ export async function getMonthlyEmployeeAttendance(
   return { attendance: records, history }
 }
 
+/**
+ * تسجيل حضور أو انصراف موظف.
+ * الحضور ينشئ سجل اليوم، والانصراف يحدث نفس السجل.
+ */
+export async function registerEmployeePunch(
+  input: EmployeePunchInput
+) {
+  const context = await requireRedaContext([
+    'owner',
+    'admin',
+    'manager',
+  ])
+
+  if (!input.employeeId || !input.branchId) {
+    throw new Error('يجب تحديد الموظف والفرع')
+  }
+
+  if (!isValidDate(input.workDate)) {
+    throw new Error('تاريخ التسجيل غير صحيح')
+  }
+
+  if (!['check_in', 'check_out'].includes(input.action)) {
+    throw new Error('نوع التسجيل غير صحيح')
+  }
+
+  const timestamp = normalizeTimestamp(input.timestamp)
+
+  if (!timestamp) {
+    throw new Error('وقت التسجيل مطلوب')
+  }
+
+  await requireRedaBranch(input.branchId)
+
+  await getAssignedEmployee(
+    context.supabase,
+    context.storeId,
+    input.employeeId,
+    input.branchId
+  )
+
+  const { data: existing, error: existingError } =
+    await context.supabase
+      .from(ATTENDANCE_TABLE)
+      .select(`
+        id,
+        branch_id,
+        status,
+        check_in_at,
+        check_out_at
+      `)
+      .eq('store_id', context.storeId)
+      .eq('employee_id', input.employeeId)
+      .eq('work_date', input.workDate)
+      .maybeSingle()
+
+  if (existingError) {
+    console.error(
+      '[EmployeePunch] Existing record lookup failed:',
+      existingError.code
+    )
+    throw new Error('تعذر التحقق من تسجيلات الموظف لهذا اليوم')
+  }
+
+  if (existing && existing.branch_id !== input.branchId) {
+    throw new Error(
+      'للموظف تسجيل اليوم في فرع آخر، ولا يمكن تسجيله مرة ثانية في فرع مختلف'
+    )
+  }
+
+  if (input.action === 'check_in') {
+    if (existing?.check_in_at) {
+      throw new Error('تم تسجيل حضور الموظف بالفعل اليوم')
+    }
+
+    const values = {
+      status: 'present',
+      check_in_at: timestamp,
+      check_out_at: null,
+      change_reason: 'تسجيل حضور الموظف',
+      updated_by: context.user.id,
+      updated_at: new Date().toISOString(),
+    }
+
+    if (existing) {
+      const { data, error } = await context.supabase
+        .from(ATTENDANCE_TABLE)
+        .update(values)
+        .eq('id', existing.id)
+        .eq('store_id', context.storeId)
+        .eq('branch_id', input.branchId)
+        .select('id')
+        .maybeSingle()
+
+      if (error || !data) {
+        console.error('[EmployeePunch] Check-in update failed:', error?.code)
+        throw new Error('تعذر تسجيل حضور الموظف')
+      }
+
+      revalidatePath('/employees')
+
+      return {
+        success: true,
+        action: 'check_in' as const,
+        id: data.id,
+        timestamp,
+      }
+    }
+
+    const { data, error } = await context.supabase
+      .from(ATTENDANCE_TABLE)
+      .insert({
+        store_id: context.storeId,
+        branch_id: input.branchId,
+        employee_id: input.employeeId,
+        work_date: input.workDate,
+        ...values,
+        created_by: context.user.id,
+      })
+      .select('id')
+      .single()
+
+    if (error || !data) {
+      console.error('[EmployeePunch] Check-in insert failed:', error?.code)
+
+      if (error?.code === '23505') {
+        throw new Error('تم تسجيل حضور الموظف بالفعل اليوم')
+      }
+
+      throw new Error('تعذر تسجيل الحضور. حاول مرة أخرى')
+    }
+
+    revalidatePath('/employees')
+
+    return {
+      success: true,
+      action: 'check_in' as const,
+      id: data.id,
+      timestamp,
+    }
+  }
+
+  if (!existing || !existing.check_in_at) {
+    throw new Error('يجب تسجيل حضور الموظف أولًا قبل تسجيل الانصراف')
+  }
+
+  if (existing.check_out_at) {
+    throw new Error('تم تسجيل انصراف الموظف بالفعل اليوم')
+  }
+
+  if (
+    new Date(timestamp).getTime() <
+    new Date(existing.check_in_at).getTime()
+  ) {
+    throw new Error('وقت الانصراف لا يمكن أن يسبق وقت الحضور')
+  }
+
+  const { data, error } = await context.supabase
+    .from(ATTENDANCE_TABLE)
+    .update({
+      check_out_at: timestamp,
+      change_reason: 'تسجيل انصراف الموظف',
+      updated_by: context.user.id,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', existing.id)
+    .eq('store_id', context.storeId)
+    .eq('branch_id', input.branchId)
+    .is('check_out_at', null)
+    .select('id')
+    .maybeSingle()
+
+  if (error || !data) {
+    console.error('[EmployeePunch] Check-out update failed:', error?.code)
+    throw new Error('تعذر تسجيل الانصراف. ربما تم تسجيله بالفعل')
+  }
+
+  revalidatePath('/employees')
+
+  return {
+    success: true,
+    action: 'check_out' as const,
+    id: data.id,
+    timestamp,
+  }
+}
+
 export async function saveMonthlyEmployeeAttendance(
   input: SaveMonthlyAttendanceInput
 ) {
@@ -275,8 +470,6 @@ export async function saveMonthlyEmployeeAttendance(
     input.branchId
   )
 
-  // Search for the employee's attendance for the entire day,
-  // not only inside the currently selected branch.
   const { data: existing, error: existingError } =
     await context.supabase
       .from(ATTENDANCE_TABLE)
@@ -294,8 +487,6 @@ export async function saveMonthlyEmployeeAttendance(
     throw new Error('تعذر التحقق من سجل حضور الموظف لهذا اليوم')
   }
 
-  // A daily record must remain unique across all branches.
-  // Do not silently move an existing record to another branch.
   if (existing && existing.branch_id !== input.branchId) {
     throw new Error(
       'تم تسجيل حضور الموظف اليوم في فرع آخر. لا يمكن تسجيله مرة ثانية في فرع مختلف'
