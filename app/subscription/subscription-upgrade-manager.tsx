@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useState, type ChangeEvent, type FormEvent } from 'react'
@@ -265,7 +264,7 @@ export default function SubscriptionUpgradeManager({
       dir="rtl"
     >
       <div>
-        <span className="inline-flex rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
+        <span className="inline-flex rounded-full bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-700">
           ترقية الخطة
         </span>
 
@@ -295,15 +294,15 @@ export default function SubscriptionUpgradeManager({
             الخطة الجديدة
           </span>
 
-          <strong className="text-sm text-blue-700">
+          <strong className="text-sm text-teal-700">
             {getPlanName(targetPlanCode, catalog)}
           </strong>
         </div>
       </div>
 
       {calculation && (
-        <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50 p-4">
-          <h3 className="font-extrabold text-blue-950">
+        <div className="mt-5 rounded-2xl border border-teal-100 bg-teal-50 p-4">
+          <h3 className="font-extrabold text-teal-950">
             تفاصيل حساب الترقية
           </h3>
 
@@ -334,13 +333,13 @@ export default function SubscriptionUpgradeManager({
               </strong>
             </div>
 
-            <div className="border-t border-blue-200 pt-3">
+            <div className="border-t border-teal-200 pt-3">
               <div className="flex items-center justify-between gap-3">
                 <span className="font-extrabold text-slate-800">
                   المبلغ المطلوب للترقية
                 </span>
 
-                <strong className="text-lg font-extrabold text-blue-800">
+                <strong className="text-lg font-extrabold text-teal-800">
                   {formatMoney(
                     calculation.amountDueEgp,
                     currencyLabel
@@ -368,7 +367,7 @@ export default function SubscriptionUpgradeManager({
             required
             disabled={busy}
             onChange={handleFileChange}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm file:ml-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-bold file:text-blue-700 disabled:bg-slate-100"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm file:ml-3 file:rounded-lg file:border-0 file:bg-teal-50 file:px-3 file:py-2 file:font-bold file:text-teal-700 disabled:bg-slate-100"
           />
 
           <span className="text-xs leading-6 text-slate-500">
@@ -413,7 +412,7 @@ export default function SubscriptionUpgradeManager({
         <button
           type="submit"
           disabled={busy || !file}
-          className="rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-extrabold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-xl bg-teal-700 px-5 py-3.5 text-sm font-extrabold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy
             ? 'جارٍ تجهيز وإرسال طلب الترقية...'
