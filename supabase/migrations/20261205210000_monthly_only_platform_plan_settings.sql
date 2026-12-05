@@ -3,13 +3,15 @@ begin;
 
 -- ============================================================
 -- Dokkan: Monthly-only platform plan settings
--- Preserve legacy requests and active subscriptions.
--- New subscription requests must use monthly billing.
+-- Keeps the Free plan permanent.
+-- Keeps public catalog access authenticated-only.
+-- Allows eligible owners to complete pending-payment stores.
+-- Preserves existing subscription requests and subscriptions.
 -- ============================================================
 
 -- 1. Update central settings.
--- Free remains permanently free with its legacy annual value 0.
--- Paid annual prices and annual discount become JSON null.
+-- Free keeps its permanent zero annual compatibility value.
+-- Paid plans no longer offer annual prices.
 
 update public.dokkan_platform_plan_settings
 set
@@ -38,8 +40,9 @@ set
   updated_at = now()
 where singleton = true;
 
--- 2. Secure the public catalog.
--- Never expose annual billing as an available new purchase option.
+-- 2. Public plan catalog.
+-- "Public" here means merchant-facing catalog,
+-- but access remains authenticated-only as originally designed.
 
 create or replace function public.dokkan_get_public_subscription_plan_catalog()
 returns jsonb
@@ -112,9 +115,9 @@ grant execute on function
   public.dokkan_get_public_subscription_plan_catalog()
 to authenticated;
 
--- 3. Replace the settings update RPC.
--- Annual prices must be null for paid plans.
--- Free annual compatibility value remains zero.
+-- 3. Platform-owner settings update.
+-- Annual paid prices must be JSON null.
+-- Free remains lifetime and zero-priced.
 
 create or replace function public.dokkan_update_platform_plan_settings(
   p_settings jsonb,
@@ -241,7 +244,6 @@ begin
       end if;
     end loop;
 
-    -- Validate monthly price.
     v_price := v_plan -> 'monthlyPriceEgp';
 
     if v_price is null then
@@ -257,7 +259,6 @@ begin
       raise exception 'invalid monthly price value';
     end if;
 
-    -- Plan-specific annual compatibility rules.
     if v_plan_code = 'free' then
       if v_plan ->> 'billing' is distinct from 'lifetime'
          or jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'number'
@@ -368,8 +369,12 @@ grant execute on function
   public.dokkan_update_platform_plan_settings(jsonb, text)
 to authenticated;
 
--- 4. New subscription requests must be monthly.
--- Existing annual rows remain untouched for history and review.
+-- 4. New subscription requests are monthly-only.
+-- Keep support for:
+--   a) active store owner
+--   b) inactive store owner with pending_payment status
+-- Do not permit admin/manager to create subscription requests.
+-- Existing annual requests remain unchanged.
 
 create or replace function public.dokkan_create_subscription_request(
   p_plan_code text,
@@ -432,13 +437,19 @@ begin
     on s.id = m.store_id
   where m.user_id = v_user_id
     and m.status = 'active'
-    and s.status = 'active'
     and m.role = 'owner'
+    and (
+      s.status = 'active'
+      or (
+        s.status = 'inactive'
+        and s.subscription_status = 'pending_payment'
+      )
+    )
   order by m.created_at
   limit 1;
 
   if v_store_id is null then
-    raise exception 'active store owner membership required';
+    raise exception 'eligible store owner membership required';
   end if;
 
   if (
@@ -448,10 +459,16 @@ begin
       on s.id = m.store_id
     where m.user_id = v_user_id
       and m.status = 'active'
-      and s.status = 'active'
       and m.role = 'owner'
+      and (
+        s.status = 'active'
+        or (
+          s.status = 'inactive'
+          and s.subscription_status = 'pending_payment'
+        )
+      )
   ) <> 1 then
-    raise exception 'exactly one active store is required';
+    raise exception 'exactly one eligible store is required';
   end if;
 
   v_path :=
