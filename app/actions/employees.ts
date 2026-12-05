@@ -9,7 +9,7 @@ type EmployeeRole = 'manager' | 'cashier' | 'stock_manager' | 'viewer'
 type EmployeeInput = {
   name: string
   phone?: string
-  role: EmployeeRole
+  role?: EmployeeRole
   branchId?: string | null
 }
 
@@ -17,29 +17,7 @@ async function getEmployeeContext() {
   return requireRedaContext(['owner', 'admin', 'manager'])
 }
 
-async function validateBranch(
-  supabase: Awaited<ReturnType<typeof getEmployeeContext>>['supabase'],
-  storeId: string,
-  branchId?: string | null
-) {
-  if (!branchId) return null
-
-  const { data, error } = await supabase
-    .from('dokkan_branches')
-    .select('id')
-    .eq('id', branchId)
-    .eq('store_id', storeId)
-    .eq('status', 'active')
-    .maybeSingle()
-
-  if (error || !data) {
-    throw new Error('الفرع غير صحيح أو غير نشط')
-  }
-
-  return data.id
-}
-
-function validateEmployee(input: EmployeeInput) {
+function validateNameAndPhone(input: EmployeeInput) {
   const name = input.name?.trim()
 
   if (!name || name.length < 2 || name.length > 120) {
@@ -50,6 +28,10 @@ function validateEmployee(input: EmployeeInput) {
     throw new Error('رقم الهاتف أطول من المسموح')
   }
 
+  return name
+}
+
+function validateRole(role?: EmployeeRole) {
   const roles: EmployeeRole[] = [
     'manager',
     'cashier',
@@ -57,44 +39,71 @@ function validateEmployee(input: EmployeeInput) {
     'viewer',
   ]
 
-  if (!roles.includes(input.role)) {
+  if (!role || !roles.includes(role)) {
     throw new Error('نوع الموظف غير صحيح')
   }
 
-  return name
+  return role
+}
+
+function getRequestedBranchIds(input: EmployeeInput) {
+  const requested = input.branchId ? [input.branchId] : []
+  return [...new Set(requested)]
+}
+
+async function validateBranch(
+  context: Awaited<ReturnType<typeof getEmployeeContext>>,
+  branchId?: string | null
+) {
+  if (!branchId) return null
+
+  const { data, error } = await context.supabase
+    .from('dokkan_branches')
+    .select('id')
+    .eq('id', branchId)
+    .eq('store_id', context.storeId)
+    .eq('status', 'active')
+    .maybeSingle()
+
+  if (error || !data) {
+    throw new Error('الفرع غير صحيح أو غير نشط')
+  }
+
+  return data.id
 }
 
 export async function createEmployee(input: EmployeeInput) {
   const context = await getEmployeeContext()
-  const name = validateEmployee(input)
 
-  const branchId = await validateBranch(
-    context.supabase,
-    context.storeId,
-    input.branchId
+  if (!['owner', 'admin'].includes(context.membership.role)) {
+    throw new Error('ليس لديك صلاحية إضافة موظفين')
+  }
+
+  const name = validateNameAndPhone(input)
+  const role = validateRole(input.role)
+  const branchId = await validateBranch(context, input.branchId)
+  const branchIds = getRequestedBranchIds({ ...input, branchId })
+
+  const { data, error } = await context.supabase.rpc(
+    'dokkan_create_employee',
+    {
+      p_store_id: context.storeId,
+      p_name: name,
+      p_phone: input.phone?.trim() || null,
+      p_email: null,
+      p_role: role,
+      p_branch_ids: branchIds,
+      p_create_invitation: false,
+    }
   )
 
-  const { data, error } = await context.supabase
-    .from('dokkan_employees')
-    .insert({
-      store_id: context.storeId,
-      branch_id: branchId,
-      name,
-      phone: input.phone?.trim() || null,
-      role: input.role,
-      status: 'active',
-      created_by: context.user.id,
-    })
-    .select('id')
-    .single()
-
-  if (error) {
-    console.error('[Employees] Create failed:', error.code)
+  if (error || !data) {
+    console.error('[Employees] Create RPC failed:', error?.code)
     throw new Error('تعذر إضافة الموظف')
   }
 
   revalidatePath('/employees')
-  return data.id as string
+  return data as string
 }
 
 export async function updateEmployee(
@@ -102,23 +111,24 @@ export async function updateEmployee(
   input: EmployeeInput
 ) {
   const context = await getEmployeeContext()
-  const name = validateEmployee(input)
 
   if (!id) {
     throw new Error('معرف الموظف غير صحيح')
   }
 
-  const branchId = await validateBranch(
-    context.supabase,
-    context.storeId,
-    input.branchId
-  )
+  const name = validateNameAndPhone(input)
+  const callerRole = context.membership.role
+  const isManager = callerRole === 'manager'
+  const isOwnerOrAdmin = ['owner', 'admin'].includes(callerRole)
 
-  // قراءة الفرع الحالي للموظف داخل المتجر نفسه.
+  if (!isManager && !isOwnerOrAdmin) {
+    throw new Error('ليس لديك صلاحية تعديل الموظفين')
+  }
+
   const { data: currentEmployee, error: employeeError } =
     await context.supabase
       .from('dokkan_employees')
-      .select('id, branch_id')
+      .select('id, branch_id, role')
       .eq('id', id)
       .eq('store_id', context.storeId)
       .maybeSingle()
@@ -127,9 +137,31 @@ export async function updateEmployee(
     throw new Error('الموظف غير موجود أو لا يمكن الوصول إليه')
   }
 
-  // لا نسمح بتغيير الفرع إذا كان للموظف أي سجل حضور سابق.
-  const branchChanged = currentEmployee.branch_id !== branchId
+  const requestedRole = input.role
+    ? validateRole(input.role)
+    : currentEmployee.role
 
+  const requestedBranchId = await validateBranch(
+    context,
+    input.branchId
+  )
+
+  // المدير يستطيع تعديل الاسم والهاتف فقط.
+  // إذا أرسلت الواجهة الدور والفرع الحاليين، نسمح بهما دون تغيير.
+  if (
+    isManager &&
+    (
+      requestedRole !== currentEmployee.role ||
+      requestedBranchId !== currentEmployee.branch_id
+    )
+  ) {
+    throw new Error('المدير يستطيع تعديل الاسم ورقم الهاتف فقط')
+  }
+
+  const branchChanged =
+    requestedBranchId !== currentEmployee.branch_id
+
+  // حماية سجلات الحضور من تغيير الفرع أو نقل الموظف مباشرة.
   if (branchChanged) {
     const {
       count: attendanceCount,
@@ -142,7 +174,7 @@ export async function updateEmployee(
 
     if (attendanceError) {
       console.error(
-        '[Employees] Attendance check failed:',
+        '[Employees] Attendance lookup failed:',
         attendanceError.code
       )
       throw new Error(
@@ -152,32 +184,38 @@ export async function updateEmployee(
 
     if ((attendanceCount ?? 0) > 0) {
       throw new Error(
-        'لا يمكن تغيير فرع الموظف لوجود سجلات حضور سابقة. سجلات الحضور تظل مرتبطة بالفرع الذي تم تسجيلها فيه. سيتم توفير آلية نقل آمنة للموظف لاحقًا.'
+        'لا يمكن تغيير فرع الموظف لوجود سجلات حضور سابقة. ستظل سجلات الحضور مرتبطة بالفرع الذي تم تسجيلها فيه. سيتم توفير آلية نقل آمنة تحفظ السجلات القديمة لاحقًا.'
       )
     }
   }
 
-  const { data, error } = await context.supabase
-    .from('dokkan_employees')
-    .update({
-      branch_id: branchId,
-      name,
-      phone: input.phone?.trim() || null,
-      role: input.role,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-    .eq('store_id', context.storeId)
-    .select('id')
-    .maybeSingle()
+  const branchIds = getRequestedBranchIds({
+    ...input,
+    branchId: requestedBranchId,
+  })
+
+  const { data, error } = await context.supabase.rpc(
+    'dokkan_update_employee',
+    {
+      p_store_id: context.storeId,
+      p_employee_id: id,
+      p_name: name,
+      p_phone: input.phone?.trim() || null,
+      p_email: null,
+      p_email_provided: false,
+      p_role: isOwnerOrAdmin ? requestedRole : null,
+      p_branch_ids: isOwnerOrAdmin ? branchIds : [],
+      p_branches_provided: isOwnerOrAdmin,
+    }
+  )
 
   if (error || !data) {
-    console.error('[Employees] Update failed:', error?.code)
+    console.error('[Employees] Update RPC failed:', error?.code)
     throw new Error('تعذر تعديل بيانات الموظف')
   }
 
   revalidatePath('/employees')
-  return data.id as string
+  return data as string
 }
 
 export async function setEmployeeStatus(
@@ -190,19 +228,21 @@ export async function setEmployeeStatus(
     throw new Error('بيانات الموظف غير صحيحة')
   }
 
-  const { data, error } = await context.supabase
-    .from('dokkan_employees')
-    .update({
-      status,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-    .eq('store_id', context.storeId)
-    .select('id')
-    .maybeSingle()
+  if (!['owner', 'admin'].includes(context.membership.role)) {
+    throw new Error('ليس لديك صلاحية تغيير حالة الموظف')
+  }
+
+  const { data, error } = await context.supabase.rpc(
+    'dokkan_set_employee_status',
+    {
+      p_store_id: context.storeId,
+      p_employee_id: id,
+      p_next_status: status,
+    }
+  )
 
   if (error || !data) {
-    console.error('[Employees] Status update failed:', error?.code)
+    console.error('[Employees] Status RPC failed:', error?.code)
     throw new Error('تعذر تحديث حالة الموظف')
   }
 
