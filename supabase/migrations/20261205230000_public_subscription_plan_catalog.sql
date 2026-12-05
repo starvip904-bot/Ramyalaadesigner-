@@ -2,12 +2,12 @@
 BEGIN;
 
 -- ============================================================
--- Dokkan: Safe public subscription plan catalog
--- Public visitors can read published plan information only.
--- No direct access to platform settings is granted.
+-- Dokkan: Public landing-page plan catalog
+-- Separate RPC: does not replace the authenticated catalog.
+-- Read-only public access to explicitly whitelisted fields.
 -- ============================================================
 
-CREATE OR REPLACE FUNCTION public.dokkan_get_public_subscription_plan_catalog()
+CREATE OR REPLACE FUNCTION public.dokkan_get_public_landing_plan_catalog()
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -42,7 +42,7 @@ BEGIN
     RAISE EXCEPTION 'invalid platform plan settings';
   END IF;
 
-  -- Publish only the four supported plan definitions.
+  -- Only publish supported plan fields.
   FOREACH v_plan_code IN ARRAY ARRAY[
     'free',
     'basic',
@@ -83,7 +83,7 @@ BEGIN
     );
   END LOOP;
 
-  -- Publish only the approved add-ons.
+  -- Only publish approved add-ons.
   FOREACH v_addon_code IN ARRAY ARRAY[
     'extra_branch',
     'extra_user',
@@ -123,18 +123,18 @@ BEGIN
 END;
 $function$;
 
--- The RPC is public, but the underlying settings table is not.
+-- Explicitly grant execution only on this public read-only RPC.
 REVOKE ALL ON FUNCTION
-  public.dokkan_get_public_subscription_plan_catalog()
+  public.dokkan_get_public_landing_plan_catalog()
 FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION
-  public.dokkan_get_public_subscription_plan_catalog()
+  public.dokkan_get_public_landing_plan_catalog()
 TO anon, authenticated;
 
 COMMENT ON FUNCTION
-  public.dokkan_get_public_subscription_plan_catalog()
+  public.dokkan_get_public_landing_plan_catalog()
 IS
-'Returns a safe, whitelisted public view of Dokkan subscription plans and add-ons. Does not expose platform settings or administrative data.';
+'Public read-only landing page catalog. Returns only whitelisted plan and add-on fields. Does not replace the authenticated merchant catalog.';
 
 COMMIT;
