@@ -3,12 +3,13 @@ begin;
 
 -- ============================================================
 -- Dokkan: Monthly-only platform plan settings
--- Keeps Free permanent and removes unapproved paid annual prices.
--- Does not modify existing subscriptions or payment requests.
+-- Preserve legacy requests and active subscriptions.
+-- New subscription requests must use monthly billing.
 -- ============================================================
 
--- 1. Update the existing central settings without changing
---    historical subscription requests or active subscriptions.
+-- 1. Update central settings.
+-- Free remains permanently free with its legacy annual value 0.
+-- Paid annual prices and annual discount become JSON null.
 
 update public.dokkan_platform_plan_settings
 set
@@ -37,8 +38,83 @@ set
   updated_at = now()
 where singleton = true;
 
--- 2. Replace the settings update RPC.
---    Only monthly prices are accepted for Basic and Professional.
+-- 2. Secure the public catalog.
+-- Never expose annual billing as an available new purchase option.
+
+create or replace function public.dokkan_get_public_subscription_plan_catalog()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_settings jsonb;
+  v_plans jsonb;
+begin
+  if auth.uid() is null then
+    raise exception 'authenticated user required'
+      using errcode = '42501';
+  end if;
+
+  select settings
+  into v_settings
+  from public.dokkan_platform_plan_settings
+  where singleton = true;
+
+  if v_settings is null then
+    raise exception 'platform plan settings not initialized';
+  end if;
+
+  v_plans := v_settings -> 'plans';
+
+  v_plans := jsonb_set(
+    v_plans,
+    '{basic,annualPriceEgp}',
+    'null'::jsonb,
+    true
+  );
+
+  v_plans := jsonb_set(
+    v_plans,
+    '{professional,annualPriceEgp}',
+    'null'::jsonb,
+    true
+  );
+
+  return jsonb_build_object(
+    'currency',
+    v_settings -> 'currency',
+
+    'currencyLabel',
+    v_settings -> 'currencyLabel',
+
+    'billingCycles',
+    '{"monthly":"شهري"}'::jsonb,
+
+    'annualDiscountPercent',
+    'null'::jsonb,
+
+    'plans',
+    v_plans,
+
+    'addons',
+    v_settings -> 'addons'
+  );
+end;
+$function$;
+
+revoke all on function
+  public.dokkan_get_public_subscription_plan_catalog()
+from public, anon;
+
+grant execute on function
+  public.dokkan_get_public_subscription_plan_catalog()
+to authenticated;
+
+-- 3. Replace the settings update RPC.
+-- Annual prices must be null for paid plans.
+-- Free annual compatibility value remains zero.
 
 create or replace function public.dokkan_update_platform_plan_settings(
   p_settings jsonb,
@@ -82,15 +158,11 @@ begin
     raise exception 'settings must be a JSON object';
   end if;
 
-  if jsonb_typeof(p_settings -> 'plans') <> 'object' then
-    raise exception 'plans object is required';
+  if jsonb_typeof(p_settings -> 'plans') <> 'object'
+     or jsonb_typeof(p_settings -> 'addons') <> 'object' then
+    raise exception 'plans and addons objects are required';
   end if;
 
-  if jsonb_typeof(p_settings -> 'addons') <> 'object' then
-    raise exception 'addons object is required';
-  end if;
-
-  -- Monthly billing only. Annual billing is not approved yet.
   if jsonb_typeof(p_settings -> 'billingCycles') <> 'object'
      or nullif(
        btrim(p_settings -> 'billingCycles' ->> 'monthly'),
@@ -105,7 +177,6 @@ begin
     raise exception 'annual discount must remain unset';
   end if;
 
-  -- Validate all required plans.
   foreach v_plan_code in array array[
     'free',
     'basic',
@@ -132,15 +203,12 @@ begin
       raise exception 'plan billing is required: %', v_plan_code;
     end if;
 
-    if jsonb_typeof(v_plan -> 'limits') <> 'object' then
-      raise exception 'limits object is required for plan: %', v_plan_code;
+    if jsonb_typeof(v_plan -> 'limits') <> 'object'
+       or jsonb_typeof(v_plan -> 'features') <> 'array' then
+      raise exception 'invalid limits or features for plan %',
+        v_plan_code;
     end if;
 
-    if jsonb_typeof(v_plan -> 'features') <> 'array' then
-      raise exception 'features array is required for plan: %', v_plan_code;
-    end if;
-
-    -- Validate limits.
     foreach v_limit_code in array array[
       'stores',
       'branches',
@@ -152,10 +220,8 @@ begin
       v_limit := v_plan -> 'limits' -> v_limit_code;
 
       if v_limit is null then
-        raise exception
-          'missing limit % for plan %',
-          v_limit_code,
-          v_plan_code;
+        raise exception 'missing limit % for plan %',
+          v_limit_code, v_plan_code;
       end if;
 
       if jsonb_typeof(v_limit) = 'number' then
@@ -175,11 +241,11 @@ begin
       end if;
     end loop;
 
-    -- Monthly price must be present and valid.
+    -- Validate monthly price.
     v_price := v_plan -> 'monthlyPriceEgp';
 
     if v_price is null then
-      raise exception 'monthly price field is required for plan %',
+      raise exception 'monthly price field is required for %',
         v_plan_code;
     end if;
 
@@ -191,50 +257,34 @@ begin
       raise exception 'invalid monthly price value';
     end if;
 
-    -- Annual price must be explicitly JSON null.
-    if v_plan -> 'annualPriceEgp'
-       is distinct from 'null'::jsonb then
-      raise exception
-        'annual price must remain unset for plan %',
-        v_plan_code;
-    end if;
-
-    -- Free remains permanently free.
+    -- Plan-specific annual compatibility rules.
     if v_plan_code = 'free' then
-      if jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'number'
+      if v_plan ->> 'billing' is distinct from 'lifetime'
+         or jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'number'
          or (v_plan ->> 'monthlyPriceEgp')::numeric <> 0
-         or v_plan ->> 'billing' is distinct from 'lifetime' then
+         or jsonb_typeof(v_plan -> 'annualPriceEgp') <> 'number'
+         or (v_plan ->> 'annualPriceEgp')::numeric <> 0 then
         raise exception 'Free plan must remain lifetime and free';
       end if;
 
-      -- Free's annualPriceEgp remains zero for legacy compatibility.
-      if jsonb_typeof(v_plan -> 'annualPriceEgp') <> 'number'
-         or (v_plan ->> 'annualPriceEgp')::numeric <> 0 then
-        raise exception 'Free plan annual compatibility value must remain zero';
-      end if;
-    end if;
-
-    -- Enterprise remains custom-priced.
-    if v_plan_code = 'enterprise' then
-      if v_plan ->> 'billing' is distinct from 'custom'
-         or jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'null'
-         or jsonb_typeof(v_plan -> 'annualPriceEgp') <> 'null' then
-        raise exception 'Enterprise must remain custom-priced';
-      end if;
-    end if;
-
-    -- Paid plans: approved monthly prices only.
-    if v_plan_code in ('basic', 'professional') then
+    elsif v_plan_code in ('basic', 'professional') then
       if jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'number'
          or v_plan -> 'annualPriceEgp'
             is distinct from 'null'::jsonb then
         raise exception
-          'paid plans require a monthly price and no annual price';
+          'paid plans require a monthly price and null annual price';
+      end if;
+
+    elsif v_plan_code = 'enterprise' then
+      if v_plan ->> 'billing' is distinct from 'custom'
+         or jsonb_typeof(v_plan -> 'monthlyPriceEgp') <> 'null'
+         or v_plan -> 'annualPriceEgp'
+            is distinct from 'null'::jsonb then
+        raise exception 'Enterprise must remain custom-priced';
       end if;
     end if;
   end loop;
 
-  -- Validate required add-ons.
   foreach v_addon_code in array array[
     'extra_branch',
     'extra_user',
@@ -262,7 +312,6 @@ begin
     end if;
   end loop;
 
-  -- Lock the single settings row.
   select settings
   into v_old_settings
   from public.dokkan_platform_plan_settings
@@ -284,7 +333,6 @@ begin
   where singleton = true
   returning version into v_version;
 
-  -- Record before/after values.
   insert into public.dokkan_platform_audit_events (
     actor_id,
     action,
@@ -312,15 +360,161 @@ begin
 end;
 $function$;
 
--- 3. Keep function execution restricted to authenticated callers.
---    The function itself enforces platform-owner authorization.
-
 revoke all on function
   public.dokkan_update_platform_plan_settings(jsonb, text)
 from public, anon;
 
 grant execute on function
   public.dokkan_update_platform_plan_settings(jsonb, text)
+to authenticated;
+
+-- 4. New subscription requests must be monthly.
+-- Existing annual rows remain untouched for history and review.
+
+create or replace function public.dokkan_create_subscription_request(
+  p_plan_code text,
+  p_proof_mime_type text,
+  p_billing_cycle text,
+  p_claimed_amount_egp numeric default null
+)
+returns table (
+  request_id uuid,
+  proof_path text
+)
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_user_id uuid := auth.uid();
+  v_store_id uuid;
+  v_request_id uuid := gen_random_uuid();
+  v_extension text;
+  v_path text;
+begin
+  if v_user_id is null then
+    raise exception 'not authenticated';
+  end if;
+
+  if p_plan_code not in (
+    'basic',
+    'professional',
+    'enterprise'
+  ) then
+    raise exception 'invalid subscription plan';
+  end if;
+
+  if p_billing_cycle is distinct from 'monthly' then
+    raise exception 'only monthly subscription requests are supported';
+  end if;
+
+  if p_claimed_amount_egp is not null
+     and (
+       p_claimed_amount_egp < 0
+       or p_claimed_amount_egp > 9999999999.99
+     ) then
+    raise exception 'invalid claimed amount';
+  end if;
+
+  case p_proof_mime_type
+    when 'image/jpeg' then v_extension := 'jpg';
+    when 'image/png' then v_extension := 'png';
+    when 'image/webp' then v_extension := 'webp';
+    when 'application/pdf' then v_extension := 'pdf';
+    else
+      raise exception 'unsupported proof file type';
+  end case;
+
+  select m.store_id
+  into v_store_id
+  from public.dokkan_members as m
+  join public.dokkan_stores as s
+    on s.id = m.store_id
+  where m.user_id = v_user_id
+    and m.status = 'active'
+    and s.status = 'active'
+    and m.role = 'owner'
+  order by m.created_at
+  limit 1;
+
+  if v_store_id is null then
+    raise exception 'active store owner membership required';
+  end if;
+
+  if (
+    select count(*)
+    from public.dokkan_members as m
+    join public.dokkan_stores as s
+      on s.id = m.store_id
+    where m.user_id = v_user_id
+      and m.status = 'active'
+      and s.status = 'active'
+      and m.role = 'owner'
+  ) <> 1 then
+    raise exception 'exactly one active store is required';
+  end if;
+
+  v_path :=
+    v_store_id::text || '/' ||
+    v_request_id::text || '/' ||
+    gen_random_uuid()::text || '.' ||
+    v_extension;
+
+  insert into public.dokkan_subscription_requests (
+    id,
+    store_id,
+    requested_plan_code,
+    billing_cycle,
+    status,
+    proof_path,
+    proof_mime_type,
+    claimed_amount_egp,
+    created_by
+  )
+  values (
+    v_request_id,
+    v_store_id,
+    p_plan_code,
+    'monthly',
+    'draft',
+    v_path,
+    p_proof_mime_type,
+    p_claimed_amount_egp,
+    v_user_id
+  );
+
+  insert into public.dokkan_audit_events (
+    store_id,
+    action,
+    entity_type,
+    entity_id,
+    actor_id,
+    metadata
+  )
+  values (
+    v_store_id,
+    'create',
+    'subscription_request',
+    v_request_id,
+    v_user_id,
+    jsonb_build_object(
+      'plan_code', p_plan_code,
+      'billing_cycle', 'monthly',
+      'status', 'draft'
+    )
+  );
+
+  return query
+  select v_request_id, v_path;
+end;
+$function$;
+
+revoke all on function
+  public.dokkan_create_subscription_request(text, text, text, numeric)
+from public, anon;
+
+grant execute on function
+  public.dokkan_create_subscription_request(text, text, text, numeric)
 to authenticated;
 
 commit;
