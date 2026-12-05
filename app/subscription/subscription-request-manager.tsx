@@ -1,4 +1,3 @@
-
 'use client'
 
 import {
@@ -271,7 +270,7 @@ export default function SubscriptionRequestManager({
     setFile(null)
     setErrorMessage('')
     setSuccessMessage(
-      'تم تحميل المسودة. اختر ملف الإثبات لإكمال الطلب.'
+      'تم تحميل المسودة. اختر ملف الإثبات لإكمال الإرسال.'
     )
 
     window.scrollTo({
@@ -427,8 +426,8 @@ export default function SubscriptionRequestManager({
                     }}
                     className={`rounded-2xl border p-4 text-right transition ${
                       active
-                        ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100'
-                        : 'border-slate-200 bg-white hover:border-blue-300'
+                        ? 'border-teal-600 bg-teal-50 ring-2 ring-teal-100'
+                        : 'border-slate-200 bg-white hover:border-teal-300'
                     } disabled:cursor-not-allowed disabled:opacity-60`}
                   >
                     <span className="flex items-center justify-between gap-2">
@@ -439,7 +438,7 @@ export default function SubscriptionRequestManager({
                       <span
                         className={`flex size-5 items-center justify-center rounded-full border text-xs ${
                           active
-                            ? 'border-blue-600 bg-blue-600 text-white'
+                            ? 'border-teal-600 bg-teal-700 text-white'
                             : 'border-slate-300'
                         }`}
                       >
@@ -497,7 +496,7 @@ export default function SubscriptionRequestManager({
                   setAmount(event.target.value)
                 }
                 placeholder="اكتب المبلغ"
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
+                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 disabled:bg-slate-100"
               />
             </label>
 
@@ -512,7 +511,7 @@ export default function SubscriptionRequestManager({
                 required
                 disabled={busy}
                 onChange={handleFileChange}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm file:ml-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-bold file:text-blue-700"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm file:ml-3 file:rounded-lg file:border-0 file:bg-teal-50 file:px-3 file:py-2 file:font-bold file:text-teal-700"
               />
 
               <span className="text-xs text-slate-500">
@@ -562,7 +561,7 @@ export default function SubscriptionRequestManager({
           <button
             type="submit"
             disabled={busy}
-            className="rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-extrabold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-xl bg-teal-700 px-5 py-3.5 text-sm font-extrabold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {busy
               ? 'جارٍ إرسال الطلب...'
@@ -700,7 +699,7 @@ export default function SubscriptionRequestManager({
                       onClick={() =>
                         handleResumeDraft(request)
                       }
-                      className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                      className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-50"
                     >
                       استكمال هذه المسودة
                     </button>
