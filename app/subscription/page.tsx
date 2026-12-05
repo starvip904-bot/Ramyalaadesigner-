@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 
 import SubscriptionRequestManager from './subscription-request-manager'
 import SubscriptionUpgradeManager from './subscription-upgrade-manager'
+import SubscriptionRequestHistory from './subscription-request-history'
 
 import { SubscriptionHero } from '@/components/subscription-plans'
 import { getPublicSubscriptionPlanCatalogAction } from '@/app/actions/platform-plan-settings'
@@ -90,33 +91,32 @@ export default async function SubscriptionPage() {
     ? await getPublicSubscriptionPlanCatalogAction()
     : null
 
-  let upgradeRequest:
+  const subscriptionRequests =
+    isEligibleForUpgrade
+      ? await getMySubscriptionRequestsAction()
+      : []
+
+  const existingUpgrade = subscriptionRequests.find(
+    (request) =>
+      request.request_type === 'upgrade' &&
+      (request.status === 'draft' ||
+        request.status === 'pending')
+  )
+
+  const upgradeRequest:
     | Parameters<typeof SubscriptionUpgradeManager>[0]['existingRequest']
-    = null
-
-  if (isEligibleForUpgrade) {
-    const requests = await getMySubscriptionRequestsAction()
-
-    const existing = requests.find(
-      (request) =>
-        request.request_type === 'upgrade' &&
-        (request.status === 'draft' ||
-          request.status === 'pending')
-    )
-
-    if (existing) {
-      upgradeRequest = {
-        id: existing.id,
-        status: existing.status as 'draft' | 'pending',
-        proof_mime_type: existing.proof_mime_type,
-        billing_cycle: existing.billing_cycle,
-        current_plan_code: existing.current_plan_code,
-        target_plan_price_egp: existing.target_plan_price_egp,
-        upgrade_credit_egp: existing.upgrade_credit_egp,
-        amount_due_egp: existing.amount_due_egp,
-      }
-    }
-  }
+    = existingUpgrade
+      ? {
+          id: existingUpgrade.id,
+          status: existingUpgrade.status as 'draft' | 'pending',
+          proof_mime_type: existingUpgrade.proof_mime_type,
+          billing_cycle: existingUpgrade.billing_cycle,
+          current_plan_code: existingUpgrade.current_plan_code,
+          target_plan_price_egp: existingUpgrade.target_plan_price_egp,
+          upgrade_credit_egp: existingUpgrade.upgrade_credit_egp,
+          amount_due_egp: existingUpgrade.amount_due_egp,
+        }
+      : null
 
   return (
     <main
@@ -210,11 +210,17 @@ export default async function SubscriptionPage() {
 
         {isOwner && catalog ? (
           isEligibleForUpgrade ? (
-            <SubscriptionUpgradeManager
-              currentPlanCode={planCode}
-              catalog={catalog}
-              existingRequest={upgradeRequest}
-            />
+            <>
+              <SubscriptionUpgradeManager
+                currentPlanCode={planCode}
+                catalog={catalog}
+                existingRequest={upgradeRequest}
+              />
+
+              <SubscriptionRequestHistory
+                requests={subscriptionRequests}
+              />
+            </>
           ) : (
             <SubscriptionRequestManager
               storeName={context.storeName}
