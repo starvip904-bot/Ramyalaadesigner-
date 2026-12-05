@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -30,6 +29,7 @@ type Employee = {
   role: string
   status: 'active' | 'inactive'
   branch_id: string | null
+  branch_ids?: string[]
   created_at: string
   updated_at: string
 }
@@ -184,6 +184,14 @@ function getMonthLabel(month: string) {
   })
 }
 
+function getEmployeeBranchIds(employee: Employee) {
+  if (Array.isArray(employee.branch_ids)) {
+    return employee.branch_ids
+  }
+
+  return employee.branch_id ? [employee.branch_id] : []
+}
+
 export default function EmployeeMonthlyAttendancePanel({
   employees,
   branches,
@@ -211,14 +219,16 @@ export default function EmployeeMonthlyAttendancePanel({
     [branches]
   )
 
-  // النظام الحالي يربط الموظف بفرع واحد فقط.
+  // يظهر الموظف في كل فرع نشط تم تعيينه له.
+  // نحتفظ بالتوافق مع البيانات القديمة التي تستخدم branch_id فقط.
   const branchEmployees = useMemo(
     () =>
-      employees.filter(
-        (employee) =>
-          employee.status === 'active' &&
-          employee.branch_id === branchId
-      ),
+      employees.filter((employee) => {
+        if (employee.status !== 'active' || !branchId) return false
+
+        const assignedBranchIds = getEmployeeBranchIds(employee)
+        return assignedBranchIds.includes(branchId)
+      }),
     [employees, branchId]
   )
 
@@ -314,7 +324,14 @@ export default function EmployeeMonthlyAttendancePanel({
     event: React.FormEvent<HTMLFormElement>
   ) {
     event.preventDefault()
-    if (!editor) return
+    if (!editor || !branchId) return
+
+    if (editor.record && editor.record.branch_id !== branchId) {
+      setError(
+        'هذا الموظف لديه تسجيل حضور محفوظ بالفعل في فرع آخر في نفس اليوم. لا يمكن تسجيل حضور ثانٍ.'
+      )
+      return
+    }
 
     if (editor.record && changeReason.trim().length < 3) {
       setError('اكتب سبب تعديل السجل (3 أحرف على الأقل)')
@@ -504,6 +521,12 @@ export default function EmployeeMonthlyAttendancePanel({
         </div>
       </div>
 
+      <div className="attendance-no-print rounded-xl border border-teal-200 bg-teal-50 p-3 text-sm leading-6 text-teal-800">
+        يمكن أن يظهر الموظف في أكثر من فرع حسب تعييناته، لكن تسجيل الحضور
+        اليومي واحد فقط لكل موظف. إذا تم تسجيل حضوره في فرع، فلن يمكن تسجيل
+        حضور آخر له في فرع مختلف في نفس اليوم.
+      </div>
+
       {error && !editor && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">
           {error}
@@ -521,7 +544,7 @@ export default function EmployeeMonthlyAttendancePanel({
           <CalendarDays className="mx-auto mb-3 text-slate-400" size={36} />
           <p className="font-bold">اختر الفرع لعرض سجل الحضور</p>
           <p className="mt-2 text-sm text-slate-500">
-            يجب ربط الموظف بفرع قبل تسجيل حضوره
+            سيظهر الموظفون النشطون المعيّنون للفرع الذي تختاره
           </p>
         </div>
       ) : (
@@ -567,7 +590,7 @@ export default function EmployeeMonthlyAttendancePanel({
             </div>
           ) : branchEmployees.length === 0 ? (
             <div className="rounded-2xl border bg-white p-10 text-center text-slate-500">
-              لا يوجد موظفون نشطون مربوطون بهذا الفرع
+              لا يوجد موظفون نشطون معيّنون لهذا الفرع
             </div>
           ) : (
             <div className="space-y-4">
@@ -775,6 +798,11 @@ export default function EmployeeMonthlyAttendancePanel({
                 وسيتم تسجيل العملية في سجل المراجعة.
               </div>
             )}
+
+            <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs leading-6 text-teal-800">
+              يتم حفظ التسجيل على الفرع المحدد حاليًا فقط. لا يمكن تسجيل
+              حضور ثانٍ للموظف في فرع آخر في نفس اليوم.
+            </div>
 
             <div className="space-y-2">
               <label className="block text-sm font-bold">حالة اليوم</label>
