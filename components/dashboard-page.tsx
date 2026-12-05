@@ -1,20 +1,450 @@
-import { BarChart3, Boxes, CircleDollarSign, Package, ShoppingCart } from 'lucide-react'
+import SalesPage from '@/components/sales-page'
+import ReturnsManagementPage from '@/components/returns-management-page'
+import InventoryCountsPage from '@/components/inventory-counts-page'
+import SupplierStatementPage from '@/components/supplier-statement-page'
+import StoreSectionPinPrompt from '@/components/store-section-pin-prompt'
+import { notFound } from 'next/navigation'
+import DokkanApp from '@/components/dokkan-app'
+import DashboardPage from '@/components/dashboard-page'
+import StoresPage from '@/components/stores-page'
+import ProductInventoryPage from '@/components/product-inventory-page'
+import InventoryThresholdsPanel from '@/components/inventory-thresholds-panel'
+import InventoryTransfersPage from '@/components/inventory-transfers-page'
+import Phase1ManagementPage from '@/components/phase1-management-page'
+import SettingsManagementPage from '@/components/settings-management-page'
+import PurchasesPage from '@/components/purchases-page'
+import PosPage from '@/components/pos-page'
+import EmployeesManagementPage from '@/components/employees-management-page'
+import ExpensesPage from '@/components/expenses-page'
+import ReportsPage from '@/components/reports-page'
 
-type DashboardData = {
-  displayName: string | null
-  role: string | null
-  storeName: string | null
-  salesTotal: number
-  salesCount: number
-  expensesTotal: number
-  inventoryUnits: number
-  lowStockCount: number
-  salesByDay: Array<{ label: string; total: number }>
-  topProducts: Array<{ name: string; quantity: number; total: number }>
+import { requireRedaContext } from '@/lib/reda-scope'
+import { requireStoreSectionPin } from '@/lib/store-section-pin'
+
+import { getDashboardData } from '@/lib/dashboard-repository'
+import { getEmployeesPageData } from '@/lib/employees-repository'
+import { getExpensesPageData } from '@/lib/expenses-repository'
+import { getReportsPageData } from '@/lib/reports-repository'
+import { getReturnsPageData } from '@/lib/returns-repository'
+import { getInventoryCountsPageData } from '@/lib/inventory-counts-repository'
+import { listInventoryAlertThresholds } from '@/lib/inventory-thresholds-repository'
+import { getInventoryTransfersPageData } from '@/lib/inventory-transfers-repository'
+
+import {
+  getDokkanStoreSettings,
+  listDokkanAuditEvents,
+  listDokkanCustomers,
+  listDokkanProductInventory,
+  listDokkanPosCatalog,
+  listDokkanStores,
+  listDokkanSuppliers,
+  listDokkanPurchases,
+  listDokkanPurchaseCatalog,
+} from '@/lib/dokkan-repository'
+
+const valid = [
+  'dashboard',
+  'stores',
+  'products',
+  'inventory',
+  'inventory-counts',
+  'pos',
+  'sales',
+  'purchases',
+  'suppliers',
+  'transfers',
+  'returns',
+  'customers',
+  'expenses',
+  'reports',
+  'employees',
+  'audit-log',
+  'settings',
+]
+
+const PIN_PROTECTED_SECTIONS = [
+  'products',
+  'inventory',
+  'inventory-counts',
+  'transfers',
+  'reports',
+]
+
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ slug: string[] }>
+}) {
+  const { slug } = await params
+  const type = slug?.[0]
+
+  if (!type || !valid.includes(type)) {
+    notFound()
+  }
+
+  const reda = await requireRedaContext()
+
+  if (PIN_PROTECTED_SECTIONS.includes(type)) {
+    try {
+      await requireStoreSectionPin(reda)
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === 'STORE_SECTION_PIN_REQUIRED'
+      ) {
+        const user = {
+          displayName:
+            reda.membership.display_name ||
+            reda.user.user_metadata?.display_name ||
+            reda.user.email ||
+            'مستخدم',
+          role: reda.membership.role || null,
+          storeName: reda.storeName,
+        }
+
+        return (
+          <DokkanApp
+            type={type}
+            user={user}
+            content={<StoreSectionPinPrompt />}
+          />
+        )
+      }
+
+      throw error
+    }
+  }
+
+  const user = {
+    displayName:
+      reda.membership.display_name ||
+      reda.user.user_metadata?.display_name ||
+      reda.user.email ||
+      'مستخدم',
+    role: reda.membership.role || null,
+    storeName: reda.storeName,
+  }
+
+  if (type === 'suppliers' && slug[1]) {
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={<SupplierStatementPage supplierId={slug[1]} />}
+      />
+    )
+  }
+
+  if (type === 'dashboard') {
+    const data = await getDashboardData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={<DashboardPage data={data} />}
+      />
+    )
+  }
+
+  if (type === 'transfers') {
+    const data = await getInventoryTransfersPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <InventoryTransfersPage
+            role={data.role}
+            branches={data.branches}
+            products={data.products}
+            movements={data.movements}
+            transfers={data.transfers}
+          />
+        }
+      />
+    )
+  }
+
+  if (type === 'returns') {
+    const data = await getReturnsPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <ReturnsManagementPage
+            sales={data.sales}
+            returns={data.returns}
+            userRole={reda.membership.role ?? null}
+            exchangeProducts={data.exchangeProducts}
+            exchangeSettlements={data.exchangeSettlements}
+          />
+        }
+      />
+    )
+  }
+
+  if (type === 'stores') {
+    const stores = await listDokkanStores()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <StoresPage
+            initialStores={(stores ?? []).map((store) => ({
+              ...store,
+              dokkan_branches: Array.isArray(store.dokkan_branches)
+                ? store.dokkan_branches
+                : [],
+            }))}
+          />
+        }
+      />
+    )
+  }
+
+  if (type === 'employees') {
+    const data = await getEmployeesPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <EmployeesManagementPage
+            storeId={data.storeId}
+            initialEmployees={data.employees}
+            branches={data.branches}
+            isManager={reda.membership.role === 'manager'}
+          />
+        }
+      />
+    )
+  }
+
+  if (type === 'expenses') {
+    const data = await getExpensesPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <ExpensesPage
+            branches={data.branches}
+            initialExpenses={data.expenses}
+          />
+        }
+      />
+    )
+  }
+
+  if (type === 'reports') {
+    const data = await getReportsPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={<ReportsPage {...data} />}
+      />
+    )
+  }
+
+  if (type === 'products' || type === 'inventory') {
+    const storeId = reda.storeId
+
+    if (type === 'inventory') {
+      const [data, thresholds] = await Promise.all([
+        listDokkanProductInventory(storeId),
+        listInventoryAlertThresholds(),
+      ])
+
+      return (
+        <DokkanApp
+          type={type}
+          user={user}
+          content={
+            <div className="space-y-5">
+              <InventoryThresholdsPanel
+                storeId={storeId}
+                role={reda.membership.role ?? null}
+                products={data.products}
+                branches={data.branches}
+                movements={data.movements}
+                thresholds={thresholds}
+              />
+
+              <ProductInventoryPage
+                mode={type}
+                initialData={data}
+                storeIds={[storeId]}
+              />
+            </div>
+          }
+        />
+      )
+    }
+
+    const data = await listDokkanProductInventory(storeId)
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <ProductInventoryPage
+            mode={type}
+            initialData={data}
+            storeIds={[storeId]}
+          />
+        }
+      />
+    )
+  }
+
+  if (type === 'inventory-counts') {
+    const data = await getInventoryCountsPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <InventoryCountsPage
+            storeId={data.storeId}
+            counts={data.counts}
+            branches={data.branches}
+            products={data.products}
+            canApprove={data.canApprove}
+          />
+        }
+      />
+    )
+  }
+
+  if (type === 'pos') {
+    const storeId = reda.storeId
+
+    const [data, customers, settings] = await Promise.all([
+      listDokkanPosCatalog(storeId),
+      listDokkanCustomers(storeId),
+      getDokkanStoreSettings(storeId),
+    ])
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <PosPage
+            initialData={{
+              ...data,
+              customers,
+            }}
+            taxEnabled={Boolean(settings?.tax_enabled)}
+            taxRate={Number(settings?.tax_rate ?? 0)}
+          />
+        }
+      />
+    )
+  }
+
+  if (
+    type === 'customers' ||
+    type === 'suppliers' ||
+    type === 'settings' ||
+    type === 'audit-log'
+  ) {
+    const storeId = reda.storeId
+
+    const [customers, suppliers, settings, audit] = await Promise.all([
+      type === 'customers'
+        ? listDokkanCustomers(storeId)
+        : Promise.resolve([]),
+
+      type === 'suppliers'
+        ? listDokkanSuppliers(storeId)
+        : Promise.resolve([]),
+
+      type === 'settings'
+        ? getDokkanStoreSettings(storeId)
+        : Promise.resolve(null),
+
+      type === 'audit-log'
+        ? listDokkanAuditEvents(storeId)
+        : Promise.resolve([]),
+    ])
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          type === 'settings' ? (
+            <SettingsManagementPage
+              storeId={storeId}
+              initial={settings}
+            />
+          ) : (
+            <Phase1ManagementPage
+              type={type}
+              storeId={storeId}
+              initialCustomers={customers}
+              initialSuppliers={suppliers}
+              initialSettings={settings}
+              initialAudit={audit}
+            />
+          )
+        }
+      />
+    )
+  }
+
+  if (type === 'sales') {
+    const data = await getReturnsPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={<SalesPage initialSales={data.sales} />}
+      />
+    )
+  }
+
+  if (type === 'purchases') {
+    const storeId = reda.storeId
+
+    const [purchases, catalog] = await Promise.all([
+      listDokkanPurchases(storeId),
+      listDokkanPurchaseCatalog(storeId),
+    ])
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <PurchasesPage
+            storeId={storeId}
+            initialPurchases={purchases}
+            catalog={catalog}
+          />
+        }
+      />
+    )
+  }
+
+  return (
+    <DokkanApp
+      type={type}
+      user={user}
+    />
+  )
 }
-const money = (value: number) => `${value.toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج.م`
-const roleLabel: Record<string, string> = { owner: 'مالك المتجر', manager: 'مدير', cashier: 'كاشير', stock_manager: 'مدير المخزون' }
-
-function Stat({ label, value, icon: Icon, empty }: { label: string; value: string; icon: typeof CircleDollarSign; empty?: boolean }) { return <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5"><div className="flex size-11 items-center justify-center rounded-xl bg-[#eaf2ff] text-[#2563eb]"><Icon /></div><p className="mt-5 text-sm text-[#64748b]">{label}</p><p className="mt-1 text-2xl font-extrabold tracking-tight">{value}</p>{empty && <p className="mt-1 text-xs text-[#94a3b8]">لا توجد بيانات فعلية حتى الآن</p>}</div> }
-
-export default function DashboardPage({ data }: { data: DashboardData }) { const emptySales = data.salesCount === 0; const maxDay = Math.max(...data.salesByDay.map((day) => day.total), 1); return <div className="space-y-6"><div className="flex flex-col gap-2"><p className="text-sm text-[#64748b]">{data.displayName ? `مرحبًا، ${data.displayName}` : 'مرحبًا'}</p><h2 className="text-2xl font-extrabold">ملخص {data.storeName || 'المتجر'}</h2><p className="text-sm text-[#94a3b8]">{data.role ? roleLabel[data.role] || data.role : 'لم يتم حفظ اسم الدور بعد'} · الأرقام من Supabase فقط</p></div><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Stat label="إجمالي المبيعات" value={money(data.salesTotal)} icon={CircleDollarSign} empty={emptySales} /><Stat label="عدد الفواتير" value={data.salesCount.toLocaleString('ar-EG')} icon={ShoppingCart} empty={emptySales} /><Stat label="إجمالي المصروفات" value={money(data.expensesTotal)} icon={BarChart3} empty={data.expensesTotal === 0} /><Stat label="وحدات المخزون" value={data.inventoryUnits.toLocaleString('ar-EG')} icon={Boxes} empty={data.inventoryUnits === 0} /></div><div className="grid gap-6 xl:grid-cols-[1.45fr_1fr]"><section className="rounded-2xl border border-[#e2e8f0] bg-white p-5"><h3 className="font-extrabold">المبيعات خلال آخر 7 أيام</h3><p className="mt-1 text-xs text-[#94a3b8]">من فواتير البيع المحفوظة فعليًا</p>{emptySales ? <div className="flex h-52 items-center justify-center text-sm text-[#94a3b8]">لا توجد مبيعات حتى الآن</div> : <div className="mt-7 flex h-52 items-end justify-between gap-2">{data.salesByDay.map((day) => <div key={day.label} className="flex h-full flex-1 flex-col items-center justify-end gap-2"><div className="w-full max-w-10 rounded-t-lg bg-[#2563eb]" style={{ height: `${Math.max((day.total / maxDay) * 100, day.total ? 8 : 0)}%` }} /><span className="text-[10px] text-[#94a3b8]">{day.label}</span></div>)}</div>}</section><section className="rounded-2xl border border-[#e2e8f0] bg-white p-5"><h3 className="font-extrabold">الأكثر مبيعًا</h3>{data.topProducts.length === 0 ? <div className="flex h-52 items-center justify-center text-sm text-[#94a3b8]">لا توجد مبيعات حتى الآن</div> : <div className="mt-5 space-y-4">{data.topProducts.map((product) => <div key={product.name} className="flex items-center justify-between gap-3"><div className="flex items-center gap-3"><div className="flex size-10 items-center justify-center rounded-xl bg-[#f1f5f9] text-[#2563eb]"><Package size={18} /></div><div><p className="text-sm font-bold">{product.name}</p><p className="text-xs text-[#94a3b8]">{product.quantity.toLocaleString('ar-EG')} قطعة</p></div></div><span className="text-sm font-extrabold">{money(product.total)}</span></div>)}</div>}</section></div><section className="rounded-2xl border border-[#e2e8f0] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-extrabold">تنبيه المخزون</h3><p className="mt-1 text-xs text-[#94a3b8]">حسب أرصدة الفروع الحالية</p></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${data.lowStockCount ? 'bg-[#fff2df] text-[#ae6a0b]' : 'bg-[#e4f4ef] text-[#2563eb]'}`}>{data.lowStockCount.toLocaleString('ar-EG')} أصناف</span></div>{!data.lowStockCount && <p className="mt-5 text-sm text-[#94a3b8]">لا توجد أصناف منخفضة المخزون.</p>}</section></div> }
