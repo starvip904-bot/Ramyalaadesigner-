@@ -1,21 +1,20 @@
 
 import { redirect } from 'next/navigation'
-import {
-  PlanGrid,
-  SubscriptionHero,
-} from '@/components/subscription-plans'
-import { requireRedaContext } from '@/lib/reda-scope'
+
+import SubscriptionRequestManager from './subscription-request-manager'
+import { SubscriptionHero } from '@/components/subscription-plans'
+import { getPublicSubscriptionPlanCatalogAction } from '@/app/actions/platform-plan-settings'
+import { requireSubscriptionStoreContext } from '@/lib/tenant-context'
 
 export const metadata = {
   title: 'اشتراكي | DOKKAN',
-  description: 'إدارة خطة اشتراك متجرك.',
+  description: 'إدارة خطة اشتراك متجرك وطلبات الاشتراك.',
 }
 
 const planNames: Record<string, string> = {
-  free: 'Free المجانية',
-  starter: 'Starter',
-  pro: 'Pro',
-  business: 'Business',
+  free: 'Free المجانية الدائمة',
+  basic: 'Basic',
+  professional: 'Professional',
   enterprise: 'Enterprise',
 }
 
@@ -31,9 +30,13 @@ function formatDate(value: string | null) {
 }
 
 export default async function SubscriptionPage() {
-  const context = await requireRedaContext().catch(() => null)
+  const context = await requireSubscriptionStoreContext().catch(
+    () => null
+  )
 
-  if (!context) redirect('/login')
+  if (!context) {
+    redirect('/login')
+  }
 
   const { data: store, error } = await context.supabase
     .from('dokkan_stores')
@@ -47,10 +50,10 @@ export default async function SubscriptionPage() {
     .single()
 
   if (error || !store) {
-    throw new Error('تعذر تحميل بيانات اشتراك المتجر')
+    throw new Error('تعذر تحميل بيانات اشتراك المتجر.')
   }
 
-  const planCode = store.plan_code?.toLowerCase() ?? ''
+  const planCode = store.plan_code?.toLowerCase() ?? 'free'
   const planName = planNames[planCode] ?? 'خطة غير محددة'
 
   const statusLabels: Record<string, string> = {
@@ -59,6 +62,7 @@ export default async function SubscriptionPage() {
     cancelled: 'ملغاة',
     expired: 'منتهية',
     pending: 'قيد الانتظار',
+    pending_payment: 'في انتظار الدفع',
   }
 
   const status =
@@ -69,6 +73,12 @@ export default async function SubscriptionPage() {
     planCode === 'free' &&
     store.subscription_status === 'active' &&
     !store.subscription_ends_at
+
+  const isOwner = context.membership.role === 'owner'
+
+  const catalog = isOwner
+    ? await getPublicSubscriptionPlanCatalogAction()
+    : null
 
   return (
     <main
@@ -86,7 +96,7 @@ export default async function SubscriptionPage() {
           </h1>
 
           <p className="mt-2 text-sm text-slate-500">
-            بيانات الاشتراك الفعلية المسجلة لمتجرك.
+            إدارة الاشتراك ومتابعة طلبات الدفع الخاصة بمتجرك.
           </p>
         </header>
 
@@ -100,7 +110,7 @@ export default async function SubscriptionPage() {
           description={
             isPermanentFree
               ? 'تستفيد من خطة Dokkan Free دون رسوم اشتراك ودون تاريخ انتهاء. لن يتم تفعيل أي خطة مدفوعة تلقائيًا.'
-              : 'تعرض هذه الصفحة حالة الخطة المسجلة حاليًا في قاعدة البيانات.'
+              : 'يمكنك متابعة حالة اشتراكك وتقديم طلب للانتقال إلى خطة مدفوعة من خلال نظام التحويل والمراجعة اليدوية.'
           }
         />
 
@@ -152,26 +162,31 @@ export default async function SubscriptionPage() {
             </p>
           )}
 
-          <p className="mt-5 text-sm text-slate-500">
-            الدفع الإلكتروني وتغيير الخطط المدفوعة غير مفعّلين
-            حاليًا.
-          </p>
+          {context.isPendingPayment && (
+            <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold leading-7 text-amber-800">
+              متجرك في انتظار استكمال طلب الاشتراك ومراجعة إثبات الدفع.
+              يمكنك استكمال الطلب من القسم الموجود أسفل الصفحة.
+            </p>
+          )}
         </section>
 
-        <section>
-          <div className="mb-4">
-            <h2 className="text-xl font-extrabold">
-              الخطط المتاحة
+        {isOwner && catalog ? (
+          <SubscriptionRequestManager
+            storeName={context.storeName}
+            catalog={catalog}
+          />
+        ) : (
+          <section className="rounded-2xl border border-slate-200 bg-white p-6">
+            <h2 className="text-lg font-extrabold">
+              طلبات الاشتراك
             </h2>
 
-            <p className="mt-1 text-sm text-slate-500">
-              يمكنك الاطلاع على الخطط. اختيار خطة مدفوعة لا
-              يغيّر اشتراكك حاليًا.
+            <p className="mt-2 text-sm leading-7 text-slate-500">
+              تقديم طلبات الاشتراك ورفع إثباتات الدفع متاح لصاحب المتجر فقط.
+              يمكنك التواصل مع صاحب المتجر لمتابعة حالة الاشتراك.
             </p>
-          </div>
-
-          <PlanGrid currentPlan={planCode} />
-        </section>
+          </section>
+        )}
       </div>
     </main>
   )
