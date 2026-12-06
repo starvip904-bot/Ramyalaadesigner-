@@ -135,6 +135,7 @@ function paymentMethod(value?: string | null) {
     cash: 'نقدي',
     card: 'بطاقة',
     transfer: 'تحويل',
+    wallet: 'محفظة',
   }
 
   return value ? methods[value] ?? value : 'غير محدد'
@@ -293,13 +294,13 @@ export default function CustomerProfilePage({
         <SummaryCard
           title="عدد الفواتير"
           value={number(summary.invoiceCount)}
-          description="الفواتير المسجلة لهذا العميل"
+          description="جميع الفواتير المسجلة للعميل"
         />
 
         <SummaryCard
-          title="إجمالي المشتريات"
+          title="صافي المشتريات"
           value={money(summary.purchaseTotal)}
-          description="إجمالي قيمة فواتير العميل"
+          description="بعد خصم المبالغ المستردة فعليًا"
         />
 
         <SummaryCard
@@ -311,7 +312,7 @@ export default function CustomerProfilePage({
         <SummaryCard
           title="إجمالي المبالغ المستردة"
           value={money(summary.refundedTotal)}
-          description="المبالغ المسجلة في عمليات الاسترداد"
+          description="المبالغ المستردة والمسجلة فعليًا"
         />
       </section>
 
@@ -483,7 +484,7 @@ export default function CustomerProfilePage({
                   </div>
 
                   <div className="text-left">
-                    <p className="text-xs text-[#81939c]">المبلغ المسترد</p>
+                    <p className="text-xs text-[#81939c]">المبلغ المسترد فعليًا</p>
                     <p className="mt-1 font-extrabold text-[#0f766e]">
                       {money(record.refund_amount)}
                     </p>
@@ -563,9 +564,10 @@ export default function CustomerProfilePage({
       </section>
 
       <div className="rounded-2xl border border-[#dcefeb] bg-[#f2faf7] p-4 text-sm leading-7 text-[#54716e]">
-        هذا الملف يعرض سجل المشتريات والمرتجعات فقط. لا ينشئ مديونية
-        على العميل ولا يسمح بدفعات لاحقة أو تقسيم قيمة الفاتورة.
-        الدفع يتم كاملًا عند إتمام عملية البيع.
+        صافي المشتريات يساوي إجمالي قيمة الفواتير بعد خصم المبالغ المستردة
+        فعليًا. عمليات الاستبدال التي لا ينتج عنها استرداد مالي لا تخصم
+        من صافي المشتريات. هذا الملف لا ينشئ مديونية على العميل ولا يسمح
+        بدفعات لاحقة أو تقسيم قيمة الفاتورة؛ الدفع يتم كاملًا عند إتمام البيع.
       </div>
     </main>
   )
