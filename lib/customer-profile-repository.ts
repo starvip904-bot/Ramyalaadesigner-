@@ -1,8 +1,10 @@
-
 import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
 import { createAdminClient } from '@/lib/supabase/admin'
+
+const PAGE_SIZE = 1000
+const RETURN_BATCH_SIZE = 400
 
 function normalizeOne<T>(
   value: T | T[] | null | undefined
@@ -56,6 +58,33 @@ type CustomerReturnRecord = {
   dokkan_sale_return_exchange_items: CustomerExchangeItem[]
 }
 
+type SaleRow = {
+  id: string
+  store_id: string
+  branch_id: string
+  subtotal: number | string | null
+  discount: number | string | null
+  tax_enabled: boolean | null
+  tax_rate: number | string | null
+  tax_amount: number | string | null
+  total: number | string | null
+  amount_paid: number | string | null
+  remaining: number | string | null
+  payment_method: string | null
+  status: string | null
+  notes: string | null
+  created_at: string
+  dokkan_branches: unknown
+  dokkan_sale_items: Array<{
+    id: string
+    product_variant_id: string
+    quantity: number | string
+    unit_price: number | string
+    discount: number | string | null
+    dokkan_product_variants: unknown
+  }>
+}
+
 /**
  * المبلغ المسترد فعليًا:
  * - الاسترجاع العادي: refund_amount.
@@ -72,6 +101,178 @@ function getActualRefundAmount(record: CustomerReturnRecord): number {
   }
 
   return Math.max(0, Number(record.refund_amount ?? 0))
+}
+
+/**
+ * تحميل جميع صفحات النتائج بدل الاكتفاء بأول 1000 سجل.
+ */
+async function loadCustomerSales(
+  admin: ReturnType<typeof createAdminClient>,
+  storeId: string,
+  customerId: string,
+  allowedBranchIds: string[] | null
+): Promise<SaleRow[]> {
+  const allSales: SaleRow[] = []
+  let offset = 0
+
+  while (true) {
+    let query = admin
+      .from('dokkan_sales')
+      .select(`
+        id,
+        store_id,
+        branch_id,
+        subtotal,
+        discount,
+        tax_enabled,
+        tax_rate,
+        tax_amount,
+        total,
+        amount_paid,
+        remaining,
+        payment_method,
+        status,
+        notes,
+        created_at,
+        dokkan_branches(name),
+        dokkan_sale_items(
+          id,
+          product_variant_id,
+          quantity,
+          unit_price,
+          discount,
+          dokkan_product_variants(
+            sku,
+            size,
+            color,
+            dokkan_products(name)
+          )
+        )
+      `)
+      .eq('store_id', storeId)
+      .eq('customer_id', customerId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + PAGE_SIZE - 1)
+
+    if (allowedBranchIds) {
+      query = query.in('branch_id', allowedBranchIds)
+    }
+
+    const { data, error } = await query
+
+    if (error) {
+      console.error(
+        '[Customer Profile] Sales query failed:',
+        error
+      )
+      throw new Error('تعذر تحميل فواتير العميل')
+    }
+
+    const page = (data ?? []) as unknown as SaleRow[]
+    allSales.push(...page)
+
+    if (page.length < PAGE_SIZE) {
+      break
+    }
+
+    offset += PAGE_SIZE
+  }
+
+  return allSales
+}
+
+/**
+ * تحميل جميع المرتجعات على دفعات من أرقام الفواتير،
+ * مع تحميل كل صفحات كل دفعة.
+ */
+async function loadCustomerReturns(
+  admin: ReturnType<typeof createAdminClient>,
+  storeId: string,
+  saleIds: string[]
+): Promise<CustomerReturnRecord[]> {
+  const allReturns: CustomerReturnRecord[] = []
+
+  for (
+    let batchStart = 0;
+    batchStart < saleIds.length;
+    batchStart += RETURN_BATCH_SIZE
+  ) {
+    const saleIdBatch = saleIds.slice(
+      batchStart,
+      batchStart + RETURN_BATCH_SIZE
+    )
+
+    let offset = 0
+
+    while (true) {
+      const { data, error } = await admin
+        .from('dokkan_sale_returns')
+        .select(`
+          id,
+          sale_id,
+          branch_id,
+          return_type,
+          refund_amount,
+          applied_to_balance,
+          refund_method,
+          exchange_difference,
+          exchange_payment_method,
+          exchange_difference_direction,
+          notes,
+          created_at,
+          dokkan_sale_return_items(
+            product_variant_id,
+            quantity,
+            amount,
+            item_condition,
+            dokkan_product_variants(
+              sku,
+              size,
+              color,
+              dokkan_products(name)
+            )
+          ),
+          dokkan_sale_return_exchange_items(
+            id,
+            product_variant_id,
+            quantity,
+            unit_price,
+            amount,
+            dokkan_product_variants(
+              sku,
+              size,
+              color,
+              dokkan_products(name)
+            )
+          )
+        `)
+        .eq('store_id', storeId)
+        .in('sale_id', saleIdBatch)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1)
+
+      if (error) {
+        console.error(
+          '[Customer Profile] Returns query failed:',
+          error
+        )
+        throw new Error('تعذر تحميل مرتجعات العميل')
+      }
+
+      const page = (data ?? []) as unknown as CustomerReturnRecord[]
+      allReturns.push(...page)
+
+      if (page.length < PAGE_SIZE) {
+        break
+      }
+
+      offset += PAGE_SIZE
+    }
+  }
+
+  return allReturns
 }
 
 export async function getCustomerProfileData(customerId: string) {
@@ -170,74 +371,33 @@ export async function getCustomerProfileData(customerId: string) {
     }
   }
 
-  // تحميل فواتير العميل من المتجر الحالي فقط.
-  let salesQuery = admin
-    .from('dokkan_sales')
-    .select(`
-      id,
-      store_id,
-      branch_id,
-      subtotal,
-      discount,
-      tax_enabled,
-      tax_rate,
-      tax_amount,
-      total,
-      amount_paid,
-      remaining,
-      payment_method,
-      status,
-      notes,
-      created_at,
-      dokkan_branches(name),
-      dokkan_sale_items(
-        id,
-        product_variant_id,
-        quantity,
-        unit_price,
-        discount,
-        dokkan_product_variants(
-          sku,
-          size,
-          color,
-          dokkan_products(name)
-        )
-      )
-    `)
-    .eq('store_id', storeId)
-    .eq('customer_id', customerId)
-    .order('created_at', { ascending: false })
-    .limit(1000)
+  // تحميل جميع فواتير العميل ضمن نطاق المتجر والفروع المسموح بها.
+  const salesData = await loadCustomerSales(
+    admin,
+    storeId,
+    customerId,
+    allowedBranchIds
+  )
 
-  if (allowedBranchIds) {
-    salesQuery = salesQuery.in('branch_id', allowedBranchIds)
-  }
-
-  const { data: salesData, error: salesError } = await salesQuery
-
-  if (salesError) {
-    console.error(
-      '[Customer Profile] Sales query failed:',
-      salesError
-    )
-    throw new Error('تعذر تحميل فواتير العميل')
-  }
-
-  const sales = (salesData ?? []).map((sale) => {
+  const sales = salesData.map((sale) => {
     const branch = normalizeOne(sale.dokkan_branches)
 
     const items = (sale.dokkan_sale_items ?? []).map((item) => {
       const variant = normalizeOne(item.dokkan_product_variants)
 
       const product = variant
-        ? normalizeOne(variant.dokkan_products)
+        ? normalizeOne(
+            (variant as {
+              dokkan_products?: unknown
+            }).dokkan_products as never
+          )
         : null
 
       return {
         ...item,
         dokkan_product_variants: variant
           ? {
-              ...variant,
+              ...(variant as Record<string, unknown>),
               dokkan_products: product,
             }
           : null,
@@ -246,88 +406,42 @@ export async function getCustomerProfileData(customerId: string) {
 
     return {
       ...sale,
-      dokkan_branches: branch,
+      dokkan_branches: branch as { name?: string | null } | null,
       dokkan_sale_items: items,
     }
   })
 
-  // تحميل المرتجعات المرتبطة بفواتير العميل الظاهرة فقط.
+  // تحميل المرتجعات المرتبطة بالفواتير الظاهرة فقط.
   const saleIds = sales.map((sale) => sale.id)
 
   let returns: CustomerReturnRecord[] = []
 
   if (saleIds.length > 0) {
-    const { data: returnsData, error: returnsError } = await admin
-      .from('dokkan_sale_returns')
-      .select(`
-        id,
-        sale_id,
-        branch_id,
-        return_type,
-        refund_amount,
-        applied_to_balance,
-        refund_method,
-        exchange_difference,
-        exchange_payment_method,
-        exchange_difference_direction,
-        notes,
-        created_at,
-        dokkan_sale_return_items(
-          product_variant_id,
-          quantity,
-          amount,
-          item_condition,
-          dokkan_product_variants(
-            sku,
-            size,
-            color,
-            dokkan_products(name)
-          )
-        ),
-        dokkan_sale_return_exchange_items(
-          id,
-          product_variant_id,
-          quantity,
-          unit_price,
-          amount,
-          dokkan_product_variants(
-            sku,
-            size,
-            color,
-            dokkan_products(name)
-          )
-        )
-      `)
-      .eq('store_id', storeId)
-      .in('sale_id', saleIds)
-      .order('created_at', { ascending: false })
-      .limit(1000)
+    const returnsData = await loadCustomerReturns(
+      admin,
+      storeId,
+      saleIds
+    )
 
-    if (returnsError) {
-      console.error(
-        '[Customer Profile] Returns query failed:',
-        returnsError
-      )
-      throw new Error('تعذر تحميل مرتجعات العميل')
-    }
-
-    returns = (returnsData ?? []).map((record) => {
+    returns = returnsData.map((record) => {
       const returnItems = (
         record.dokkan_sale_return_items ?? []
       ).map((item) => {
-        const variant = normalizeOne(
-          item.dokkan_product_variants
-        )
+        const variant = normalizeOne(item.dokkan_product_variants)
 
         const product = variant
-          ? normalizeOne(variant.dokkan_products)
+          ? normalizeOne(
+              (variant as {
+                dokkan_products?: unknown
+              }).dokkan_products as never
+            )
           : null
 
         return {
           ...item,
           dokkan_product_variants: variant
             ? {
-                ...variant,
+                ...(variant as Record<string, unknown>),
                 dokkan_products: product,
               }
             : null,
@@ -337,19 +451,21 @@ export async function getCustomerProfileData(customerId: string) {
       const exchangeItems = (
         record.dokkan_sale_return_exchange_items ?? []
       ).map((item) => {
-        const variant = normalizeOne(
-          item.dokkan_product_variants
-        )
+        const variant = normalizeOne(item.dokkan_product_variants)
 
         const product = variant
-          ? normalizeOne(variant.dokkan_products)
+          ? normalizeOne(
+              (variant as {
+                dokkan_products?: unknown
+              }).dokkan_products as never
+            )
           : null
 
         return {
           ...item,
           dokkan_product_variants: variant
             ? {
-                ...variant,
+                ...(variant as Record<string, unknown>),
                 dokkan_products: product,
               }
             : null,
@@ -361,7 +477,7 @@ export async function getCustomerProfileData(customerId: string) {
         dokkan_sale_return_items: returnItems,
         dokkan_sale_return_exchange_items: exchangeItems,
       }
-    }) as CustomerReturnRecord[]
+    })
   }
 
   // إجمالي قيمة الفواتير قبل خصم أي مبالغ مستردة.
