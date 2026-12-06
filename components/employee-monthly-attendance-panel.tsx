@@ -1,3 +1,4 @@
+
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react'
 import {
   getMonthlyEmployeeAttendance,
+  registerEmployeePunch,
   saveMonthlyEmployeeAttendance,
   type MonthlyAttendanceStatus,
 } from '@/app/actions/employee-monthly-attendance'
@@ -213,6 +215,8 @@ export default function EmployeeMonthlyAttendancePanel({
   const [notes, setNotes] = useState('')
   const [changeReason, setChangeReason] = useState('')
   const [expandedEmployees, setExpandedEmployees] = useState<string[]>([])
+  const [view, setView] = useState<'daily' | 'monthly'>('daily')
+  const [punchingEmployee, setPunchingEmployee] = useState<string | null>(null)
 
   const activeBranches = useMemo(
     () => branches.filter((branch) => branch.status === 'active'),
@@ -286,6 +290,41 @@ export default function EmployeeMonthlyAttendancePanel({
   useEffect(() => {
     void loadAttendance()
   }, [loadAttendance])
+
+  async function handlePunch(
+    employee: Employee,
+    action: 'check_in' | 'check_out'
+  ) {
+    if (!branchId || punchingEmployee) return
+
+    setPunchingEmployee(employee.id)
+    setError('')
+    setSuccess('')
+
+    try {
+      await registerEmployeePunch({
+        employeeId: employee.id,
+        branchId,
+        workDate: today,
+        timestamp: new Date().toISOString(),
+        action,
+      })
+
+      setSuccess(
+        action === 'check_in'
+          ? `تم تسجيل حضور ${employee.name} بنجاح`
+          : `تم تسجيل انصراف ${employee.name} بنجاح`
+      )
+
+      await loadAttendance()
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'تعذر تسجيل الحضور أو الانصراف'
+      )
+    } finally {
+      setPunchingEmployee(null)
+    }
+  }
 
   function toggleEmployee(employeeId: string) {
     setExpandedEmployees((current) =>
@@ -487,15 +526,17 @@ export default function EmployeeMonthlyAttendancePanel({
             </select>
           </label>
 
-          <label className="block space-y-2 text-sm font-bold">
-            الشهر
-            <input
-              type="month"
-              value={month}
-              onChange={(event) => setMonth(event.target.value)}
-              className="w-full rounded-xl border bg-white px-3 py-3 font-normal"
-            />
-          </label>
+          {view === 'monthly' && (
+            <label className="block space-y-2 text-sm font-bold">
+              الشهر
+              <input
+                type="month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
+                className="w-full rounded-xl border bg-white px-3 py-3 font-normal"
+              />
+            </label>
+          )}
         </div>
 
         <div className="flex gap-2">
@@ -539,16 +580,164 @@ export default function EmployeeMonthlyAttendancePanel({
         </div>
       )}
 
+      <div className="attendance-no-print flex gap-2 rounded-xl border bg-white p-2">
+        <button
+          type="button"
+          onClick={() => {
+            setView('daily')
+            setMonth(today.slice(0, 7))
+          }}
+          className={`flex-1 rounded-lg px-4 py-3 text-sm font-bold transition ${
+            view === 'daily'
+              ? 'bg-teal-700 text-white'
+              : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          الحضور والانصراف اليومي
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setView('monthly')}
+          className={`flex-1 rounded-lg px-4 py-3 text-sm font-bold transition ${
+            view === 'monthly'
+              ? 'bg-teal-700 text-white'
+              : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          التقرير الشهري وسجل التعديلات
+        </button>
+      </div>
+
       {!branchId ? (
         <div className="rounded-2xl border bg-white p-10 text-center">
           <CalendarDays className="mx-auto mb-3 text-slate-400" size={36} />
-          <p className="font-bold">اختر الفرع لعرض سجل الحضور</p>
+          <p className="font-bold">اختر الفرع لعرض الحضور والانصراف</p>
           <p className="mt-2 text-sm text-slate-500">
             سيظهر الموظفون النشطون المعيّنون للفرع الذي تختاره
           </p>
         </div>
+      ) : view === 'daily' ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border bg-white p-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-lg font-extrabold">
+                  تسجيل حضور وانصراف اليوم
+                </h3>
+                <p className="mt-1 text-sm text-slate-500">
+                  {formatDate(today)} —{' '}
+                  {activeBranches.find((branch) => branch.id === branchId)?.name}
+                </p>
+              </div>
+
+              <span className="rounded-full bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">
+                تسجيل واحد يوميًا لكل موظف
+              </span>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="rounded-2xl border bg-white p-10 text-center text-slate-500">
+              جارٍ تحميل تسجيلات اليوم...
+            </div>
+          ) : branchEmployees.length === 0 ? (
+            <div className="rounded-2xl border bg-white p-10 text-center text-slate-500">
+              لا يوجد موظفون نشطون معيّنون لهذا الفرع
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {branchEmployees.map((employee) => {
+                const record =
+                  attendanceMap.get(`${employee.id}_${today}`) ?? null
+                const checkedIn = Boolean(record?.check_in_at)
+                const checkedOut = Boolean(record?.check_out_at)
+                const isPunching = punchingEmployee === employee.id
+
+                return (
+                  <section
+                    key={employee.id}
+                    className="rounded-2xl border bg-white p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h4 className="font-extrabold">{employee.name}</h4>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {employee.phone || 'لا يوجد رقم هاتف'}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-bold ${
+                          checkedOut
+                            ? 'bg-slate-100 text-slate-700'
+                            : checkedIn
+                              ? 'bg-green-100 text-green-800'
+                              : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {checkedOut
+                          ? 'انصرف'
+                          : checkedIn
+                            ? 'حاضر'
+                            : 'لم يحضر'}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <p className="text-xs text-slate-500">وقت الحضور</p>
+                        <p className="mt-1 font-extrabold">
+                          {formatTime(record?.check_in_at ?? null)}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <p className="text-xs text-slate-500">وقت الانصراف</p>
+                        <p className="mt-1 font-extrabold">
+                          {formatTime(record?.check_out_at ?? null)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-3">
+                      {!checkedIn ? (
+                        <button
+                          type="button"
+                          onClick={() => void handlePunch(employee, 'check_in')}
+                          disabled={Boolean(punchingEmployee)}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <UserCheck size={17} />
+                          {isPunching ? 'جارٍ التسجيل...' : 'تسجيل حضور'}
+                        </button>
+                      ) : !checkedOut ? (
+                        <button
+                          type="button"
+                          onClick={() => void handlePunch(employee, 'check_out')}
+                          disabled={Boolean(punchingEmployee)}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-800 px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Clock3 size={17} />
+                          {isPunching ? 'جارٍ التسجيل...' : 'تسجيل انصراف'}
+                        </button>
+                      ) : (
+                        <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-center text-sm font-bold text-green-800">
+                          اكتمل تسجيل حضور وانصراف اليوم
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                )
+              })}
+            </div>
+          )}
+        </div>
       ) : (
-        <div id="employee-monthly-attendance-print" className="space-y-5">
+        <div
+          id="employee-monthly-attendance-print"
+          className="space-y-5"
+        >
           <div className="flex flex-col gap-2 rounded-2xl border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h3 className="text-xl font-extrabold">
@@ -572,13 +761,18 @@ export default function EmployeeMonthlyAttendancePanel({
               const count = totalSummary[item.value]
 
               return (
-                <div key={item.value} className="rounded-xl border bg-white p-3">
+                <div
+                  key={item.value}
+                  className="rounded-xl border bg-white p-3"
+                >
                   <div className="flex items-center gap-2 text-sm text-slate-500">
                     <Icon size={17} />
                     {item.label}
                   </div>
                   <p className="mt-2 text-2xl font-extrabold">{count}</p>
-                  <p className="text-xs text-slate-400">إجمالي الأيام المسجلة</p>
+                  <p className="text-xs text-slate-400">
+                    إجمالي الأيام المسجلة
+                  </p>
                 </div>
               )
             })}
@@ -615,7 +809,12 @@ export default function EmployeeMonthlyAttendancePanel({
                             {employee.phone || 'لا يوجد رقم هاتف'}
                           </p>
                         </div>
-                        {expanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+
+                        {expanded ? (
+                          <ChevronUp size={20} />
+                        ) : (
+                          <ChevronDown size={20} />
+                        )}
                       </div>
 
                       <div className="flex flex-wrap gap-2 text-xs font-bold">
@@ -642,12 +841,18 @@ export default function EmployeeMonthlyAttendancePanel({
                       </p>
                     </div>
 
-                    <div className={`${expanded ? 'block' : 'hidden'} print:block border-t p-3`}>
+                    <div
+                      className={`${
+                        expanded ? 'block' : 'hidden'
+                      } print:block border-t p-3`}
+                    >
                       <div className="attendance-print-grid grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
                         {days.map((day) => {
                           const record =
                             attendanceMap.get(`${employee.id}_${day}`) ?? null
-                          const info = record ? getStatusInfo(record.status) : null
+                          const info = record
+                            ? getStatusInfo(record.status)
+                            : null
 
                           return (
                             <button
@@ -660,7 +865,10 @@ export default function EmployeeMonthlyAttendancePanel({
                                   : 'border-dashed border-slate-200 bg-slate-50'
                               }`}
                             >
-                              <div className="text-xs font-bold">{formatDate(day)}</div>
+                              <div className="text-xs font-bold">
+                                {formatDate(day)}
+                              </div>
+
                               <div className="mt-2 text-sm font-extrabold">
                                 {info?.label ?? 'غير مسجل'}
                               </div>
@@ -719,7 +927,10 @@ export default function EmployeeMonthlyAttendancePanel({
                   )
 
                   return (
-                    <div key={item.id} className="rounded-xl border p-3 text-sm">
+                    <div
+                      key={item.id}
+                      className="rounded-xl border p-3 text-sm"
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold">
                           {employee?.name || 'موظف'}
@@ -730,8 +941,11 @@ export default function EmployeeMonthlyAttendancePanel({
                       </div>
 
                       <p className="mt-1 text-xs text-slate-600">
-                        {item.action_type === 'created' ? 'تسجيل جديد' : 'تعديل سجل سابق'}
+                        {item.action_type === 'created'
+                          ? 'تسجيل جديد'
+                          : 'تعديل سجل سابق'}
                       </p>
+
                       <p className="mt-1 text-xs text-slate-600">
                         السبب: {item.change_reason}
                       </p>
@@ -752,7 +966,9 @@ export default function EmployeeMonthlyAttendancePanel({
                         </pre>
                       </details>
 
-                      {historyByAttendance.get(item.attendance_id)?.length ? null : null}
+                      {historyByAttendance.get(item.attendance_id)?.length
+                        ? null
+                        : null}
                     </div>
                   )
                 })}
