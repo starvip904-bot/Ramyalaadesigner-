@@ -3,6 +3,7 @@
 
 import { useMemo, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import {
   archiveCustomer,
   createCustomer,
@@ -415,6 +416,13 @@ export default function CustomersManagementPage({
                 </div>
 
                 <div className="flex flex-wrap gap-2">
+                  <Link
+                    href={`/customers/${customer.id}`}
+                    className="inline-flex items-center justify-center rounded-xl bg-[#0f766e] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#115e59]"
+                  >
+                    عرض الملف
+                  </Link>
+
                   <button
                     type="button"
                     onClick={() => openEditForm(customer)}
