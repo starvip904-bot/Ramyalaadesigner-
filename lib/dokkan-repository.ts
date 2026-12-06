@@ -51,6 +51,65 @@ async function filterAccessibleBranches<
   return branches.filter((branch) => allowedIds.has(branch.id))
 }
 
+/**
+ * حساب رصيد كل متغير داخل كل فرع من سجل الحركات.
+ * حركة التسوية adjustment تكون موجبة أو سالبة حسب فرق الكمية.
+ */
+function calculateBranchStock(
+  movements: Array<{
+    branch_id: string
+    product_variant_id: string
+    movement_type: string
+    quantity: number | string
+  }>
+) {
+  const balances = new Map<string, number>()
+
+  for (const movement of movements) {
+    const quantity = Number(movement.quantity)
+
+    if (!Number.isFinite(quantity)) continue
+
+    let signedQuantity = 0
+
+    switch (movement.movement_type) {
+      case 'opening':
+      case 'purchase':
+      case 'return':
+      case 'transfer_in':
+      case 'adjustment':
+        signedQuantity = quantity
+        break
+
+      case 'sale':
+      case 'transfer_out':
+      case 'damage':
+        signedQuantity = -quantity
+        break
+
+      default:
+        continue
+    }
+
+    const key = `${movement.branch_id}:${movement.product_variant_id}`
+
+    balances.set(
+      key,
+      (balances.get(key) ?? 0) + signedQuantity
+    )
+  }
+
+  return Array.from(balances.entries()).map(([key, quantity]) => {
+    const separatorIndex = key.indexOf(':')
+
+    return {
+      branch_id: key.slice(0, separatorIndex),
+      product_variant_id: key.slice(separatorIndex + 1),
+      quantity,
+    }
+  })
+}
+
 export async function getCurrentUser() {
   const supabase = await createClient()
   const { data, error } = await supabase.auth.getUser()
@@ -107,6 +166,7 @@ export async function listDokkanProducts(storeId: string) {
     .select(`
       id,
       store_id,
+      supplier_id,
       name,
       category,
       brand,
@@ -130,12 +190,14 @@ export async function listDokkanProductInventory(storeId: string) {
     { data: products, error: productsError },
     { data: allBranches, error: branchesError },
     { data: allMovements, error: movementsError },
+    { data: suppliers, error: suppliersError },
   ] = await Promise.all([
     supabase
       .from('dokkan_products')
       .select(`
         id,
         store_id,
+        supplier_id,
         name,
         category,
         brand,
@@ -157,9 +219,20 @@ export async function listDokkanProductInventory(storeId: string) {
       .select('id, store_id, branch_id, product_variant_id, movement_type, quantity, created_at')
       .eq('store_id', scopedStoreId)
       .order('created_at', { ascending: true }),
+
+    supabase
+      .from('dokkan_suppliers')
+      .select('id, store_id, name, phone, status')
+      .eq('store_id', scopedStoreId)
+      .order('name', { ascending: true }),
   ])
 
-  if (productsError || branchesError || movementsError) {
+  if (
+    productsError ||
+    branchesError ||
+    movementsError ||
+    suppliersError
+  ) {
     throw new Error('Unable to load product inventory')
   }
 
@@ -176,10 +249,28 @@ export async function listDokkanProductInventory(storeId: string) {
     (movement) => allowedBranchIds.has(movement.branch_id)
   )
 
+  const branchStock = calculateBranchStock(movements)
+
+  const supplierById = new Map(
+    (suppliers ?? []).map((supplier) => [
+      supplier.id,
+      supplier,
+    ])
+  )
+
+  const productsWithSuppliers = (products ?? []).map((product) => ({
+    ...product,
+    supplier: product.supplier_id
+      ? supplierById.get(product.supplier_id) ?? null
+      : null,
+  }))
+
   return {
-    products: products ?? [],
+    products: productsWithSuppliers,
     branches,
     movements,
+    suppliers: suppliers ?? [],
+    branchStock,
   }
 }
 
