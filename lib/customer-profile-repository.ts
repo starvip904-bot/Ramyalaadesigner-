@@ -16,12 +16,11 @@ export async function getCustomerProfileData(customerId: string) {
     throw new Error('CUSTOMER_ID_REQUIRED')
   }
 
-  // التحقق من المستخدم والمتجر الحالي أولاً.
   const context = await requireRedaContext()
   const { storeId } = context
   const role = context.membership.role
 
-  // التحقق من عضوية العميل داخل المتجر من خلال RPC المحمية.
+  // التحقق من أن العميل تابع للمتجر الحالي.
   const { data: customerList, error: customerListError } =
     await context.supabase.rpc('dokkan_list_customers', {
       p_store_id: storeId,
@@ -44,7 +43,34 @@ export async function getCustomerProfileData(customerId: string) {
     throw new Error('CUSTOMER_NOT_FOUND_OR_ACCESS_DENIED')
   }
 
-  // تحديد الفروع المسموح للمستخدم برؤية فواتيرها.
+  // بعد التحقق من عضوية العميل، نجلب بريده الإلكتروني
+  // باستخدام معرف العميل ومعرف المتجر معًا.
+  const admin = createAdminClient()
+
+  const {
+    data: customerDetails,
+    error: customerDetailsError,
+  } = await admin
+    .from('dokkan_customers')
+    .select('email')
+    .eq('id', customerId)
+    .eq('store_id', storeId)
+    .maybeSingle()
+
+  if (customerDetailsError) {
+    console.error(
+      '[Customer Profile] Customer details query failed:',
+      customerDetailsError
+    )
+    throw new Error('تعذر تحميل بيانات العميل')
+  }
+
+  const customerProfile = {
+    ...customer,
+    email: customerDetails?.email ?? null,
+  }
+
+  // تحديد الفروع التي يحق للمستخدم الاطلاع على فواتيرها.
   let allowedBranchIds: string[] | null = null
 
   if (role !== 'owner' && role !== 'admin') {
@@ -69,7 +95,7 @@ export async function getCustomerProfileData(customerId: string) {
 
     if (allowedBranchIds.length === 0) {
       return {
-        customer,
+        customer: customerProfile,
         sales: [],
         returns: [],
         summary: {
@@ -82,9 +108,7 @@ export async function getCustomerProfileData(customerId: string) {
     }
   }
 
-  const admin = createAdminClient()
-
-  // تحميل فواتير هذا العميل داخل المتجر الحالي فقط.
+  // تحميل فواتير العميل من المتجر الحالي فقط.
   let salesQuery = admin
     .from('dokkan_sales')
     .select(`
@@ -165,7 +189,7 @@ export async function getCustomerProfileData(customerId: string) {
     }
   })
 
-  // المرتجعات تُحمّل من الفواتير المسموح للمستخدم برؤيتها فقط.
+  // تحميل المرتجعات المرتبطة بالفواتير المسموح بعرضها فقط.
   const saleIds = sales.map((sale) => sale.id)
 
   let returns: Array<Record<string, unknown>> = []
@@ -290,7 +314,7 @@ export async function getCustomerProfileData(customerId: string) {
   )
 
   return {
-    customer,
+    customer: customerProfile,
     sales,
     returns,
     summary: {
