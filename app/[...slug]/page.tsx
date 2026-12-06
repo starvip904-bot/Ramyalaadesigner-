@@ -133,7 +133,12 @@ export default async function Page({
       <DokkanApp
         type={type}
         user={user}
-        content={<SupplierStatementPage supplierId={slug[1]} />}
+        content={
+          <SupplierStatementPage
+            supplierId={slug[1]}
+            storeId={reda.storeId}
+          />
+        }
       />
     )
   }
