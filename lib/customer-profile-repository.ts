@@ -1,3 +1,4 @@
+
 import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
@@ -45,6 +46,7 @@ type CustomerReturnRecord = {
   return_type?: string | null
   refund_amount?: number | string | null
   refund_method?: string | null
+  applied_to_balance?: number | string | null
   exchange_difference?: number | string | null
   exchange_payment_method?: string | null
   exchange_difference_direction?: string | null
@@ -52,6 +54,24 @@ type CustomerReturnRecord = {
   created_at: string
   dokkan_sale_return_items: CustomerReturnItem[]
   dokkan_sale_return_exchange_items: CustomerExchangeItem[]
+}
+
+/**
+ * المبلغ المسترد فعليًا:
+ * - الاسترجاع العادي: refund_amount.
+ * - الاستبدال: exchange_difference فقط إذا كان الاتجاه customer_refund.
+ * - لا نضيف refund_amount للاستبدال حتى لا نكرر احتساب المبلغ.
+ */
+function getActualRefundAmount(record: CustomerReturnRecord): number {
+  if (record.return_type === 'exchange') {
+    if (record.exchange_difference_direction !== 'customer_refund') {
+      return 0
+    }
+
+    return Math.max(0, Number(record.exchange_difference ?? 0))
+  }
+
+  return Math.max(0, Number(record.refund_amount ?? 0))
 }
 
 export async function getCustomerProfileData(customerId: string) {
@@ -344,21 +364,19 @@ export async function getCustomerProfileData(customerId: string) {
     }) as CustomerReturnRecord[]
   }
 
-  // إجمالي قيمة الفواتير قبل خصم المرتجعات.
+  // إجمالي قيمة الفواتير قبل خصم أي مبالغ مستردة.
   const grossPurchaseTotal = sales.reduce(
     (sum, sale) => sum + Number(sale.total ?? 0),
     0
   )
 
-  // المبالغ المستردة فعليًا فقط.
-  // عمليات الاستبدال التي لا ينتج عنها استرداد لا تخصم من المشتريات.
+  // احتساب الاسترداد النقدي الفعلي دون تكرار مبالغ الاستبدال.
   const refundedTotal = returns.reduce(
-    (sum, record) =>
-      sum + Number(record.refund_amount ?? 0),
+    (sum, record) => sum + getActualRefundAmount(record),
     0
   )
 
-  // صافي مشتريات العميل بعد خصم المبالغ المستردة.
+  // صافي مشتريات العميل بعد خصم المبالغ المستردة فعليًا.
   const purchaseTotal = Math.max(
     0,
     grossPurchaseTotal - refundedTotal
