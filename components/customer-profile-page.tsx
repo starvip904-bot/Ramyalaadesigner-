@@ -175,6 +175,7 @@ function productName(item: {
   } | null
 }) {
   const variant = item.dokkan_product_variants
+
   const parts = [
     variant?.dokkan_products?.name,
     variant?.size,
@@ -182,6 +183,45 @@ function productName(item: {
   ].filter(Boolean)
 
   return parts.join(' - ') || variant?.sku || 'منتج'
+}
+
+function exchangeSettlement(record: CustomerReturn) {
+  if (record.return_type !== 'exchange') {
+    return null
+  }
+
+  const difference = Math.abs(
+    Number(record.exchange_difference ?? 0)
+  )
+
+  if (
+    record.exchange_difference_direction === 'customer_refund'
+  ) {
+    return {
+      title: 'المتجر رد للعميل',
+      amount: difference,
+      method: paymentMethod(record.exchange_payment_method),
+      color: 'text-[#0f766e]',
+    }
+  }
+
+  if (
+    record.exchange_difference_direction === 'customer_pays'
+  ) {
+    return {
+      title: 'العميل دفع للمتجر',
+      amount: difference,
+      method: paymentMethod(record.exchange_payment_method),
+      color: 'text-[#a66b22]',
+    }
+  }
+
+  return {
+    title: 'استبدال بدون فرق',
+    amount: 0,
+    method: 'غير مطلوب',
+    color: 'text-[#526575]',
+  }
 }
 
 function SummaryCard({
@@ -234,11 +274,13 @@ export default function CustomerProfilePage({
                   {customer.name}
                 </h1>
 
-                <span className={`rounded-full px-3 py-1 text-xs font-bold ${
-                  customer.status === 'inactive'
-                    ? 'bg-white/15 text-white'
-                    : 'bg-[#c8f5e8] text-[#115e59]'
-                }`}>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-bold ${
+                    customer.status === 'inactive'
+                      ? 'bg-white/15 text-white'
+                      : 'bg-[#c8f5e8] text-[#115e59]'
+                  }`}
+                >
                   {customer.status === 'inactive' ? 'مؤرشف' : 'نشط'}
                 </span>
               </div>
@@ -259,7 +301,9 @@ export default function CustomerProfilePage({
           </div>
 
           <div>
-            <p className="text-xs font-bold text-[#8a9ba2]">البريد الإلكتروني</p>
+            <p className="text-xs font-bold text-[#8a9ba2]">
+              البريد الإلكتروني
+            </p>
             <p className="mt-2 break-all font-bold text-[#17364b]">
               {customer.email || 'غير مسجل'}
             </p>
@@ -273,7 +317,9 @@ export default function CustomerProfilePage({
           </div>
 
           <div>
-            <p className="text-xs font-bold text-[#8a9ba2]">تاريخ تسجيل العميل</p>
+            <p className="text-xs font-bold text-[#8a9ba2]">
+              تاريخ تسجيل العميل
+            </p>
             <p className="mt-2 font-bold text-[#17364b]">
               {date(customer.created_at)}
             </p>
@@ -281,7 +327,9 @@ export default function CustomerProfilePage({
 
           {customer.notes && (
             <div className="sm:col-span-2">
-              <p className="text-xs font-bold text-[#8a9ba2]">ملاحظات</p>
+              <p className="text-xs font-bold text-[#8a9ba2]">
+                ملاحظات
+              </p>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-[#526575]">
                 {customer.notes}
               </p>
@@ -312,7 +360,7 @@ export default function CustomerProfilePage({
         <SummaryCard
           title="إجمالي المبالغ المستردة"
           value={money(summary.refundedTotal)}
-          description="المبالغ المستردة والمسجلة فعليًا"
+          description="يشمل الاسترداد النقدي وفرق الاستبدال المردود"
         />
       </section>
 
@@ -380,7 +428,10 @@ export default function CustomerProfilePage({
                         </thead>
                         <tbody>
                           {sale.dokkan_sale_items.map((item) => (
-                            <tr key={item.id} className="border-b border-[#f0f3f3] last:border-0">
+                            <tr
+                              key={item.id}
+                              className="border-b border-[#f0f3f3] last:border-0"
+                            >
                               <td className="px-2 py-3 font-bold text-[#425966]">
                                 {productName(item)}
                               </td>
@@ -450,7 +501,7 @@ export default function CustomerProfilePage({
               سجل المرتجعات والاستبدال
             </h2>
             <p className="mt-1 text-sm text-[#82919d]">
-              العمليات المرتبطة بفواتير هذا العميل
+              تفاصيل الاسترجاع والمبالغ وفرق الاستبدال
             </p>
           </div>
 
@@ -465,108 +516,140 @@ export default function CustomerProfilePage({
           </div>
         ) : (
           <div className="space-y-3">
-            {returns.map((record) => (
-              <article
-                key={record.id}
-                className="rounded-2xl border border-[#eee8df] p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-extrabold text-[#17364b]">
-                      {returnType(record.return_type)}
-                    </p>
-                    <p className="mt-1 text-xs text-[#81939c]">
-                      فاتورة #{record.sale_id.slice(0, 8)}
-                    </p>
-                    <p className="mt-1 text-xs text-[#81939c]">
-                      {date(record.created_at)}
-                    </p>
-                  </div>
+            {returns.map((record) => {
+              const settlement = exchangeSettlement(record)
 
-                  <div className="text-left">
-                    <p className="text-xs text-[#81939c]">المبلغ المسترد فعليًا</p>
-                    <p className="mt-1 font-extrabold text-[#0f766e]">
-                      {money(record.refund_amount)}
-                    </p>
-                  </div>
-                </div>
+              return (
+                <article
+                  key={record.id}
+                  className="rounded-2xl border border-[#eee8df] p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-extrabold text-[#17364b]">
+                        {returnType(record.return_type)}
+                      </p>
+                      <p className="mt-1 text-xs text-[#81939c]">
+                        فاتورة #{record.sale_id.slice(0, 8)}
+                      </p>
+                      <p className="mt-1 text-xs text-[#81939c]">
+                        {date(record.created_at)}
+                      </p>
+                    </div>
 
-                {record.dokkan_sale_return_items?.length > 0 && (
-                  <div className="mt-4">
-                    <p className="mb-2 text-xs font-bold text-[#71858d]">
-                      الأصناف المرتجعة
-                    </p>
-                    <div className="space-y-2">
-                      {record.dokkan_sale_return_items.map((item, index) => (
-                        <div
-                          key={`${record.id}-return-${index}`}
-                          className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#fafafa] px-3 py-2 text-sm"
-                        >
-                          <span className="font-bold text-[#526575]">
-                            {productName(item)}
-                          </span>
-                          <span className="text-[#81939c]">
-                            الكمية: {number(item.quantity)}
-                          </span>
-                        </div>
-                      ))}
+                    <div className="text-left">
+                      <p className="text-xs text-[#81939c]">
+                        {record.return_type === 'exchange'
+                          ? 'استرداد نقدي مسجل'
+                          : 'المبلغ المسترد فعليًا'}
+                      </p>
+                      <p className="mt-1 font-extrabold text-[#0f766e]">
+                        {money(
+                          record.return_type === 'exchange'
+                            ? settlement?.title === 'المتجر رد للعميل'
+                              ? settlement.amount
+                              : 0
+                            : record.refund_amount
+                        )}
+                      </p>
                     </div>
                   </div>
-                )}
 
-                {record.dokkan_sale_return_exchange_items?.length > 0 && (
-                  <div className="mt-4">
-                    <p className="mb-2 text-xs font-bold text-[#71858d]">
-                      أصناف الاستبدال
-                    </p>
-                    <div className="space-y-2">
-                      {record.dokkan_sale_return_exchange_items.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#f1f9f7] px-3 py-2 text-sm"
-                        >
-                          <span className="font-bold text-[#526575]">
-                            {productName(item)}
-                          </span>
-                          <span className="text-[#81939c]">
-                            الكمية: {number(item.quantity)}
-                          </span>
-                        </div>
-                      ))}
+                  {record.dokkan_sale_return_items?.length > 0 && (
+                    <div className="mt-4">
+                      <p className="mb-2 text-xs font-bold text-[#71858d]">
+                        الأصناف المرتجعة
+                      </p>
+                      <div className="space-y-2">
+                        {record.dokkan_sale_return_items.map((item, index) => (
+                          <div
+                            key={`${record.id}-return-${index}`}
+                            className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#fafafa] px-3 py-2 text-sm"
+                          >
+                            <span className="font-bold text-[#526575]">
+                              {productName(item)}
+                            </span>
+                            <span className="text-[#81939c]">
+                              الكمية: {number(item.quantity)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                <div className="mt-4 grid gap-3 rounded-xl bg-[#fbfbfa] p-3 sm:grid-cols-2">
-                  <div>
-                    <p className="text-xs text-[#81939c]">طريقة الاسترداد</p>
-                    <p className="mt-1 text-sm font-bold text-[#526575]">
-                      {paymentMethod(record.refund_method)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-[#81939c]">فرق الاستبدال</p>
-                    <p className="mt-1 text-sm font-bold text-[#526575]">
-                      {money(record.exchange_difference)}
-                    </p>
-                  </div>
-                </div>
+                  {record.dokkan_sale_return_exchange_items?.length > 0 && (
+                    <div className="mt-4">
+                      <p className="mb-2 text-xs font-bold text-[#71858d]">
+                        أصناف الاستبدال
+                      </p>
+                      <div className="space-y-2">
+                        {record.dokkan_sale_return_exchange_items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#f1f9f7] px-3 py-2 text-sm"
+                          >
+                            <span className="font-bold text-[#526575]">
+                              {productName(item)}
+                            </span>
+                            <span className="text-[#81939c]">
+                              الكمية: {number(item.quantity)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-                {record.notes && (
-                  <p className="mt-3 text-xs leading-6 text-[#81939c]">
-                    ملاحظات: {record.notes}
-                  </p>
-                )}
-              </article>
-            ))}
+                  {settlement && (
+                    <div className="mt-4 rounded-xl border border-[#e7eeee] bg-[#f8fbfa] p-3">
+                      <p className="text-xs font-bold text-[#81939c]">
+                        تسوية فرق الاستبدال
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <p className={`font-extrabold ${settlement.color}`}>
+                          {settlement.title}
+                        </p>
+                        <p className={`font-extrabold ${settlement.color}`}>
+                          {money(settlement.amount)}
+                        </p>
+                      </div>
+
+                      <p className="mt-2 text-xs text-[#81939c]">
+                        طريقة التسوية: {settlement.method}
+                      </p>
+                    </div>
+                  )}
+
+                  {record.return_type !== 'exchange' && (
+                    <div className="mt-4 rounded-xl bg-[#fbfbfa] p-3">
+                      <p className="text-xs text-[#81939c]">
+                        طريقة الاسترداد
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-[#526575]">
+                        {paymentMethod(record.refund_method)}
+                      </p>
+                    </div>
+                  )}
+
+                  {record.notes && (
+                    <p className="mt-3 text-xs leading-6 text-[#81939c]">
+                      ملاحظات: {record.notes}
+                    </p>
+                  )}
+                </article>
+              )
+            })}
           </div>
         )}
       </section>
 
       <div className="rounded-2xl border border-[#dcefeb] bg-[#f2faf7] p-4 text-sm leading-7 text-[#54716e]">
-        صافي المشتريات يساوي إجمالي قيمة الفواتير بعد خصم المبالغ المستردة
-        فعليًا. عمليات الاستبدال التي لا ينتج عنها استرداد مالي لا تخصم
-        من صافي المشتريات. هذا الملف لا ينشئ مديونية على العميل ولا يسمح
+        صافي المشتريات يساوي إجمالي قيمة الفواتير بعد خصم المبالغ
+        المستردة فعليًا، بما فيها فرق الاستبدال الذي تم رده للعميل.
+        فرق الاستبدال الذي دفعه العميل للمتجر لا يُخصم من مشترياته
+        المستردة. لا ينشئ هذا الملف مديونية على العميل ولا يسمح
         بدفعات لاحقة أو تقسيم قيمة الفاتورة؛ الدفع يتم كاملًا عند إتمام البيع.
       </div>
     </main>
