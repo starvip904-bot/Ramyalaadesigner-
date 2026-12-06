@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
@@ -345,15 +344,24 @@ export async function getCustomerProfileData(customerId: string) {
     }) as CustomerReturnRecord[]
   }
 
-  const purchaseTotal = sales.reduce(
+  // إجمالي قيمة الفواتير قبل خصم المرتجعات.
+  const grossPurchaseTotal = sales.reduce(
     (sum, sale) => sum + Number(sale.total ?? 0),
     0
   )
 
+  // المبالغ المستردة فعليًا فقط.
+  // عمليات الاستبدال التي لا ينتج عنها استرداد لا تخصم من المشتريات.
   const refundedTotal = returns.reduce(
     (sum, record) =>
       sum + Number(record.refund_amount ?? 0),
     0
+  )
+
+  // صافي مشتريات العميل بعد خصم المبالغ المستردة.
+  const purchaseTotal = Math.max(
+    0,
+    grossPurchaseTotal - refundedTotal
   )
 
   return {
