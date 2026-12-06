@@ -31,6 +31,7 @@ import { getReturnsPageData } from '@/lib/returns-repository'
 import { getInventoryCountsPageData } from '@/lib/inventory-counts-repository'
 import { listInventoryAlertThresholds } from '@/lib/inventory-thresholds-repository'
 import { getInventoryTransfersPageData } from '@/lib/inventory-transfers-repository'
+import { listCustomersWithNetPurchases } from '@/lib/customers-summary-repository'
 
 import {
   getDokkanStoreSettings,
@@ -359,7 +360,7 @@ export default async function Page({
 
   if (type === 'customers') {
     const storeId = reda.storeId
-    const customers = await listDokkanCustomers(storeId)
+    const customers = await listCustomersWithNetPurchases(storeId)
 
     return (
       <DokkanApp
