@@ -3,10 +3,22 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   getSupplierStatement,
   type SupplierStatement,
 } from '@/app/actions/supplier-statement'
+import { recordSupplierPayment } from '@/app/actions/purchases'
+
+type PaymentAttempt = {
+  key: string
+  amount: number
+  paymentMethod: string
+  notes: string
+}
+
+const PAYMENT_STORAGE_KEY = (storeId: string) =>
+  `dokkan:supplier-statement-payments:${storeId}`
 
 function money(value: number | null | undefined) {
   return `${Number(value ?? 0).toLocaleString('ar-EG', {
@@ -36,6 +48,16 @@ function statusLabel(status: string) {
   return labels[status] ?? status
 }
 
+function paymentMethodLabel(method: string) {
+  const labels: Record<string, string> = {
+    cash: 'نقدي',
+    card: 'بطاقة',
+    transfer: 'تحويل بنكي',
+  }
+
+  return labels[method] ?? method
+}
+
 function SummaryCard({
   title,
   value,
@@ -47,25 +69,108 @@ function SummaryCard({
 }) {
   return (
     <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
-      <p className="text-sm font-semibold text-[#64748b]">{title}</p>
+      <p className="text-sm font-semibold text-[#64748b]">
+        {title}
+      </p>
+
       <p className="mt-2 text-xl font-extrabold text-[#172554]">
         {money(value)}
       </p>
+
       {description && (
-        <p className="mt-1 text-xs text-[#94a3b8]">{description}</p>
+        <p className="mt-1 text-xs text-[#94a3b8]">
+          {description}
+        </p>
       )}
     </div>
   )
 }
 
+function isValidAttempts(
+  value: unknown
+): value is Record<string, PaymentAttempt> {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value)
+  ) {
+    return false
+  }
+
+  return Object.entries(value).every(
+    ([purchaseId, attempt]) => {
+      if (
+        !purchaseId ||
+        !attempt ||
+        typeof attempt !== 'object'
+      ) {
+        return false
+      }
+
+      const item = attempt as Partial<PaymentAttempt>
+
+      return (
+        typeof item.key === 'string' &&
+        item.key.length >= 8 &&
+        typeof item.amount === 'number' &&
+        Number.isFinite(item.amount) &&
+        item.amount > 0 &&
+        typeof item.paymentMethod === 'string' &&
+        ['cash', 'card', 'transfer'].includes(
+          item.paymentMethod
+        ) &&
+        typeof item.notes === 'string'
+      )
+    }
+  )
+}
+
 export default function SupplierStatementPage({
   supplierId,
+  storeId,
 }: {
   supplierId: string
+  storeId: string
 }) {
-  const [statement, setStatement] = useState<SupplierStatement | null>(null)
+  const router = useRouter()
+
+  const [statement, setStatement] =
+    useState<SupplierStatement | null>(null)
+
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busyPurchaseId, setBusyPurchaseId] = useState('')
+
+  const [paymentAmounts, setPaymentAmounts] =
+    useState<Record<string, string>>({})
+
+  const [paymentMethods, setPaymentMethods] =
+    useState<Record<string, string>>({})
+
+  const [paymentNotes, setPaymentNotes] =
+    useState<Record<string, string>>({})
+
+  const [paymentAttempts, setPaymentAttempts] =
+    useState<Record<string, PaymentAttempt>>({})
+
+  async function loadStatement() {
+    setLoading(true)
+    setError('')
+
+    try {
+      const result = await getSupplierStatement(supplierId)
+      setStatement(result)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'تعذر تحميل كشف حساب المورد'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -100,6 +205,182 @@ export default function SupplierStatementPage({
     }
   }, [supplierId])
 
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(
+        PAYMENT_STORAGE_KEY(storeId)
+      )
+
+      if (!saved) return
+
+      const parsed: unknown = JSON.parse(saved)
+
+      if (isValidAttempts(parsed)) {
+        setPaymentAttempts(parsed)
+
+        if (Object.keys(parsed).length > 0) {
+          setMessage(
+            'تم استعادة محاولة دفع غير مؤكدة. أعد المحاولة بنفس المبلغ وطريقة الدفع.'
+          )
+        }
+      } else {
+        sessionStorage.removeItem(
+          PAYMENT_STORAGE_KEY(storeId)
+        )
+      }
+    } catch {
+      try {
+        sessionStorage.removeItem(
+          PAYMENT_STORAGE_KEY(storeId)
+        )
+      } catch {
+        // تجاهل تعذر الوصول إلى تخزين المتصفح.
+      }
+    }
+  }, [storeId])
+
+  const saveAttempts = (
+    attempts: Record<string, PaymentAttempt>
+  ) => {
+    try {
+      if (Object.keys(attempts).length > 0) {
+        sessionStorage.setItem(
+          PAYMENT_STORAGE_KEY(storeId),
+          JSON.stringify(attempts)
+        )
+      } else {
+        sessionStorage.removeItem(
+          PAYMENT_STORAGE_KEY(storeId)
+        )
+      }
+
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const payInvoice = async (
+    invoice: SupplierStatement['invoices'][number]
+  ) => {
+    if (busyPurchaseId) return
+
+    if (invoice.status === 'cancelled') {
+      setMessage('لا يمكن تسجيل دفعة على فاتورة ملغاة.')
+      return
+    }
+
+    const existingAttempt = paymentAttempts[invoice.id]
+
+    const amount = existingAttempt
+      ? existingAttempt.amount
+      : Number(paymentAmounts[invoice.id])
+
+    const paymentMethod =
+      existingAttempt?.paymentMethod ||
+      paymentMethods[invoice.id] ||
+      'cash'
+
+    const notes =
+      existingAttempt?.notes ??
+      paymentNotes[invoice.id] ??
+      ''
+
+    const remaining = Math.max(
+      0,
+      Number(invoice.total || 0) -
+        Number(invoice.amount_paid || 0)
+    )
+
+    if (
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      (!existingAttempt && amount > remaining)
+    ) {
+      setMessage(
+        'تحقق من مبلغ الدفعة، ويجب ألا يتجاوز المتبقي من الفاتورة.'
+      )
+      return
+    }
+
+    const attempt: PaymentAttempt =
+      existingAttempt ?? {
+        key: crypto.randomUUID(),
+        amount,
+        paymentMethod,
+        notes,
+      }
+
+    const nextAttempts = {
+      ...paymentAttempts,
+      [invoice.id]: attempt,
+    }
+
+    if (!saveAttempts(nextAttempts)) {
+      setMessage(
+        'تعذر حفظ محاولة الدفع في المتصفح. لم يتم إرسال الدفعة.'
+      )
+      return
+    }
+
+    setPaymentAttempts(nextAttempts)
+    setBusyPurchaseId(invoice.id)
+    setMessage('')
+
+    try {
+      const result = await recordSupplierPayment(
+        storeId,
+        invoice.id,
+        attempt.amount,
+        attempt.paymentMethod,
+        attempt.notes,
+        attempt.key
+      )
+
+      if (!result.ok) {
+        setMessage(
+          `${result.message} رقم المتابعة: ${result.diagnosticId}. يمكنك إعادة المحاولة بنفس البيانات.`
+        )
+        return
+      }
+
+      const remainingAttempts = {
+        ...nextAttempts,
+      }
+
+      delete remainingAttempts[invoice.id]
+
+      if (!saveAttempts(remainingAttempts)) {
+        setMessage(
+          'تم تسجيل الدفعة بنجاح، لكن تعذر تحديث بيانات المحاولة المحفوظة. لا تنشئ دفعة جديدة.'
+        )
+      }
+
+      setPaymentAttempts(remainingAttempts)
+
+      setPaymentAmounts((current) => ({
+        ...current,
+        [invoice.id]: '',
+      }))
+
+      setPaymentNotes((current) => ({
+        ...current,
+        [invoice.id]: '',
+      }))
+
+      setMessage(result.message)
+
+      await loadStatement()
+      router.refresh()
+    } catch {
+      setMessage(
+        'لم نتمكن من تأكيد نتيجة الدفع. أعد المحاولة بنفس المبلغ وطريقة الدفع دون إنشاء محاولة جديدة.'
+      )
+    } finally {
+      setBusyPurchaseId('')
+    }
+  }
+
   if (loading) {
     return (
       <section className="rounded-2xl border border-[#e2e8f0] bg-white p-8 text-center">
@@ -128,6 +409,7 @@ export default function SupplierStatementPage({
   }
 
   const { supplier, summary } = statement
+
   const invoices = Array.isArray(statement.invoices)
     ? statement.invoices
     : []
@@ -184,9 +466,20 @@ export default function SupplierStatementPage({
         />
       </section>
 
+      {message && (
+        <div
+          role="status"
+          className="rounded-xl border border-[#dcebe8] bg-[#f0faf8] p-4 text-sm font-semibold text-[#087f70]"
+        >
+          {message}
+        </div>
+      )}
+
       <section className="rounded-2xl border border-[#e2e8f0] bg-white p-5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="text-lg font-extrabold">الفواتير والمشتريات</h3>
+          <h3 className="text-lg font-extrabold">
+            الفواتير والمشتريات
+          </h3>
 
           <p className="text-sm text-[#64748b]">
             إجمالي فواتير لم يتم استلامها:{' '}
@@ -206,6 +499,18 @@ export default function SupplierStatementPage({
               const payments = Array.isArray(invoice.payments)
                 ? invoice.payments
                 : []
+
+              const remaining = Math.max(
+                0,
+                Number(invoice.total || 0) -
+                  Number(invoice.amount_paid || 0)
+              )
+
+              const attempt = paymentAttempts[invoice.id]
+              const isBusy = busyPurchaseId === invoice.id
+              const canPay =
+                remaining > 0 &&
+                invoice.status !== 'cancelled'
 
               return (
                 <article
@@ -244,35 +549,146 @@ export default function SupplierStatementPage({
 
                   <div className="mt-4 grid gap-3 sm:grid-cols-3">
                     <div>
-                      <p className="text-xs text-[#94a3b8]">قيمة الفاتورة</p>
+                      <p className="text-xs text-[#94a3b8]">
+                        قيمة الفاتورة
+                      </p>
                       <p className="mt-1 font-bold">
                         {money(invoice.total)}
                       </p>
                     </div>
 
                     <div>
-                      <p className="text-xs text-[#94a3b8]">المدفوع</p>
+                      <p className="text-xs text-[#94a3b8]">
+                        المدفوع
+                      </p>
                       <p className="mt-1 font-bold text-[#087f70]">
                         {money(invoice.amount_paid)}
                       </p>
                     </div>
 
                     <div>
-                      <p className="text-xs text-[#94a3b8]">المتبقي</p>
+                      <p className="text-xs text-[#94a3b8]">
+                        المتبقي
+                      </p>
                       <p className="mt-1 font-bold text-[#b45309]">
-                        {money(invoice.remaining)}
+                        {money(remaining)}
                       </p>
                     </div>
                   </div>
 
                   {invoice.notes && (
                     <p className="mt-3 text-sm text-[#64748b]">
-                      ملاحظات: {invoice.notes}
+                      ملاحظات الفاتورة: {invoice.notes}
                     </p>
                   )}
 
+                  {canPay && (
+                    <div className="mt-5 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+                      <h4 className="font-extrabold text-[#172554]">
+                        تسجيل دفعة للمورد
+                      </h4>
+
+                      {invoice.status !== 'received' && (
+                        <p className="mt-1 text-xs text-[#64748b]">
+                          يمكن تسجيل دفعة مقدمة قبل اكتمال استلام الفاتورة.
+                        </p>
+                      )}
+
+                      {attempt && (
+                        <p className="mt-2 text-xs font-semibold text-[#b45309]">
+                          توجد محاولة دفع غير مؤكدة. أعد إرسال نفس البيانات لتجنب تكرار الدفعة.
+                        </p>
+                      )}
+
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <label className="grid gap-1 text-sm font-semibold text-[#475569]">
+                          مبلغ الدفعة
+                          <input
+                            type="number"
+                            min="0.01"
+                            max={remaining}
+                            step="0.01"
+                            value={
+                              attempt
+                                ? String(attempt.amount)
+                                : paymentAmounts[invoice.id] ?? ''
+                            }
+                            disabled={Boolean(attempt) || isBusy}
+                            onChange={(event) =>
+                              setPaymentAmounts((current) => ({
+                                ...current,
+                                [invoice.id]: event.target.value,
+                              }))
+                            }
+                            placeholder="أدخل مبلغ الدفعة"
+                            className="min-w-0 rounded-xl border border-[#dce3e8] bg-white px-3 py-2.5 text-[#172554] outline-none focus:border-[#0d9488] disabled:opacity-70"
+                          />
+                        </label>
+
+                        <label className="grid gap-1 text-sm font-semibold text-[#475569]">
+                          طريقة الدفع
+                          <select
+                            value={
+                              attempt?.paymentMethod ||
+                              paymentMethods[invoice.id] ||
+                              'cash'
+                            }
+                            disabled={Boolean(attempt) || isBusy}
+                            onChange={(event) =>
+                              setPaymentMethods((current) => ({
+                                ...current,
+                                [invoice.id]: event.target.value,
+                              }))
+                            }
+                            className="min-w-0 rounded-xl border border-[#dce3e8] bg-white px-3 py-2.5 text-[#172554] outline-none focus:border-[#0d9488] disabled:opacity-70"
+                          >
+                            <option value="cash">نقدي</option>
+                            <option value="card">بطاقة</option>
+                            <option value="transfer">تحويل بنكي</option>
+                          </select>
+                        </label>
+
+                        <label className="grid gap-1 text-sm font-semibold text-[#475569] sm:col-span-2">
+                          ملاحظات الدفعة
+                          <input
+                            type="text"
+                            value={
+                              attempt?.notes ??
+                              paymentNotes[invoice.id] ??
+                              ''
+                            }
+                            disabled={Boolean(attempt) || isBusy}
+                            onChange={(event) =>
+                              setPaymentNotes((current) => ({
+                                ...current,
+                                [invoice.id]: event.target.value,
+                              }))
+                            }
+                            placeholder="ملاحظات اختيارية"
+                            className="min-w-0 rounded-xl border border-[#dce3e8] bg-white px-3 py-2.5 text-[#172554] outline-none focus:border-[#0d9488] disabled:opacity-70"
+                          />
+                        </label>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(busyPurchaseId)}
+                        onClick={() => void payInvoice(invoice)}
+                        className="mt-3 w-full rounded-xl bg-[#0d9488] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#0f766e] disabled:cursor-not-allowed disabled:opacity-50 sm:w-fit"
+                      >
+                        {isBusy
+                          ? 'جارٍ تسجيل الدفعة...'
+                          : attempt
+                            ? 'إعادة المحاولة بنفس الدفعة'
+                            : 'تسجيل الدفعة'}
+                      </button>
+                    </div>
+                  )}
+
                   <div className="mt-4 border-t border-[#edf0f2] pt-4">
-                    <h4 className="font-bold">المدفوعات المسجلة</h4>
+                    <h4 className="font-bold">
+                      المدفوعات المسجلة
+                    </h4>
 
                     {!payments.length ? (
                       <p className="mt-2 text-sm text-[#94a3b8]">
@@ -305,7 +721,9 @@ export default function SupplierStatementPage({
                                 </td>
 
                                 <td className="p-2">
-                                  {payment.payment_method || '—'}
+                                  {paymentMethodLabel(
+                                    payment.payment_method
+                                  )}
                                 </td>
 
                                 <td className="p-2">
