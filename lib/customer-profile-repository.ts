@@ -11,6 +11,50 @@ function normalizeOne<T>(
   return value ?? null
 }
 
+type CustomerReturnItem = {
+  quantity: number | string
+  amount?: number | string | null
+  item_condition?: string | null
+  dokkan_product_variants?: {
+    sku?: string | null
+    size?: string | null
+    color?: string | null
+    dokkan_products?: {
+      name?: string | null
+    } | null
+  } | null
+}
+
+type CustomerExchangeItem = {
+  id: string
+  quantity: number | string
+  unit_price?: number | string | null
+  amount?: number | string | null
+  dokkan_product_variants?: {
+    sku?: string | null
+    size?: string | null
+    color?: string | null
+    dokkan_products?: {
+      name?: string | null
+    } | null
+  } | null
+}
+
+type CustomerReturnRecord = {
+  id: string
+  sale_id: string
+  return_type?: string | null
+  refund_amount?: number | string | null
+  refund_method?: string | null
+  exchange_difference?: number | string | null
+  exchange_payment_method?: string | null
+  exchange_difference_direction?: string | null
+  notes?: string | null
+  created_at: string
+  dokkan_sale_return_items: CustomerReturnItem[]
+  dokkan_sale_return_exchange_items: CustomerExchangeItem[]
+}
+
 export async function getCustomerProfileData(customerId: string) {
   if (!customerId) {
     throw new Error('CUSTOMER_ID_REQUIRED')
@@ -43,8 +87,7 @@ export async function getCustomerProfileData(customerId: string) {
     throw new Error('CUSTOMER_NOT_FOUND_OR_ACCESS_DENIED')
   }
 
-  // بعد التحقق من عضوية العميل، نجلب بريده الإلكتروني
-  // باستخدام معرف العميل ومعرف المتجر معًا.
+  // جلب البريد الإلكتروني بعد التحقق من ملكية العميل للمتجر.
   const admin = createAdminClient()
 
   const {
@@ -189,10 +232,10 @@ export async function getCustomerProfileData(customerId: string) {
     }
   })
 
-  // تحميل المرتجعات المرتبطة بالفواتير المسموح بعرضها فقط.
+  // تحميل المرتجعات المرتبطة بفواتير العميل الظاهرة فقط.
   const saleIds = sales.map((sale) => sale.id)
 
-  let returns: Array<Record<string, unknown>> = []
+  let returns: CustomerReturnRecord[] = []
 
   if (saleIds.length > 0) {
     const { data: returnsData, error: returnsError } = await admin
@@ -299,7 +342,7 @@ export async function getCustomerProfileData(customerId: string) {
         dokkan_sale_return_items: returnItems,
         dokkan_sale_return_exchange_items: exchangeItems,
       }
-    })
+    }) as CustomerReturnRecord[]
   }
 
   const purchaseTotal = sales.reduce(
