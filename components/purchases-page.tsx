@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
@@ -67,6 +66,16 @@ type PurchaseAttempt = {
   total: number
 }
 
+type ReceiptItem = {
+  purchase_item_id: string
+  quantity: number
+}
+
+type ReceiptAttempt = {
+  key: string
+  items: ReceiptItem[]
+}
+
 type PurchaseDetails = {
   id: string
   status: string
@@ -112,6 +121,9 @@ const PURCHASE_ATTEMPT_STORAGE_KEY = (storeId: string) =>
 const PAYMENT_ATTEMPTS_STORAGE_KEY = (storeId: string) =>
   `dokkan:supplier-payment-attempts:${storeId}`
 
+const RECEIPT_ATTEMPTS_STORAGE_KEY = (storeId: string) =>
+  `dokkan:purchase-receipt-attempts:${storeId}`
+
 function money(value: number) {
   return `${Number(value || 0).toLocaleString('ar-EG', {
     minimumFractionDigits: 2,
@@ -133,7 +145,7 @@ function purchaseStatus(status: string) {
   const labels: Record<string, string> = {
     pending: 'مسودة / بانتظار الاستلام',
     paid: 'مدفوعة',
-    received: 'تم الاستلام',
+    received: 'تم الاستلام بالكامل',
     partially_received: 'استلام جزئي',
     cancelled: 'ملغاة',
   }
@@ -214,31 +226,60 @@ function isValidPaymentAttempts(
     return false
   }
 
-  return Object.entries(value).every(
-    ([purchaseId, attempt]) => {
-      if (
-        !purchaseId ||
-        !attempt ||
-        typeof attempt !== 'object'
-      ) {
-        return false
-      }
-
-      const candidate = attempt as Partial<PaymentAttempt>
-
-      return (
-        typeof candidate.key === 'string' &&
-        candidate.key.length >= 8 &&
-        typeof candidate.amount === 'number' &&
-        Number.isFinite(candidate.amount) &&
-        candidate.amount > 0 &&
-        (candidate.paymentMethod === undefined ||
-          ['cash', 'card', 'transfer'].includes(
-            candidate.paymentMethod
-          ))
-      )
+  return Object.entries(value).every(([purchaseId, attempt]) => {
+    if (!purchaseId || !attempt || typeof attempt !== 'object') {
+      return false
     }
-  )
+
+    const candidate = attempt as Partial<PaymentAttempt>
+
+    return (
+      typeof candidate.key === 'string' &&
+      candidate.key.length >= 8 &&
+      typeof candidate.amount === 'number' &&
+      Number.isFinite(candidate.amount) &&
+      candidate.amount > 0 &&
+      (candidate.paymentMethod === undefined ||
+        ['cash', 'card', 'transfer'].includes(
+          candidate.paymentMethod
+        ))
+    )
+  })
+}
+
+function isValidReceiptAttempts(
+  value: unknown
+): value is Record<string, ReceiptAttempt> {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value)
+  ) {
+    return false
+  }
+
+  return Object.entries(value).every(([purchaseId, attempt]) => {
+    if (!purchaseId || !attempt || typeof attempt !== 'object') {
+      return false
+    }
+
+    const candidate = attempt as Partial<ReceiptAttempt>
+
+    return (
+      typeof candidate.key === 'string' &&
+      candidate.key.length >= 8 &&
+      Array.isArray(candidate.items) &&
+      candidate.items.length > 0 &&
+      candidate.items.every(
+        (item) =>
+          !!item &&
+          typeof item.purchase_item_id === 'string' &&
+          typeof item.quantity === 'number' &&
+          Number.isFinite(item.quantity) &&
+          item.quantity > 0
+      )
+    )
+  })
 }
 
 export default function PurchasesPage({
@@ -300,6 +341,14 @@ export default function PurchasesPage({
     Record<string, PaymentAttempt>
   >({})
 
+  const [receiptAttempts, setReceiptAttempts] = useState<
+    Record<string, ReceiptAttempt>
+  >({})
+
+  const [receiptQuantities, setReceiptQuantities] = useState<
+    Record<string, string>
+  >({})
+
   const [purchaseAttempt, setPurchaseAttempt] =
     useState<PurchaseAttempt | null>(null)
 
@@ -316,13 +365,11 @@ export default function PurchasesPage({
     setPurchases(initialPurchases.map(normalizePurchase))
   }, [initialPurchases])
 
-  // استعادة محاولة إنشاء الفاتورة بعد تحديث الصفحة.
   useEffect(() => {
     const storageKey = PURCHASE_ATTEMPT_STORAGE_KEY(storeId)
 
     try {
       const saved = sessionStorage.getItem(storageKey)
-
       if (!saved) return
 
       const parsed: unknown = JSON.parse(saved)
@@ -344,13 +391,11 @@ export default function PurchasesPage({
     }
   }, [storeId])
 
-  // استعادة محاولات دفعات الموردين بعد تحديث الصفحة.
   useEffect(() => {
     const storageKey = PAYMENT_ATTEMPTS_STORAGE_KEY(storeId)
 
     try {
       const saved = sessionStorage.getItem(storageKey)
-
       if (!saved) return
 
       const parsed: unknown = JSON.parse(saved)
@@ -361,6 +406,35 @@ export default function PurchasesPage({
         if (Object.keys(parsed).length > 0) {
           setMessage(
             'تم استعادة محاولة دفع مورد غير مؤكدة. أعد المحاولة بنفس المبلغ دون تغييره.'
+          )
+        }
+      } else {
+        sessionStorage.removeItem(storageKey)
+      }
+    } catch {
+      try {
+        sessionStorage.removeItem(storageKey)
+      } catch {
+        // تجاهل تعذر الوصول إلى التخزين.
+      }
+    }
+  }, [storeId])
+
+  useEffect(() => {
+    const storageKey = RECEIPT_ATTEMPTS_STORAGE_KEY(storeId)
+
+    try {
+      const saved = sessionStorage.getItem(storageKey)
+      if (!saved) return
+
+      const parsed: unknown = JSON.parse(saved)
+
+      if (isValidReceiptAttempts(parsed)) {
+        setReceiptAttempts(parsed)
+
+        if (Object.keys(parsed).length > 0) {
+          setMessage(
+            'توجد محاولة استلام غير مؤكدة. افتح الفاتورة وأعد المحاولة بنفس الكميات.'
           )
         }
       } else {
@@ -475,8 +549,44 @@ export default function PurchasesPage({
     setDetailsLoading(true)
 
     try {
-      const result = await getPurchaseDetailsAction(id)
-      setDetails(result as PurchaseDetails)
+      const result = (await getPurchaseDetailsAction(
+        id
+      )) as PurchaseDetails
+
+      setDetails(result)
+
+      const attempt = receiptAttempts[id]
+
+      if (attempt) {
+        const restored: Record<string, string> = {}
+
+        for (const item of attempt.items) {
+          restored[item.purchase_item_id] = String(item.quantity)
+        }
+
+        setReceiptQuantities(restored)
+      } else {
+        const initial: Record<string, string> = {}
+
+        for (const item of result.items || []) {
+          initial[item.id] = ''
+        }
+
+        setReceiptQuantities(initial)
+      }
+
+      setPurchases((current) =>
+        current.map((purchase) =>
+          purchase.id === id
+            ? {
+                ...purchase,
+                status: result.status,
+                total: Number(result.total || 0),
+                amount_paid: Number(result.amount_paid || 0),
+              }
+            : purchase
+        )
+      )
     } catch (error) {
       setDetailsError(
         error instanceof Error
@@ -491,7 +601,6 @@ export default function PurchasesPage({
   const submit = async () => {
     if (busy) return
 
-    // إعادة المحاولة تستخدم المفتاح والبيانات نفسيهما.
     let attempt = purchaseAttempt
 
     if (!attempt) {
@@ -540,7 +649,6 @@ export default function PurchasesPage({
         total,
       }
 
-      // حفظ المحاولة قبل الإرسال لمنع تكرار الفاتورة.
       try {
         sessionStorage.setItem(
           PURCHASE_ATTEMPT_STORAGE_KEY(storeId),
@@ -595,7 +703,6 @@ export default function PurchasesPage({
         ]
       })
 
-      // مسح المحاولة بعد تأكيد نجاح الإنشاء فقط.
       setPurchaseAttempt(null)
 
       try {
@@ -624,7 +731,6 @@ export default function PurchasesPage({
       setSupplierId('')
       router.refresh()
     } catch (error) {
-      // لا نمسح المفتاح عند الفشل؛ قد يكون الإنشاء تم بالفعل.
       setMessage(
         error instanceof Error
           ? `${error.message} يمكنك إعادة المحاولة بنفس البيانات.`
@@ -635,39 +741,117 @@ export default function PurchasesPage({
     }
   }
 
-  const receive = async (purchase: Purchase) => {
-    if (busy) return
+  const saveReceiptAttempts = (
+    nextAttempts: Record<string, ReceiptAttempt>
+  ) => {
+    try {
+      if (Object.keys(nextAttempts).length > 0) {
+        sessionStorage.setItem(
+          RECEIPT_ATTEMPTS_STORAGE_KEY(storeId),
+          JSON.stringify(nextAttempts)
+        )
+      } else {
+        sessionStorage.removeItem(
+          RECEIPT_ATTEMPTS_STORAGE_KEY(storeId)
+        )
+      }
+
+      setReceiptAttempts(nextAttempts)
+      return true
+    } catch {
+      setMessage(
+        'تعذر حفظ محاولة الاستلام في المتصفح. لم يتم إرسال الاستلام.'
+      )
+      return false
+    }
+  }
+
+  const receive = async () => {
+    if (busy || !details) return
+
+    const existingAttempt = receiptAttempts[details.id]
+
+    let attempt = existingAttempt
+
+    if (!attempt) {
+      const selectedItems: ReceiptItem[] = []
+
+      for (const item of details.items || []) {
+        const rawQuantity = receiptQuantities[item.id]
+
+        if (
+          rawQuantity === undefined ||
+          rawQuantity.trim() === ''
+        ) {
+          continue
+        }
+
+        const quantity = Number(rawQuantity)
+        const remaining =
+          Number(item.quantity || 0) -
+          Number(item.received_quantity || 0)
+
+        if (
+          !Number.isFinite(quantity) ||
+          quantity <= 0 ||
+          quantity > remaining
+        ) {
+          setMessage(
+            `راجع كمية الاستلام للصنف ${item.variant?.product_name || ''}. الكمية المطلوبة لا تتجاوز المتبقي (${remaining}).`
+          )
+          return
+        }
+
+        selectedItems.push({
+          purchase_item_id: item.id,
+          quantity,
+        })
+      }
+
+      if (!selectedItems.length) {
+        setMessage('أدخل كمية استلام لصنف واحد على الأقل.')
+        return
+      }
+
+      attempt = {
+        key: crypto.randomUUID(),
+        items: selectedItems,
+      }
+
+      const nextAttempts = {
+        ...receiptAttempts,
+        [details.id]: attempt,
+      }
+
+      if (!saveReceiptAttempts(nextAttempts)) return
+    }
 
     setBusy(true)
     setMessage('')
 
     try {
-      await receivePurchase(storeId, purchase.id)
-
-      setPurchases((current) =>
-        current.map((item) =>
-          item.id === purchase.id
-            ? { ...item, status: 'received' }
-            : item
-        )
+      await receivePurchase(
+        storeId,
+        details.id,
+        attempt.items,
+        attempt.key
       )
+
+      const nextAttempts = { ...receiptAttempts }
+      delete nextAttempts[details.id]
+      saveReceiptAttempts(nextAttempts)
 
       setMessage(
-        purchase.status === 'partially_received'
-          ? 'تم استكمال استلام الكميات المتبقية وتحديث المخزون.'
-          : 'تم استلام الفاتورة وتحديث المخزون.'
+        'تم تسجيل الاستلام وتحديث المخزون ورصيد المورد بالكميات المستلمة فقط.'
       )
 
-      if (details?.id === purchase.id) {
-        await openDetails(purchase.id)
-      }
-
+      await openDetails(details.id)
       router.refresh()
     } catch (error) {
       setMessage(
         error instanceof Error
-          ? error.message
-          : 'تعذر الاستلام.'
+          ? `${error.message} يمكنك إعادة المحاولة بنفس الكميات.`
+          : 'تعذر تأكيد الاستلام. أعد المحاولة بنفس الكميات.'
       )
     } finally {
       setBusy(false)
@@ -679,7 +863,6 @@ export default function PurchasesPage({
 
     const existingAttempt = paymentAttempts[purchase.id]
 
-    // إعادة المحاولة تستخدم المبلغ والمفتاح المحفوظين.
     const amount = existingAttempt
       ? existingAttempt.amount
       : Number(paymentAmounts[purchase.id])
@@ -714,7 +897,6 @@ export default function PurchasesPage({
       [purchase.id]: attempt,
     }
 
-    // حفظ المفتاح والمبلغ قبل إرسال الدفعة.
     try {
       sessionStorage.setItem(
         PAYMENT_ATTEMPTS_STORAGE_KEY(storeId),
@@ -728,7 +910,6 @@ export default function PurchasesPage({
     }
 
     setPaymentAttempts(nextAttempts)
-
     setBusy(true)
     setMessage('')
 
@@ -749,10 +930,7 @@ export default function PurchasesPage({
         return
       }
 
-      const remainingAttempts = {
-        ...nextAttempts,
-      }
-
+      const remainingAttempts = { ...nextAttempts }
       delete remainingAttempts[purchase.id]
 
       setPaymentAttempts(remainingAttempts)
@@ -797,7 +975,6 @@ export default function PurchasesPage({
 
       router.refresh()
     } catch {
-      // نحتفظ بالمبلغ والمفتاح حتى لا تتكرر الدفعة.
       setMessage(
         'لم نتمكن من تأكيد نتيجة الدفع. أعد المحاولة بنفس المبلغ دون تغييره.'
       )
@@ -907,12 +1084,12 @@ export default function PurchasesPage({
           <button
             type="button"
             className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-bold text-green-700 transition hover:bg-green-100 disabled:opacity-50 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300"
-            disabled={busy}
-            onClick={() => receive(purchase)}
+            disabled={busy || detailsLoading}
+            onClick={() => openDetails(purchase.id)}
           >
             {purchase.status === 'partially_received'
               ? 'استكمال الاستلام'
-              : 'استلام'}
+              : 'استلام جزئي / كلي'}
           </button>
         )}
 
@@ -920,6 +1097,16 @@ export default function PurchasesPage({
       </div>
     )
   }
+
+  const canReceiveDetails =
+    details &&
+    (details.status === 'pending' ||
+      details.status === 'paid' ||
+      details.status === 'partially_received')
+
+  const receiptAttempt = details
+    ? receiptAttempts[details.id]
+    : undefined
 
   return (
     <main
@@ -936,7 +1123,7 @@ export default function PurchasesPage({
         </h1>
 
         <p className="mt-2 text-xs leading-6 text-slate-500 dark:text-slate-400 sm:text-sm">
-          إنشاء فواتير الشراء ومتابعة الاستلام والمدفوعات وتفاصيل كل فاتورة
+          إنشاء فواتير الشراء ومتابعة الاستلام الجزئي والمدفوعات وتفاصيل كل فاتورة
         </p>
       </header>
 
@@ -953,6 +1140,12 @@ export default function PurchasesPage({
         <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm font-semibold text-orange-800 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
           توجد محاولة إنشاء فاتورة لم يتم تأكيد نتيجتها بعد.
           أعد المحاولة بنفس البيانات حتى لا يتم إنشاء فاتورة مكررة.
+        </div>
+      )}
+
+      {Object.keys(receiptAttempts).length > 0 && (
+        <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm font-semibold text-orange-800 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
+          توجد محاولة استلام غير مؤكدة. افتح الفاتورة المعنية وأعد المحاولة بنفس الكميات.
         </div>
       )}
 
@@ -1202,9 +1395,7 @@ export default function PurchasesPage({
         <div className="mt-5 flex min-w-0 flex-col gap-4 border-t border-slate-200 pt-5 dark:border-slate-700">
           <button
             type="button"
-            disabled={
-              !firstVariant || purchaseFormLocked
-            }
+            disabled={!firstVariant || purchaseFormLocked}
             onClick={addLine}
             className="w-full rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300 sm:w-fit"
           >
@@ -1423,7 +1614,8 @@ export default function PurchasesPage({
           onClick={(event) => {
             if (
               event.target === event.currentTarget &&
-              !detailsLoading
+              !detailsLoading &&
+              !busy
             ) {
               setDetails(null)
               setDetailsError('')
@@ -1443,11 +1635,12 @@ export default function PurchasesPage({
 
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => {
                   setDetails(null)
                   setDetailsError('')
                 }}
-                className="dokkan-surface rounded-xl px-3 py-2 text-sm font-bold transition hover:opacity-80"
+                className="dokkan-surface rounded-xl px-3 py-2 text-sm font-bold transition hover:opacity-80 disabled:opacity-50"
               >
                 إغلاق
               </button>
@@ -1516,67 +1709,118 @@ export default function PurchasesPage({
                 </div>
 
                 <section>
-                  <h3 className="mb-3 font-extrabold text-slate-800 dark:text-slate-100">
-                    أصناف الفاتورة
-                  </h3>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-extrabold text-slate-800 dark:text-slate-100">
+                      أصناف الفاتورة والاستلام
+                    </h3>
+
+                    {canReceiveDetails && (
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-700 dark:bg-green-950/40 dark:text-green-300">
+                        حدد الكمية التي وصلت فعلياً
+                      </span>
+                    )}
+                  </div>
 
                   <div className="space-y-2">
-                    {(details.items || []).map((item) => (
-                      <article
-                        key={item.id}
-                        className="dokkan-surface rounded-xl p-3"
-                      >
-                        <p className="font-bold text-slate-800 dark:text-slate-100">
-                          {item.variant?.product_name || 'منتج'}
-                        </p>
+                    {(details.items || []).map((item) => {
+                      const ordered = Number(item.quantity || 0)
+                      const received = Number(
+                        item.received_quantity || 0
+                      )
+                      const remaining = Math.max(
+                        0,
+                        ordered - received
+                      )
 
-                        <p className="dokkan-text-muted mt-1 text-xs">
-                          المقاس: {item.variant?.size || '—'}
-                          {' · '}
-                          اللون: {item.variant?.color || '—'}
-                          {' · '}
-                          SKU: {item.variant?.sku || '—'}
-                        </p>
-
-                        <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                          <p>
-                            الكمية:{' '}
-                            <strong>
-                              {Number(
-                                item.quantity || 0
-                              ).toLocaleString('ar-EG')}
-                            </strong>
+                      return (
+                        <article
+                          key={item.id}
+                          className="dokkan-surface rounded-xl p-3"
+                        >
+                          <p className="font-bold text-slate-800 dark:text-slate-100">
+                            {item.variant?.product_name || 'منتج'}
                           </p>
 
-                          <p>
-                            المستلم:{' '}
-                            <strong>
-                              {Number(
-                                item.received_quantity || 0
-                              ).toLocaleString('ar-EG')}
-                            </strong>
+                          <p className="dokkan-text-muted mt-1 text-xs">
+                            المقاس: {item.variant?.size || '—'}
+                            {' · '}
+                            اللون: {item.variant?.color || '—'}
+                            {' · '}
+                            SKU: {item.variant?.sku || '—'}
                           </p>
 
-                          <p>
-                            تكلفة الوحدة:{' '}
-                            <strong>
-                              {money(
-                                Number(item.unit_cost || 0)
-                              )}
-                            </strong>
-                          </p>
+                          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                            <p>
+                              الكمية المطلوبة:{' '}
+                              <strong>
+                                {ordered.toLocaleString('ar-EG')}
+                              </strong>
+                            </p>
 
-                          <p>
-                            الخصم:{' '}
-                            <strong>
-                              {money(
-                                Number(item.discount || 0)
-                              )}
-                            </strong>
-                          </p>
-                        </div>
-                      </article>
-                    ))}
+                            <p>
+                              المستلم سابقاً:{' '}
+                              <strong>
+                                {received.toLocaleString('ar-EG')}
+                              </strong>
+                            </p>
+
+                            <p>
+                              المتبقي للاستلام:{' '}
+                              <strong className="text-orange-600 dark:text-orange-400">
+                                {remaining.toLocaleString('ar-EG')}
+                              </strong>
+                            </p>
+
+                            <p>
+                              تكلفة الوحدة:{' '}
+                              <strong>
+                                {money(Number(item.unit_cost || 0))}
+                              </strong>
+                            </p>
+
+                            <p>
+                              الخصم:{' '}
+                              <strong>
+                                {money(Number(item.discount || 0))}
+                              </strong>
+                            </p>
+                          </div>
+
+                          {canReceiveDetails && remaining > 0 && (
+                            <label className="dokkan-label mt-4 block text-xs font-bold">
+                              كمية الاستلام الحالية
+                              <input
+                                className="dokkan-input mt-2 w-full p-3 text-base"
+                                type="number"
+                                min="0"
+                                max={remaining}
+                                step="0.01"
+                                value={
+                                  receiptQuantities[item.id] ?? ''
+                                }
+                                disabled={busy || Boolean(receiptAttempt)}
+                                onChange={(event) =>
+                                  setReceiptQuantities((current) => ({
+                                    ...current,
+                                    [item.id]: event.target.value,
+                                  }))
+                                }
+                                placeholder={`حتى ${remaining}`}
+                              />
+                              <span className="dokkan-text-muted mt-1 block font-normal">
+                                اترك الحقل فارغاً إذا لم يصل هذا الصنف في الشحنة الحالية.
+                              </span>
+                            </label>
+                          )}
+
+                          {remaining <= 0 && (
+                            <p className="mt-3 rounded-lg bg-green-50 p-2 text-xs font-bold text-green-700 dark:bg-green-950/30 dark:text-green-300">
+                              تم استلام كامل كمية هذا الصنف.
+                            </p>
+                          )}
+                        </article>
+                      )
+                    })}
 
                     {!details.items?.length && (
                       <p className="dokkan-panel-muted rounded-xl p-4 text-sm">
@@ -1584,6 +1828,45 @@ export default function PurchasesPage({
                       </p>
                     )}
                   </div>
+
+                  {canReceiveDetails && (
+                    <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4 dark:border-green-900 dark:bg-green-950/20">
+                      <p className="text-sm font-bold text-green-800 dark:text-green-300">
+                        الاستلام الجزئي
+                      </p>
+
+                      <p className="mt-1 text-xs leading-6 text-green-700 dark:text-green-400">
+                        أدخل الكميات التي وصلت فقط. سيتم تحديث المخزون ورصيد المورد بقيمة هذه الكميات دون تسجيل الكميات غير المستلمة.
+                      </p>
+
+                      {receiptAttempt && (
+                        <p className="mt-2 text-xs font-bold text-orange-700 dark:text-orange-300">
+                          توجد محاولة استلام محفوظة. أعد إرسال نفس المحاولة حتى لا يتكرر الاستلام.
+                        </p>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          !details.items?.some(
+                            (item) =>
+                              Number(item.quantity || 0) -
+                                Number(item.received_quantity || 0) >
+                              0
+                          )
+                        }
+                        onClick={receive}
+                        className="mt-4 w-full rounded-xl bg-green-700 px-4 py-3 text-sm font-bold text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {busy
+                          ? 'جارٍ تسجيل الاستلام...'
+                          : receiptAttempt
+                            ? 'إعادة محاولة الاستلام بنفس الكميات'
+                            : 'تأكيد استلام الكميات المحددة'}
+                      </button>
+                    </div>
+                  )}
                 </section>
 
                 <section>
@@ -1653,9 +1936,7 @@ export default function PurchasesPage({
                       المدفوع
                     </p>
                     <p className="mt-1 font-extrabold text-green-700 dark:text-green-400">
-                      {money(
-                        Number(details.amount_paid || 0)
-                      )}
+                      {money(Number(details.amount_paid || 0))}
                     </p>
                   </div>
 
