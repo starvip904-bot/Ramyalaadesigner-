@@ -18,6 +18,7 @@ type Customer = {
   notes: string | null
   total_orders?: number | null
   total_spent?: number | string | null
+  net_purchase_total?: number | string | null
   status?: string | null
   created_at?: string | null
 }
@@ -82,8 +83,9 @@ export default function CustomersManagementPage({
       .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
   }, [customers, search, showArchived])
 
-  const totalSpent = activeCustomers.reduce(
-    (sum, customer) => sum + Number(customer.total_spent ?? 0),
+  const netPurchaseTotal = activeCustomers.reduce(
+    (sum, customer) =>
+      sum + Number(customer.net_purchase_total ?? 0),
     0
   )
 
@@ -174,6 +176,7 @@ export default function CustomersManagementPage({
             ...input,
             total_orders: 0,
             total_spent: 0,
+            net_purchase_total: 0,
             status: 'active',
           },
           ...current,
@@ -274,14 +277,14 @@ export default function CustomersManagementPage({
           <SummaryCard
             label="عدد الفواتير"
             value={formatNumber(totalOrders)}
-            description="إجمالي فواتير العملاء"
+            description="إجمالي فواتير العملاء التاريخية"
             icon="🧾"
           />
 
           <SummaryCard
-            label="إجمالي المشتريات"
-            value={formatMoney(totalSpent)}
-            description="قيمة مشتريات العملاء المسجلة"
+            label="صافي المشتريات بعد المرتجعات"
+            value={formatMoney(netPurchaseTotal)}
+            description="قيمة المشتريات بعد خصم المبالغ المستردة فعليًا"
             icon="📊"
           />
         </div>
@@ -407,10 +410,10 @@ export default function CustomersManagementPage({
 
                   <div>
                     <p className="text-xs text-[#81939c]">
-                      إجمالي المشتريات
+                      صافي المشتريات
                     </p>
                     <p className="mt-1 text-sm font-extrabold text-[#0f766e]">
-                      {formatMoney(customer.total_spent)}
+                      {formatMoney(customer.net_purchase_total)}
                     </p>
                   </div>
                 </div>
