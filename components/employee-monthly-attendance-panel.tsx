@@ -28,7 +28,7 @@ type Employee = {
   id: string
   name: string
   phone: string | null
-  role: string
+  role?: string
   status: 'active' | 'inactive'
   branch_id: string | null
   branch_ids?: string[]
@@ -223,8 +223,6 @@ export default function EmployeeMonthlyAttendancePanel({
     [branches]
   )
 
-  // يظهر الموظف في كل فرع نشط تم تعيينه له.
-  // نحتفظ بالتوافق مع البيانات القديمة التي تستخدم branch_id فقط.
   const branchEmployees = useMemo(
     () =>
       employees.filter((employee) => {
