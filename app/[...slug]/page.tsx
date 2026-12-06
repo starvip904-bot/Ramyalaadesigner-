@@ -1,3 +1,4 @@
+
 import SalesPage from '@/components/sales-page'
 import ReturnsManagementPage from '@/components/returns-management-page'
 import InventoryCountsPage from '@/components/inventory-counts-page'
@@ -11,6 +12,7 @@ import ProductInventoryPage from '@/components/product-inventory-page'
 import InventoryThresholdsPanel from '@/components/inventory-thresholds-panel'
 import InventoryTransfersPage from '@/components/inventory-transfers-page'
 import Phase1ManagementPage from '@/components/phase1-management-page'
+import CustomersManagementPage from '@/components/customers-management-page'
 import SettingsManagementPage from '@/components/settings-management-page'
 import PurchasesPage from '@/components/purchases-page'
 import PosPage from '@/components/pos-page'
@@ -355,19 +357,32 @@ export default async function Page({
     )
   }
 
+  if (type === 'customers') {
+    const storeId = reda.storeId
+    const customers = await listDokkanCustomers(storeId)
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <CustomersManagementPage
+            storeId={storeId}
+            initialCustomers={customers}
+          />
+        }
+      />
+    )
+  }
+
   if (
-    type === 'customers' ||
     type === 'suppliers' ||
     type === 'settings' ||
     type === 'audit-log'
   ) {
     const storeId = reda.storeId
 
-    const [customers, suppliers, settings, audit] = await Promise.all([
-      type === 'customers'
-        ? listDokkanCustomers(storeId)
-        : Promise.resolve([]),
-
+    const [suppliers, settings, audit] = await Promise.all([
       type === 'suppliers'
         ? listDokkanSuppliers(storeId)
         : Promise.resolve([]),
@@ -395,7 +410,6 @@ export default async function Page({
             <Phase1ManagementPage
               type={type}
               storeId={storeId}
-              initialCustomers={customers}
               initialSuppliers={suppliers}
               initialSettings={settings}
               initialAudit={audit}
