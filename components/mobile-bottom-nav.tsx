@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useState } from 'react'
@@ -24,28 +23,25 @@ import {
   MoreHorizontal,
   X,
   ChevronLeft,
+  Boxes,
 } from 'lucide-react'
 
 const ORDER_STORAGE_KEY = 'dokkan-sidebar-group-order'
 
 const primaryItems = [
   { label: 'الرئيسية', href: '/dashboard', icon: LayoutDashboard },
-  { label: 'المخزون', href: '/inventory', icon: Package },
+  { label: 'المنتجات', href: '/inventory', icon: Package },
   { label: 'نقطة البيع', href: '/pos', icon: ShoppingCart },
   { label: 'المبيعات', href: '/sales', icon: ReceiptText },
 ]
 
 const menuGroups = [
   {
-    title: 'الإدارة الأساسية',
+    title: 'إدارة المنتجات والتوريد',
     items: [
-      { label: 'المتاجر والفروع', href: '/stores', icon: Store },
-      { label: 'الموظفون والصلاحيات', href: '/employees', icon: UserCog },
-    ],
-  },
-  {
-    title: 'المنتجات والمخزون',
-    items: [
+      { label: 'المنتجات والمخزون', href: '/inventory', icon: Package },
+      { label: 'الموردون', href: '/suppliers', icon: Boxes },
+      { label: 'مشتريات الموردين', href: '/purchases', icon: Truck },
       { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList },
       {
         label: 'التحويلات بين الفروع',
@@ -55,31 +51,32 @@ const menuGroups = [
     ],
   },
   {
-    title: 'المبيعات والعملاء',
+    title: 'المبيعات وخدمة العملاء',
     items: [
       { label: 'المرتجعات والاستبدال', href: '/returns', icon: RotateCcw },
       { label: 'العملاء', href: '/customers', icon: Users },
     ],
   },
   {
-    title: 'المشتريات والمالية',
+    title: 'إدارة المتجر',
     items: [
-      { label: 'الموردون', href: '/suppliers', icon: Truck },
-      {
-        label: 'المشتريات ومدفوعات الموردين',
-        href: '/purchases',
-        icon: Truck,
-      },
-      { label: 'المصروفات', href: '/expenses', icon: WalletCards },
-      { label: 'التقارير والأرباح', href: '/reports', icon: BarChart3 },
+      { label: 'المتاجر والفروع', href: '/stores', icon: Store },
+      { label: 'الموظفون والصلاحيات', href: '/employees', icon: UserCog },
     ],
   },
   {
-    title: 'الاشتراك والإعدادات',
+    title: 'التقارير والمتابعة',
+    items: [
+      { label: 'التقارير والأرباح', href: '/reports', icon: BarChart3 },
+      { label: 'سجل العمليات', href: '/audit-log', icon: ClipboardList },
+      { label: 'المصروفات', href: '/expenses', icon: WalletCards },
+    ],
+  },
+  {
+    title: 'الإعدادات والاشتراك',
     items: [
       { label: 'اشتراكي وخطتي', href: '/subscription', icon: CreditCard },
       { label: 'الخطط والأسعار', href: '/pricing', icon: Sparkles },
-      { label: 'سجل العمليات', href: '/audit-log', icon: ClipboardList },
       {
         label: 'إعدادات المتجر والفواتير',
         href: '/settings',
