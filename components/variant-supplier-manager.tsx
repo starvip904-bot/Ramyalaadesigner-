@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useState, useTransition, type FormEvent } from 'react'
 import {
 listVariantSuppliersAction,
 setVariantSupplierAction,
@@ -109,7 +109,7 @@ if (existing) {
 
 }
 
-const saveLink = (event: React.FormEvent<HTMLFormElement>) => {
+const saveLink = (event: FormEvent<HTMLFormElement>) => {
 event.preventDefault()
 setError('')
 setNotice('')
@@ -136,7 +136,6 @@ startTransition(async () => {
     })
 
     await loadLinks()
-
     setNotice('تم حفظ ربط المورد وتكلفة التوريد بنجاح.')
   } catch (reason) {
     setError(
@@ -285,7 +284,10 @@ return (
         )}
       </div>
 
-      <form onSubmit={saveLink} className="mt-4 space-y-3 border-t border-[#edf0f3] pt-4">
+      <form
+        onSubmit={saveLink}
+        className="mt-4 space-y-3 border-t border-[#edf0f3] pt-4"
+      >
         <h5 className="text-sm font-bold text-[#172b3a]">
           إضافة مورد أو تحديث تكلفته
         </h5>
