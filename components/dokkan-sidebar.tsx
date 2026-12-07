@@ -1,4 +1,3 @@
-
 'use client'
 
 import Link from 'next/link'
@@ -33,28 +32,22 @@ const navGroups = [
     ],
   },
   {
+    title: 'إدارة المنتجات والتوريد',
+    items: [
+      { label: 'المنتجات والمخزون', href: '/inventory', icon: Package },
+      { label: 'الموردون', href: '/suppliers', icon: Boxes },
+      { label: 'مشتريات الموردين', href: '/purchases', icon: Truck },
+      { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList },
+      { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight },
+    ],
+  },
+  {
     title: 'المبيعات وخدمة العملاء',
     items: [
       { label: 'نقطة البيع', href: '/pos', icon: ShoppingCart },
       { label: 'المبيعات والفواتير', href: '/sales', icon: ReceiptText },
       { label: 'المرتجعات والاستبدال', href: '/returns', icon: RotateCcw },
       { label: 'العملاء', href: '/customers', icon: Users },
-    ],
-  },
-  {
-    title: 'المنتجات والمخزون',
-    items: [
-      { label: 'المنتجات والمخزون', href: '/inventory', icon: Package },
-      { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList },
-      { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight },
-    ],
-  },
-  {
-    title: 'المشتريات والمصروفات',
-    items: [
-      { label: 'المشتريات ومدفوعات الموردين', href: '/purchases', icon: Truck },
-      { label: 'الموردون', href: '/suppliers', icon: Boxes },
-      { label: 'المصروفات', href: '/expenses', icon: WalletCards },
     ],
   },
   {
@@ -69,6 +62,7 @@ const navGroups = [
     items: [
       { label: 'التقارير والأرباح', href: '/reports', icon: BarChart3 },
       { label: 'سجل العمليات', href: '/audit-log', icon: ClipboardList },
+      { label: 'المصروفات', href: '/expenses', icon: WalletCards },
     ],
   },
   {
