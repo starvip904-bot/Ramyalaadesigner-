@@ -2,19 +2,35 @@ BEGIN;
 
 -- ============================================================
 -- DOKKAN: MULTIPLE SUPPLIERS PER PRODUCT VARIANT
--- TEST FIRST
+-- TEST FIRST - PIN PROTECTED
 --
 -- 1. Multiple suppliers for each product variant.
 -- 2. Separate purchase cost for each supplier.
 -- 3. One default supplier per variant.
 -- 4. Preserve existing supplier links and variant costs.
 -- 5. Keep direct table access disabled.
--- 6. Manage links through authorized SECURITY DEFINER RPCs.
+-- 6. Require a valid store PIN session for every write.
+-- 7. Preserve historical purchase records.
 -- ============================================================
 
 
 -- ------------------------------------------------------------
--- 1. SUPPLIER LINKS TABLE
+-- 1. SUPPORTING UNIQUE INDEXES
+-- ------------------------------------------------------------
+
+-- Required for composite foreign keys that enforce store scope.
+
+CREATE UNIQUE INDEX IF NOT EXISTS
+  dokkan_product_variants_id_store_unique
+ON public.dokkan_product_variants (id, store_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS
+  dokkan_suppliers_store_id_id_unique
+ON public.dokkan_suppliers (store_id, id);
+
+
+-- ------------------------------------------------------------
+-- 2. SUPPLIER LINKS TABLE
 -- ------------------------------------------------------------
 
 CREATE TABLE public.dokkan_variant_suppliers (
@@ -63,22 +79,15 @@ CREATE UNIQUE INDEX dokkan_variant_suppliers_one_default_idx
 ON public.dokkan_variant_suppliers (product_variant_id)
 WHERE is_default = true;
 
-
 CREATE INDEX dokkan_variant_suppliers_store_idx
-ON public.dokkan_variant_suppliers (
-  store_id,
-  supplier_id
-);
-
+ON public.dokkan_variant_suppliers (store_id, supplier_id);
 
 CREATE INDEX dokkan_variant_suppliers_variant_idx
-ON public.dokkan_variant_suppliers (
-  product_variant_id
-);
+ON public.dokkan_variant_suppliers (product_variant_id);
 
 
 -- ------------------------------------------------------------
--- 2. SECURITY
+-- 3. TABLE SECURITY
 -- ------------------------------------------------------------
 
 ALTER TABLE public.dokkan_variant_suppliers
@@ -89,13 +98,13 @@ FROM PUBLIC, anon, authenticated;
 
 
 -- ------------------------------------------------------------
--- 3. MIGRATE EXISTING SUPPLIER LINKS
+-- 4. MIGRATE EXISTING SUPPLIER LINKS
 -- ------------------------------------------------------------
 -- Existing product supplier becomes the default supplier
--- for all its current variants.
+-- for each existing variant.
 --
--- Existing variant.cost becomes that supplier's unit cost.
--- No stock, purchase, or payment data is changed.
+-- Existing variant.cost becomes its supplier unit cost.
+-- No stock, purchase, payment, or invoice data is changed.
 -- ------------------------------------------------------------
 
 INSERT INTO public.dokkan_variant_suppliers (
@@ -124,7 +133,11 @@ DO NOTHING;
 
 
 -- ------------------------------------------------------------
--- 4. LIST SUPPLIERS FOR A VARIANT
+-- 5. LIST SUPPLIERS FOR A VARIANT
+-- ------------------------------------------------------------
+-- Read operation:
+-- Requires authenticated store membership.
+-- Does not require a PIN session.
 -- ------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.dokkan_list_variant_suppliers(
@@ -187,13 +200,16 @@ $function$;
 
 
 -- ------------------------------------------------------------
--- 5. ADD OR UPDATE A VARIANT SUPPLIER
+-- 6. ADD OR UPDATE A VARIANT SUPPLIER
+-- ------------------------------------------------------------
+-- A valid PIN session is mandatory.
 -- ------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.dokkan_set_variant_supplier(
   p_variant_id uuid,
   p_supplier_id uuid,
   p_unit_cost numeric,
+  p_pin_token_hash text,
   p_is_default boolean DEFAULT false
 )
 RETURNS uuid
@@ -222,7 +238,7 @@ BEGIN
   END IF;
 
 
-  -- Lock the variant to prevent concurrent default changes.
+  -- Lock the variant and identify its store.
 
   SELECT v.store_id
   INTO v_store_id
@@ -234,6 +250,16 @@ BEGIN
     RAISE EXCEPTION 'product variant not found';
   END IF;
 
+
+  -- Require the same PIN session used by product management.
+
+  PERFORM private.dokkan_require_store_section_pin_session(
+    v_store_id,
+    p_pin_token_hash
+  );
+
+
+  -- Verify the user's store role.
 
   IF NOT private.dokkan_has_role(
     v_store_id,
@@ -248,7 +274,7 @@ BEGIN
   END IF;
 
 
-  -- Supplier must belong to the same store and be active.
+  -- Supplier must belong to this store and be active.
 
   IF NOT EXISTS (
     SELECT 1
@@ -261,12 +287,11 @@ BEGIN
   END IF;
 
 
-  -- Preserve an existing default unless the user explicitly
-  -- selects another default. If no default exists, the first
-  -- linked supplier becomes the default automatically.
+  -- Make the first supplier default automatically.
+  -- Keep the current default unless another is selected.
 
   SELECT
-    COALESCE(
+    (
       p_is_default
       OR EXISTS (
         SELECT 1
@@ -282,11 +307,12 @@ BEGIN
         WHERE vs.product_variant_id = p_variant_id
           AND vs.store_id = v_store_id
           AND vs.is_default = true
-      ),
-      false
+      )
     )
   INTO v_make_default;
 
+
+  -- Clear the previous default when necessary.
 
   IF v_make_default THEN
     UPDATE public.dokkan_variant_suppliers
@@ -297,6 +323,8 @@ BEGIN
       AND store_id = v_store_id;
   END IF;
 
+
+  -- Insert or update the supplier link.
 
   INSERT INTO public.dokkan_variant_suppliers (
     store_id,
@@ -320,6 +348,8 @@ BEGIN
   RETURNING id INTO v_link_id;
 
 
+  -- Audit log.
+
   INSERT INTO public.dokkan_audit_events (
     store_id,
     action,
@@ -342,7 +372,6 @@ BEGIN
     )
   );
 
-
   RETURN v_link_id;
 
 END;
@@ -350,12 +379,17 @@ $function$;
 
 
 -- ------------------------------------------------------------
--- 6. REMOVE A SUPPLIER FROM A VARIANT
+-- 7. REMOVE A SUPPLIER FROM A VARIANT
+-- ------------------------------------------------------------
+-- A valid PIN session is mandatory.
+-- If the removed supplier was default, promote the oldest
+-- remaining supplier automatically.
 -- ------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.dokkan_remove_variant_supplier(
   p_variant_id uuid,
-  p_supplier_id uuid
+  p_supplier_id uuid,
+  p_pin_token_hash text
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -375,23 +409,36 @@ BEGIN
   END IF;
 
 
+  -- Lock the variant and identify its store.
+
   SELECT v.store_id
   INTO v_store_id
   FROM public.dokkan_product_variants v
   WHERE v.id = p_variant_id
   FOR UPDATE;
 
-  IF v_store_id IS NULL
-     OR NOT private.dokkan_has_role(
-       v_store_id,
-       ARRAY[
-         'owner',
-         'admin',
-         'manager',
-         'stock_manager'
-       ]::text[]
-     )
-  THEN
+  IF v_store_id IS NULL THEN
+    RAISE EXCEPTION 'product variant not found';
+  END IF;
+
+
+  -- Require a valid store PIN session.
+
+  PERFORM private.dokkan_require_store_section_pin_session(
+    v_store_id,
+    p_pin_token_hash
+  );
+
+
+  IF NOT private.dokkan_has_role(
+    v_store_id,
+    ARRAY[
+      'owner',
+      'admin',
+      'manager',
+      'stock_manager'
+    ]::text[]
+  ) THEN
     RAISE EXCEPTION 'not authorized';
   END IF;
 
@@ -415,8 +462,7 @@ BEGIN
     AND store_id = v_store_id;
 
 
-  -- If the removed supplier was the default, promote the
-  -- oldest remaining supplier automatically.
+  -- Promote the oldest remaining supplier if needed.
 
   IF v_was_default THEN
 
@@ -435,6 +481,8 @@ BEGIN
 
   END IF;
 
+
+  -- Audit log.
 
   INSERT INTO public.dokkan_audit_events (
     store_id,
@@ -461,7 +509,7 @@ $function$;
 
 
 -- ------------------------------------------------------------
--- 7. FUNCTION PERMISSIONS
+-- 8. FUNCTION PERMISSIONS
 -- ------------------------------------------------------------
 
 REVOKE ALL ON FUNCTION
@@ -474,20 +522,40 @@ TO authenticated, service_role;
 
 
 REVOKE ALL ON FUNCTION
-  public.dokkan_set_variant_supplier(uuid, uuid, numeric, boolean)
+  public.dokkan_set_variant_supplier(
+    uuid,
+    uuid,
+    numeric,
+    text,
+    boolean
+  )
 FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION
-  public.dokkan_set_variant_supplier(uuid, uuid, numeric, boolean)
+  public.dokkan_set_variant_supplier(
+    uuid,
+    uuid,
+    numeric,
+    text,
+    boolean
+  )
 TO authenticated, service_role;
 
 
 REVOKE ALL ON FUNCTION
-  public.dokkan_remove_variant_supplier(uuid, uuid)
+  public.dokkan_remove_variant_supplier(
+    uuid,
+    uuid,
+    text
+  )
 FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION
-  public.dokkan_remove_variant_supplier(uuid, uuid)
+  public.dokkan_remove_variant_supplier(
+    uuid,
+    uuid,
+    text
+  )
 TO authenticated, service_role;
 
 
