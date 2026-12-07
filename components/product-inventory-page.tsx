@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useMemo, useState, useTransition } from 'react'
@@ -14,12 +13,12 @@ import {
   History,
 } from 'lucide-react'
 import {
-  createProductWithStockAction,
-  updateProductWithSupplierAction,
+  createProductWithVariantsAction,
+  updateProductAction,
   updateProductVariantAction,
   addProductVariantWithStockAction,
   setVariantBranchStockAction,
-  type ProductVariantWithQuantityInput,
+  type ProductVariantInput,
 } from '@/app/actions/products'
 
 type Variant = {
@@ -95,7 +94,6 @@ type VariantDraft = {
   color: string
   price: number
   cost: number
-  quantity: number
 }
 
 type ProductForm = {
@@ -103,7 +101,6 @@ type ProductForm = {
   name: string
   category: string
   brand: string
-  supplierId: string
   branchId: string
 }
 
@@ -114,7 +111,6 @@ const emptyVariant = (): VariantDraft => ({
   color: '',
   price: 0,
   cost: 0,
-  quantity: 0,
 })
 
 const movementLabels: Record<string, string> = {
@@ -353,9 +349,7 @@ export default function ProductInventoryPage({
 }: Props) {
   const [data] = useState(initialData)
   const [query, setQuery] = useState('')
-  const [activeTab, setActiveTab] = useState<'products' | 'suppliers' | 'history'>(
-    mode === 'products' ? 'products' : 'products'
-  )
+  const [activeTab, setActiveTab] = useState<'products' | 'suppliers' | 'history'>('products')
   const [modal, setModal] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
   const [error, setError] = useState('')
@@ -367,7 +361,6 @@ export default function ProductInventoryPage({
     name: '',
     category: '',
     brand: '',
-    supplierId: '',
     branchId: data.branches[0]?.id || '',
   })
 
@@ -385,7 +378,6 @@ export default function ProductInventoryPage({
 
   const [targetQuantity, setTargetQuantity] = useState('0')
   const [stockNote, setStockNote] = useState('')
-
   const [selectedSupplier, setSelectedSupplier] = useState('all')
 
   const getStock = (branchId: string, variantId: string) => {
@@ -446,7 +438,6 @@ export default function ProductInventoryPage({
       name: '',
       category: '',
       brand: '',
-      supplierId: data.suppliers.find((item) => item.status === 'active')?.id || '',
       branchId: data.branches.find((item) => item.status === 'active')?.id || '',
     })
     setVariants([emptyVariant()])
@@ -462,9 +453,10 @@ export default function ProductInventoryPage({
       name: product.name,
       category: product.category || '',
       brand: product.brand || '',
-      supplierId: product.supplier_id || '',
       branchId: data.branches.find(
-        (branch) => branch.store_id === product.store_id && branch.status === 'active'
+        (branch) =>
+          branch.store_id === product.store_id &&
+          branch.status === 'active'
       )?.id || '',
     })
 
@@ -476,7 +468,6 @@ export default function ProductInventoryPage({
       color: variant.color || '',
       price: Number(variant.price),
       cost: Number(variant.cost),
-      quantity: 0,
     })))
 
     setError('')
@@ -499,26 +490,26 @@ export default function ProductInventoryPage({
           throw new Error('اكتب تصنيف المنتج.')
         }
 
-        if (!form.supplierId) {
-          throw new Error('اختر المورد المرتبط بالمنتج.')
-        }
-
-        if (!form.branchId) {
-          throw new Error('اختر الفرع الذي ستضاف إليه الكميات.')
-        }
-
         if (!variants.length) {
           throw new Error('أضف متغيرًا واحدًا على الأقل.')
         }
 
+        const normalizedVariants: ProductVariantInput[] = variants.map((variant) => ({
+          sku: variant.sku,
+          barcode: variant.barcode,
+          size: variant.size,
+          color: variant.color,
+          price: Number(variant.price),
+          cost: Number(variant.cost),
+        }))
+
         if (editing) {
-          await updateProductWithSupplierAction({
+          await updateProductAction({
             id: editing.id,
             name: form.name,
             category: form.category,
             brand: form.brand,
             status: editing.status,
-            supplierId: form.supplierId,
           })
 
           for (const variant of variants) {
@@ -533,20 +524,22 @@ export default function ProductInventoryPage({
                 cost: Number(variant.cost),
               })
             } else {
-              const newVariant: ProductVariantWithQuantityInput = {
-                sku: variant.sku,
-                barcode: variant.barcode,
-                size: variant.size,
-                color: variant.color,
-                price: Number(variant.price),
-                cost: Number(variant.cost),
-                quantity: Number(variant.quantity),
+              if (!form.branchId) {
+                throw new Error('اختر فرعًا لإضافة المتغير الجديد برصيد صفر.')
               }
 
               await addProductVariantWithStockAction({
                 productId: editing.id,
                 branchId: form.branchId,
-                variant: newVariant,
+                variant: {
+                  sku: variant.sku,
+                  barcode: variant.barcode,
+                  size: variant.size,
+                  color: variant.color,
+                  price: Number(variant.price),
+                  cost: Number(variant.cost),
+                  quantity: 0,
+                },
               })
             }
           }
@@ -555,25 +548,12 @@ export default function ProductInventoryPage({
             throw new Error('لا يوجد متجر متاح.')
           }
 
-          const newVariants: ProductVariantWithQuantityInput[] =
-            variants.map((variant) => ({
-              sku: variant.sku,
-              barcode: variant.barcode,
-              size: variant.size,
-              color: variant.color,
-              price: Number(variant.price),
-              cost: Number(variant.cost),
-              quantity: Number(variant.quantity),
-            }))
-
-          await createProductWithStockAction({
+          await createProductWithVariantsAction({
             storeId: form.storeId,
-            branchId: form.branchId,
-            supplierId: form.supplierId,
             name: form.name,
             category: form.category,
             brand: form.brand,
-            variants: newVariants,
+            variants: normalizedVariants,
           })
         }
 
@@ -660,7 +640,7 @@ export default function ProductInventoryPage({
             {product.brand ? ` · ${product.brand}` : ''}
           </p>
           <p className="mt-1 text-xs text-[#0d9488]">
-            المورد: {product.supplier?.name || 'غير محدد'}
+            المورد الحالي: {product.supplier?.name || 'يُحدد عند التوريد'}
           </p>
         </div>
 
@@ -780,7 +760,7 @@ export default function ProductInventoryPage({
             إدارة المنتجات والمخزون
           </h2>
           <p className="mt-1 text-sm text-[#94a3b8]">
-            المنتجات والمتغيرات والأرصدة حسب الفرع والمورد
+            تعريف المنتجات والمتغيرات والأسعار ومتابعة الأرصدة حسب الفرع
           </p>
         </div>
 
@@ -813,6 +793,7 @@ export default function ProductInventoryPage({
           <p className="text-xs text-[#64748b]">عدد المنتجات</p>
           <p className="mt-1 text-xl font-extrabold">{data.products.length}</p>
         </div>
+
         <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
           <Boxes className="mb-2 text-[#0d9488]" size={20} />
           <p className="text-xs text-[#64748b]">عدد المتغيرات</p>
@@ -820,11 +801,13 @@ export default function ProductInventoryPage({
             {data.products.reduce((sum, product) => sum + product.dokkan_product_variants.length, 0)}
           </p>
         </div>
+
         <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
           <Truck className="mb-2 text-[#0d9488]" size={20} />
           <p className="text-xs text-[#64748b]">الموردون</p>
           <p className="mt-1 text-xl font-extrabold">{data.suppliers.length}</p>
         </div>
+
         <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
           <History className="mb-2 text-[#0d9488]" size={20} />
           <p className="text-xs text-[#64748b]">حركات المخزون</p>
@@ -842,6 +825,7 @@ export default function ProductInventoryPage({
         >
           المنتجات والمخزون
         </button>
+
         <button
           type="button"
           onClick={() => setActiveTab('suppliers')}
@@ -851,6 +835,7 @@ export default function ProductInventoryPage({
         >
           الموردون ومنتجاتهم
         </button>
+
         <button
           type="button"
           onClick={() => setActiveTab('history')}
@@ -925,8 +910,9 @@ export default function ProductInventoryPage({
                         {supplier.phone || 'لا يوجد رقم هاتف'}
                       </p>
                     </div>
+
                     <span className="rounded-full bg-[#e4f4ef] px-3 py-1 text-xs font-bold text-[#087f70]">
-                      {supplierProductsList.length} منتج
+                      {supplierProductsList.length} منتج مرتبط
                     </span>
                   </div>
 
@@ -1014,12 +1000,16 @@ export default function ProductInventoryPage({
                       (variant) => variant.id === movement.product_variant_id
                     )
                   )
+
                   const branch = data.branches.find(
                     (item) => item.id === movement.branch_id
                   )
 
                   return (
-                    <tr key={movement.id || `${movement.branch_id}-${movement.product_variant_id}-${index}`} className="border-t border-[#edf0f3]">
+                    <tr
+                      key={movement.id || `${movement.branch_id}-${movement.product_variant_id}-${index}`}
+                      className="border-t border-[#edf0f3]"
+                    >
                       <td className="p-3">
                         {movement.created_at
                           ? new Date(movement.created_at).toLocaleString('ar-EG')
@@ -1058,7 +1048,9 @@ export default function ProductInventoryPage({
                 {editing ? 'تعديل بيانات المنتج' : 'إضافة منتج جديد'}
               </h3>
               <p className="mt-1 text-sm text-[#64748b]">
-                اربط المنتج بمورد وحدد الفرع والكميات الخاصة بكل متغير.
+                {editing
+                  ? 'عدّل بيانات المنتج ومتغيراته وأسعاره. لا يتم تغيير الأرصدة الحالية.'
+                  : 'أدخل تعريف المنتج ومتغيراته وأسعارها. الكميات والمورد الفعلي يُسجلان من فاتورة الشراء والاستلام.'}
               </p>
             </div>
 
@@ -1083,48 +1075,39 @@ export default function ProductInventoryPage({
                 value={form.brand}
                 onChange={(event) => setForm({ ...form, brand: event.target.value })}
               />
-
-              <SelectField
-                label="المورد"
-                value={form.supplierId}
-                required
-                onChange={(value) => setForm({ ...form, supplierId: value })}
-              >
-                <option value="">اختر المورد</option>
-                {data.suppliers
-                  .filter((supplier) => supplier.status === 'active')
-                  .map((supplier) => (
-                    <option key={supplier.id} value={supplier.id}>
-                      {supplier.name}
-                    </option>
-                  ))}
-              </SelectField>
-
-              <SelectField
-                label="فرع إدخال الكميات"
-                value={form.branchId}
-                required
-                onChange={(value) => setForm({ ...form, branchId: value })}
-              >
-                <option value="">اختر الفرع</option>
-                {data.branches
-                  .filter((branch) =>
-                    branch.store_id === form.storeId && branch.status === 'active'
-                  )
-                  .map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {branch.name}
-                    </option>
-                  ))}
-              </SelectField>
             </div>
+
+            {editing && variants.some((variant) => !variant.id) && (
+              <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafb] p-3">
+                <SelectField
+                  label="الفرع الذي سيُنشأ فيه المتغير الجديد برصيد صفر"
+                  value={form.branchId}
+                  onChange={(value) => setForm({ ...form, branchId: value })}
+                  required
+                >
+                  <option value="">اختر الفرع</option>
+                  {data.branches
+                    .filter((branch) =>
+                      branch.store_id === form.storeId && branch.status === 'active'
+                    )
+                    .map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                </SelectField>
+                <p className="mt-2 text-xs leading-5 text-[#64748b]">
+                  هذا الاختيار مطلوب فقط لإنشاء سجل المتغير الجديد في الفرع دون إضافة أي كمية.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="font-extrabold">متغيرات المنتج</h4>
                   <p className="mt-1 text-xs text-[#64748b]">
-                    كل مقاس أو لون أو تركيبة لها باركود وكمية مستقلة.
+                    كل مقاس أو لون أو تركيبة لها SKU وباركود وسعر وتكلفة مستقلة.
                   </p>
                 </div>
 
@@ -1153,6 +1136,7 @@ export default function ProductInventoryPage({
                   <Field
                     label="الباركود"
                     value={variant.barcode}
+                    placeholder="يُنشأ تلقائيًا عند تركه فارغًا"
                     onChange={(event) => updateVariant(index, { barcode: event.target.value })}
                   />
 
@@ -1179,22 +1163,13 @@ export default function ProductInventoryPage({
                   />
 
                   <Field
-                    label="التكلفة بالجنيه"
+                    label="التكلفة المرجعية بالجنيه"
                     type="number"
                     min="0"
                     step="0.01"
                     required
                     value={variant.cost}
                     onChange={(event) => updateVariant(index, { cost: Number(event.target.value) })}
-                  />
-
-                  <Field
-                    label={editing ? 'الكمية للمتغير الجديد فقط' : 'الكمية في الفرع المختار'}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={variant.quantity}
-                    onChange={(event) => updateVariant(index, { quantity: Number(event.target.value) })}
                   />
 
                   {variant.id && (
@@ -1217,6 +1192,10 @@ export default function ProductInventoryPage({
               ))}
             </div>
 
+            <div className="rounded-xl bg-[#edf4f4] p-3 text-xs leading-6 text-[#475569]">
+              <strong>ملاحظة مهمة:</strong> حفظ المنتج لا ينشئ فاتورة شراء ولا يضيف كمية للمخزون. يتم تحديد المورد الفعلي وتكلفة التوريد والكمية عند إنشاء فاتورة المشتريات واستلامها.
+            </div>
+
             <div className="flex flex-wrap justify-end gap-3">
               <button
                 type="button"
@@ -1225,6 +1204,7 @@ export default function ProductInventoryPage({
               >
                 إلغاء
               </button>
+
               <button
                 type="submit"
                 disabled={busy}
@@ -1278,6 +1258,7 @@ export default function ProductInventoryPage({
               >
                 إلغاء
               </button>
+
               <button
                 type="button"
                 disabled={busy}
