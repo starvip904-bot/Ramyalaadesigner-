@@ -224,6 +224,32 @@ export async function listDokkanProductInventory(storeId: string) {
       .select('id, store_id, name, phone, status')
       .eq('store_id', scopedStoreId)
       .order('name', { ascending: true }),
+  ])        category,
+        brand,
+        status,
+        created_at,
+        dokkan_product_variants(id, sku, barcode, size, color, price, cost)
+      `)
+      .eq('store_id', scopedStoreId)
+      .order('created_at', { ascending: true }),
+
+    supabase
+      .from('dokkan_branches')
+      .select('id, store_id, name, address, status')
+      .eq('store_id', scopedStoreId)
+      .order('created_at', { ascending: true }),
+
+    supabase
+      .from('dokkan_inventory_movements')
+      .select('id, store_id, branch_id, product_variant_id, movement_type, quantity, created_at')
+      .eq('store_id', scopedStoreId)
+      .order('created_at', { ascending: true }),
+
+    supabase
+      .from('dokkan_suppliers')
+      .select('id, store_id, name, phone, status')
+      .eq('store_id', scopedStoreId)
+      .order('name', { ascending: true }),
   ])
 
   if (
@@ -396,9 +422,7 @@ export async function recordDokkanExpense(input: {
     expense_notes: input.notes ?? null,
   })
 
-  if (error) throw new Error('Unable to record expense')
-
-  return data as string
+  if (error) throw new Error('Unable to record expense')  return data as string
 }
 
 export async function getCurrentMemberContext() {
@@ -596,7 +620,15 @@ export async function listDokkanPurchaseCatalog(storeId: string) {
     products: products ?? [],
     branches,
     suppliers: suppliers ?? [],
-    variantSuppliers: (variantSuppliers ?? []).map((link) => ({
+    variantSuppliers: (variantSuppliers ?? []).map((link: {
+      product_variant_id: string
+      supplier_id: string
+      unit_cost: number | string
+      is_default: boolean
+    }) => ({      supplier_id: string
+      unit_cost: number | string
+      is_default: boolean
+    }) => ({
       product_variant_id: link.product_variant_id,
       supplier_id: link.supplier_id,
       unit_cost: Number(link.unit_cost),
