@@ -27,6 +27,12 @@ type Catalog = {
   products: Product[]
   branches: { id: string; name: string }[]
   suppliers: { id: string; name: string }[]
+  variantSuppliers?: Array<{
+    product_variant_id: string
+    supplier_id: string
+    unit_cost: number
+    is_default: boolean
+  }>
 }
 
 type Line = {
@@ -38,7 +44,7 @@ type Line = {
 
 type PurchaseInput = {
   branchId: string
-  supplierId: string | null
+  supplierId: string
   notes: string
   items: Line[]
 }
@@ -193,8 +199,8 @@ function isValidPurchaseAttempt(
     !!input &&
     typeof input === 'object' &&
     typeof input.branchId === 'string' &&
-    (typeof input.supplierId === 'string' ||
-      input.supplierId === null) &&
+    typeof input.supplierId === 'string' &&
+    input.supplierId.trim().length > 0 &&
     typeof input.notes === 'string' &&
     Array.isArray(input.items) &&
     input.items.length > 0 &&
@@ -280,9 +286,7 @@ function isValidReceiptAttempts(
       )
     )
   })
-}
-
-export default function PurchasesPage({
+}export default function PurchasesPage({
   storeId,
   initialPurchases,
   catalog,
@@ -304,7 +308,43 @@ export default function PurchasesPage({
     [catalog.products]
   )
 
+  const supplierCostMap = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const item of catalog.variantSuppliers ?? []) {
+      const cost = Number(item.unit_cost)
+      if (Number.isFinite(cost) && cost >= 0) {
+        map.set(
+          `${item.product_variant_id}:${item.supplier_id}`,
+          cost
+        )
+      }
+    }
+    return map
+  }, [catalog.variantSuppliers])
+
   const firstVariant = variants[0]
+
+  const getVariantCostForSupplier = (
+    variantId: string,
+    selectedSupplierId: string
+  ) => {
+    const mappedCost = selectedSupplierId
+      ? supplierCostMap.get(`${variantId}:${selectedSupplierId}`)
+      : undefined
+
+    if (mappedCost !== undefined) return mappedCost
+
+    return Number(
+      variants.find((item) => item.id === variantId)?.cost ?? 0
+    )
+  }
+
+  const hasSupplierSpecificCost = (
+    variantId: string,
+    selectedSupplierId: string
+  ) =>
+    Boolean(selectedSupplierId) &&
+    supplierCostMap.has(`${variantId}:${selectedSupplierId}`)
 
   const [purchases, setPurchases] = useState<Purchase[]>(
     initialPurchases.map(normalizePurchase)
@@ -486,6 +526,23 @@ export default function PurchasesPage({
   const purchaseFormLocked =
     busy || Boolean(purchaseAttempt)
 
+  const changeSupplier = (nextSupplierId: string) => {
+    if (purchaseFormLocked) return
+
+    setSupplierId(nextSupplierId)
+    if (!nextSupplierId) return
+
+    setLines((current) =>
+      current.map((line) => ({
+        ...line,
+        unit_cost: getVariantCostForSupplier(
+          line.variant_id,
+          nextSupplierId
+        ),
+      }))
+    )
+  }
+
   const updateLine = (
     index: number,
     patch: Partial<Line>
@@ -509,7 +566,10 @@ export default function PurchasesPage({
       {
         variant_id: firstVariant.id,
         quantity: 1,
-        unit_cost: Number(firstVariant.cost ?? 0),
+        unit_cost: getVariantCostForSupplier(
+          firstVariant.id,
+          supplierId
+        ),
         discount: 0,
       },
     ])
@@ -539,7 +599,10 @@ export default function PurchasesPage({
 
     updateLine(index, {
       variant_id: variant.id,
-      unit_cost: Number(variant.cost ?? 0),
+      unit_cost: getVariantCostForSupplier(
+        variant.id,
+        supplierId
+      ),
     })
   }
 
@@ -596,14 +659,17 @@ export default function PurchasesPage({
     } finally {
       setDetailsLoading(false)
     }
-  }
-
-  const submit = async () => {
+  }  const submit = async () => {
     if (busy) return
 
     let attempt = purchaseAttempt
 
     if (!attempt) {
+      if (!supplierId) {
+        setMessage('اختر المورد أولاً.')
+        return
+      }
+
       if (!branchId) {
         setMessage('اختر الفرع أولاً.')
         return
@@ -638,7 +704,7 @@ export default function PurchasesPage({
 
       const input: PurchaseInput = {
         branchId,
-        supplierId: supplierId || null,
+        supplierId,
         notes: '',
         items: lines.map((line) => ({ ...line })),
       }
@@ -897,308 +963,7 @@ export default function PurchasesPage({
       [purchase.id]: attempt,
     }
 
-    try {
-      sessionStorage.setItem(
-        PAYMENT_ATTEMPTS_STORAGE_KEY(storeId),
-        JSON.stringify(nextAttempts)
-      )
-    } catch {
-      setMessage(
-        'تعذر حفظ محاولة دفع المورد. لم يتم إرسال الدفعة.'
-      )
-      return
-    }
-
-    setPaymentAttempts(nextAttempts)
-    setBusy(true)
-    setMessage('')
-
-    try {
-      const result = await recordSupplierPayment(
-        storeId,
-        purchase.id,
-        attempt.amount,
-        attempt.paymentMethod || 'cash',
-        '',
-        attempt.key
-      )
-
-      if (!result.ok) {
-        setMessage(
-          `${result.message} (${result.diagnosticId}) أعد المحاولة بنفس المبلغ.`
-        )
-        return
-      }
-
-      const remainingAttempts = { ...nextAttempts }
-      delete remainingAttempts[purchase.id]
-
-      setPaymentAttempts(remainingAttempts)
-
-      try {
-        if (Object.keys(remainingAttempts).length > 0) {
-          sessionStorage.setItem(
-            PAYMENT_ATTEMPTS_STORAGE_KEY(storeId),
-            JSON.stringify(remainingAttempts)
-          )
-        } else {
-          sessionStorage.removeItem(
-            PAYMENT_ATTEMPTS_STORAGE_KEY(storeId)
-          )
-        }
-      } catch {
-        // لا ننشئ مفتاحاً جديداً بسبب تعذر مسح التخزين.
-      }
-
-      setPaymentAmounts((current) => ({
-        ...current,
-        [purchase.id]: '',
-      }))
-
-      setPurchases((current) =>
-        current.map((item) =>
-          item.id === purchase.id
-            ? {
-                ...item,
-                amount_paid:
-                  Number(item.amount_paid) + attempt.amount,
-              }
-            : item
-        )
-      )
-
-      setMessage(result.message)
-
-      if (details?.id === purchase.id) {
-        await openDetails(purchase.id)
-      }
-
-      router.refresh()
-    } catch {
-      setMessage(
-        'لم نتمكن من تأكيد نتيجة الدفع. أعد المحاولة بنفس المبلغ دون تغييره.'
-      )
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const getSupplierName = (id: string | null) =>
-    catalog.suppliers.find(
-      (supplier) => supplier.id === id
-    )?.name || 'بدون مورد'
-
-  const renderPaymentControls = (purchase: Purchase) => {
-    const remaining =
-      Number(purchase.total) -
-      Number(purchase.amount_paid)
-
-    const attempt = paymentAttempts[purchase.id]
-
-    if (
-      remaining <= 0 ||
-      !purchase.supplier_id ||
-      purchase.status === 'cancelled'
-    ) {
-      return null
-    }
-
-    return (
-      <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
-        <input
-          className="dokkan-input min-w-0 w-full sm:w-28"
-          type="number"
-          min="0.01"
-          max={remaining}
-          step="0.01"
-          value={
-            attempt
-              ? String(attempt.amount)
-              : paymentAmounts[purchase.id] ?? ''
-          }
-          disabled={busy || Boolean(attempt)}
-          onChange={(event) =>
-            setPaymentAmounts((current) => ({
-              ...current,
-              [purchase.id]: event.target.value,
-            }))
-          }
-          placeholder="مبلغ الدفعة"
-          aria-label="مبلغ الدفعة"
-        />
-
-        <select
-          className="dokkan-input min-w-0"
-          value={
-            attempt?.paymentMethod ||
-            paymentMethods[purchase.id] ||
-            'cash'
-          }
-          disabled={busy || Boolean(attempt)}
-          onChange={(event) =>
-            setPaymentMethods((current) => ({
-              ...current,
-              [purchase.id]: event.target.value,
-            }))
-          }
-          aria-label="طريقة الدفع"
-        >
-          <option value="cash">نقدي</option>
-          <option value="card">بطاقة</option>
-          <option value="transfer">تحويل بنكي</option>
-        </select>
-
-        <button
-          type="button"
-          className="dokkan-primary rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50"
-          disabled={
-            busy ||
-            (!attempt && !paymentAmounts[purchase.id])
-          }
-          onClick={() => pay(purchase)}
-        >
-          {attempt ? 'إعادة محاولة الدفع' : 'تسجيل الدفع'}
-        </button>
-      </div>
-    )
-  }
-
-  const renderPurchaseActions = (purchase: Purchase) => {
-    const canReceive =
-      purchase.status === 'pending' ||
-      purchase.status === 'paid' ||
-      purchase.status === 'partially_received'
-
-    return (
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <button
-          type="button"
-          disabled={detailsLoading || busy}
-          onClick={() => openDetails(purchase.id)}
-          className="dokkan-surface rounded-lg px-3 py-2 text-xs font-bold transition hover:opacity-80 disabled:opacity-50"
-        >
-          التفاصيل
-        </button>
-
-        {canReceive && (
-          <button
-            type="button"
-            className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-bold text-green-700 transition hover:bg-green-100 disabled:opacity-50 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300"
-            disabled={busy || detailsLoading}
-            onClick={() => openDetails(purchase.id)}
-          >
-            {purchase.status === 'partially_received'
-              ? 'استكمال الاستلام'
-              : 'استلام جزئي / كلي'}
-          </button>
-        )}
-
-        {renderPaymentControls(purchase)}
-      </div>
-    )
-  }
-
-  const canReceiveDetails =
-    details &&
-    (details.status === 'pending' ||
-      details.status === 'paid' ||
-      details.status === 'partially_received')
-
-  const receiptAttempt = details
-    ? receiptAttempts[details.id]
-    : undefined
-
-  return (
-    <main
-      className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 p-3 sm:gap-6 sm:p-5 lg:p-6"
-      dir="rtl"
-    >
-      <header className="dokkan-panel">
-        <p className="text-xs font-semibold text-slate-500 sm:text-sm">
-          إدارة المشتريات
-        </p>
-
-        <h1 className="mt-2 text-xl font-extrabold text-slate-900 dark:text-white sm:text-2xl">
-          فواتير الشراء ومدفوعات الموردين
-        </h1>
-
-        <p className="mt-2 text-xs leading-6 text-slate-500 dark:text-slate-400 sm:text-sm">
-          إنشاء فواتير الشراء ومتابعة الاستلام الجزئي والمدفوعات وتفاصيل كل فاتورة
-        </p>
-      </header>
-
-      {message && (
-        <div
-          role="status"
-          className="dokkan-panel-muted rounded-xl p-4 text-sm font-semibold leading-6"
-        >
-          {message}
-        </div>
-      )}
-
-      {purchaseAttempt && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm font-semibold text-orange-800 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
-          توجد محاولة إنشاء فاتورة لم يتم تأكيد نتيجتها بعد.
-          أعد المحاولة بنفس البيانات حتى لا يتم إنشاء فاتورة مكررة.
-        </div>
-      )}
-
-      {Object.keys(receiptAttempts).length > 0 && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm font-semibold text-orange-800 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
-          توجد محاولة استلام غير مؤكدة. افتح الفاتورة المعنية وأعد المحاولة بنفس الكميات.
-        </div>
-      )}
-
-      <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <article className="dokkan-card">
-          <p className="dokkan-text-muted text-sm">
-            إجمالي المشتريات
-          </p>
-          <p className="mt-2 break-words text-xl font-extrabold">
-            {money(purchasesTotal)}
-          </p>
-        </article>
-
-        <article className="dokkan-card">
-          <p className="dokkan-text-muted text-sm">
-            إجمالي المدفوع
-          </p>
-          <p className="mt-2 break-words text-xl font-extrabold text-green-700 dark:text-green-400">
-            {money(purchasesPaid)}
-          </p>
-        </article>
-
-        <article className="dokkan-card">
-          <p className="dokkan-text-muted text-sm">
-            إجمالي المتبقي للموردين
-          </p>
-          <p className="mt-2 break-words text-xl font-extrabold text-orange-600 dark:text-orange-400">
-            {money(purchasesRemaining)}
-          </p>
-        </article>
-      </section>
-
-      <section className="dokkan-card min-w-0">
-        <div className="mb-5">
-          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-            فاتورة شراء جديدة
-          </h2>
-
-          <p className="dokkan-text-muted mt-1 text-xs leading-6">
-            اختر الفرع والمورد ثم أضف الأصناف والكميات والتكاليف
-          </p>
-        </div>
-
-        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="dokkan-label min-w-0 text-sm font-semibold">
-            الفرع
-            <select
-              className="dokkan-input mt-2 w-full min-w-0 p-3 text-base"
-              value={branchId}
-              onChange={(event) =>
-                setBranchId(event.target.value)
-              }
-              disabled={purchaseFormLocked}
+    try {              disabled={purchaseFormLocked}
             >
               <option value="">اختر الفرع</option>
               {catalog.branches.map((branch) => (
@@ -1215,11 +980,12 @@ export default function PurchasesPage({
               className="dokkan-input mt-2 w-full min-w-0 p-3 text-base"
               value={supplierId}
               onChange={(event) =>
-                setSupplierId(event.target.value)
+                changeSupplier(event.target.value)
               }
               disabled={purchaseFormLocked}
+              required
             >
-              <option value="">بدون مورد</option>
+              <option value="">اختر المورد</option>
               {catalog.suppliers.map((supplier) => (
                 <option key={supplier.id} value={supplier.id}>
                   {supplier.name}
@@ -1344,6 +1110,16 @@ export default function PurchasesPage({
                           })
                         }
                       />
+                      {supplierId && (
+                        <span className="dokkan-text-muted mt-1 block text-[11px] leading-5">
+                          {hasSupplierSpecificCost(
+                            line.variant_id,
+                            supplierId
+                          )
+                            ? 'تم تعبئة التكلفة من تكلفة هذا المورد المسجلة للمتغير.'
+                            : 'لا توجد تكلفة مسجلة لهذا المورد لهذا المتغير؛ تم استخدام التكلفة العامة ويمكنك تعديلها.'}
+                        </span>
+                      )}
                     </label>
 
                     <label className="dokkan-label min-w-0 text-xs font-semibold">
@@ -1417,7 +1193,10 @@ export default function PurchasesPage({
             disabled={
               busy ||
               (!purchaseAttempt &&
-                (!branchId || !lines.length || !variants.length))
+                (!supplierId ||
+                  !branchId ||
+                  !lines.length ||
+                  !variants.length))
             }
             onClick={submit}
           >
@@ -1498,7 +1277,7 @@ export default function PurchasesPage({
 
                     <td className="p-4 font-semibold text-green-700 dark:text-green-400">
                       {money(purchase.amount_paid)}
-                    </td>
+                    </td>                    </td>
 
                     <td className="p-4 font-semibold text-orange-600 dark:text-orange-400">
                       {money(remaining)}
