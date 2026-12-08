@@ -1,7 +1,14 @@
-
 'use client'
 
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type FormEvent,
+} from 'react'
 import {
   Edit3,
   Package,
@@ -305,7 +312,7 @@ function Field({
   ...props
 }: {
   label: string
-} & React.InputHTMLAttributes<HTMLInputElement>) {
+} & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="flex flex-col gap-2 text-sm font-semibold text-[#465260]">
       <span>{label}</span>
@@ -327,7 +334,7 @@ function SelectField({
   label: string
   value: string
   onChange: (value: string) => void
-  children: React.ReactNode
+  children: ReactNode
   required?: boolean
 }) {
   return (
@@ -386,6 +393,9 @@ export default function ProductInventoryPage({
   const [supplierLinksLoading, setSupplierLinksLoading] = useState(false)
   const [supplierLinksReady, setSupplierLinksReady] = useState(false)
   const [supplierLinksUnavailable, setSupplierLinksUnavailable] = useState(false)
+  const [supplierLinksByVariant, setSupplierLinksByVariant] = useState<
+    Record<string, string[]>
+  >({})
 
   const variantIds = useMemo(
     () => data.products.flatMap((product) =>
@@ -394,30 +404,44 @@ export default function ProductInventoryPage({
     [data.products]
   )
 
-  // فحص جاهزية الربط مرة واحدة عند فتح تبويب الموردين.
-  // لا نحمّل كل روابط المتغيرات هنا؛ كل أداة تحميل مسؤولة عن متغيرها فقط.
+  // تحميل روابط الموردين لكل المتغيرات حتى يعمل الفلتر على البيانات الفعلية.
   useEffect(() => {
     if (activeTab !== 'suppliers') return
 
     let cancelled = false
 
-    const checkSupplierLinks = async () => {
+    const loadAllSupplierLinks = async () => {
       setSupplierLinksLoading(true)
       setSupplierLinksReady(false)
       setSupplierLinksUnavailable(false)
+      setSupplierLinksByVariant({})
 
       try {
-        if (variantIds.length > 0) {
-          await listVariantSuppliersAction(variantIds[0])
-        }
+        const results = await Promise.all(
+          variantIds.map(async (variantId) => {
+            const links = await listVariantSuppliersAction(variantId)
+
+            return {
+              variantId,
+              supplierIds: links.map((link) => link.supplier_id),
+            }
+          })
+        )
 
         if (!cancelled) {
+          const nextLinks: Record<string, string[]> = {}
+
+          for (const result of results) {
+            nextLinks[result.variantId] = result.supplierIds
+          }
+
+          setSupplierLinksByVariant(nextLinks)
           setSupplierLinksReady(true)
         }
       } catch {
         if (!cancelled) {
-          setSupplierLinksReady(false)
           setSupplierLinksUnavailable(true)
+          setSupplierLinksReady(false)
         }
       } finally {
         if (!cancelled) {
@@ -426,7 +450,7 @@ export default function ProductInventoryPage({
       }
     }
 
-    void checkSupplierLinks()
+    void loadAllSupplierLinks()
 
     return () => {
       cancelled = true
@@ -521,7 +545,7 @@ export default function ProductInventoryPage({
     setModal(true)
   }
 
-  const saveProduct = (event: React.FormEvent) => {
+  const saveProduct = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
     setNotice('')
@@ -946,17 +970,16 @@ export default function ProductInventoryPage({
 
           {supplierLinksLoading && (
             <p className="rounded-xl bg-[#edf4f4] p-3 text-sm text-[#475569]">
-              جارٍ التأكد من جاهزية ربط الموردين...
+              جارٍ تحميل روابط الموردين لكل المنتجات...
             </p>
           )}
 
           {supplierLinksUnavailable && (
             <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafb] p-4 text-sm leading-6 text-[#64748b]">
               <strong className="block text-[#172b3a]">
-                ربط الموردين بالمتغيرات غير مفعّل حتى الآن.
+                تعذر تحميل روابط الموردين.
               </strong>
-              سنفعّل هذه الوظيفة بعد مراجعة وتطبيق تحديث قاعدة البيانات على بيئة الاختبار.
-              لم يتم تغيير أي مخزون أو فاتورة أو بيانات مورد.
+              لم يتم تغيير أي مخزون أو فاتورة أو بيانات مورد. حدّث الصفحة وحاول مرة أخرى، وإذا استمرت المشكلة سنراجع صلاحيات القراءة.
             </div>
           )}
 
@@ -968,22 +991,27 @@ export default function ProductInventoryPage({
                 </div>
               )}
 
-              {products.length ? (
-                products
-                  .filter((product) =>
-                    selectedSupplier === 'all' ||
-                    data.suppliers.some((supplier) =>
-                      supplier.id === selectedSupplier &&
-                      product.supplier_id === supplier.id
-                    ) ||
-                    product.dokkan_product_variants.length > 0
+              {(() => {
+                const filteredProducts = products.filter((product) => {
+                  if (selectedSupplier === 'all') {
+                    return true
+                  }
+
+                  return product.dokkan_product_variants.some((variant) =>
+                    (supplierLinksByVariant[variant.id] || []).includes(
+                      selectedSupplier
+                    )
                   )
-                  .map(renderProductCard)
-              ) : (
-                <div className="rounded-xl border border-dashed border-[#cbd5e1] p-6 text-center text-sm text-[#64748b]">
-                  لا توجد منتجات مطابقة للبحث.
-                </div>
-              )}
+                })
+
+                return filteredProducts.length ? (
+                  filteredProducts.map(renderProductCard)
+                ) : (
+                  <div className="rounded-xl border border-dashed border-[#cbd5e1] p-6 text-center text-sm text-[#64748b]">
+                    لا توجد منتجات مرتبطة بالمورد المختار.
+                  </div>
+                )
+              })()}
             </>
           )}
         </div>
