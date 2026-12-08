@@ -42,16 +42,6 @@ type Supplier = {
   status: 'active' | 'inactive'
 }
 
-type VariantSupplier = {
-  supplier_id: string
-  supplier_name: string
-  supplier_phone: string | null
-  unit_cost: number
-  is_default: boolean
-  created_at: string
-  updated_at: string
-}
-
 type Product = {
   id: string
   store_id: string
@@ -393,10 +383,8 @@ export default function ProductInventoryPage({
   const [stockNote, setStockNote] = useState('')
   const [selectedSupplier, setSelectedSupplier] = useState('all')
 
-  const [supplierLinksByVariant, setSupplierLinksByVariant] = useState<
-    Record<string, VariantSupplier[]>
-  >({})
   const [supplierLinksLoading, setSupplierLinksLoading] = useState(false)
+  const [supplierLinksReady, setSupplierLinksReady] = useState(false)
   const [supplierLinksUnavailable, setSupplierLinksUnavailable] = useState(false)
 
   const variantIds = useMemo(
@@ -406,44 +394,31 @@ export default function ProductInventoryPage({
     [data.products]
   )
 
+  // فحص جاهزية الربط مرة واحدة عند فتح تبويب الموردين.
+  // لا نحمّل كل روابط المتغيرات هنا؛ كل أداة تحميل مسؤولة عن متغيرها فقط.
   useEffect(() => {
     if (activeTab !== 'suppliers') return
 
     let cancelled = false
 
-    const loadSupplierLinks = async () => {
-      if (!variantIds.length) {
-        setSupplierLinksByVariant({})
-        setSupplierLinksUnavailable(false)
-        setSupplierLinksLoading(false)
-        return
-      }
-
+    const checkSupplierLinks = async () => {
       setSupplierLinksLoading(true)
+      setSupplierLinksReady(false)
       setSupplierLinksUnavailable(false)
 
       try {
-        const results = await Promise.all(
-          variantIds.map(async (variantId) => {
-            const links = await listVariantSuppliersAction(variantId)
-            return [variantId, links as VariantSupplier[]] as const
-          })
-        )
-
-        if (cancelled) return
-
-        const nextLinks: Record<string, VariantSupplier[]> = {}
-
-        for (const [variantId, links] of results) {
-          nextLinks[variantId] = Array.isArray(links) ? links : []
+        if (variantIds.length > 0) {
+          await listVariantSuppliersAction(variantIds[0])
         }
 
-        setSupplierLinksByVariant(nextLinks)
-        setSupplierLinksUnavailable(false)
+        if (!cancelled) {
+          setSupplierLinksReady(true)
+        }
       } catch {
-        if (cancelled) return
-        setSupplierLinksUnavailable(true)
-        setSupplierLinksByVariant({})
+        if (!cancelled) {
+          setSupplierLinksReady(false)
+          setSupplierLinksUnavailable(true)
+        }
       } finally {
         if (!cancelled) {
           setSupplierLinksLoading(false)
@@ -451,7 +426,7 @@ export default function ProductInventoryPage({
       }
     }
 
-    void loadSupplierLinks()
+    void checkSupplierLinks()
 
     return () => {
       cancelled = true
@@ -488,34 +463,6 @@ export default function ProductInventoryPage({
       return text.includes(search)
     })
   }, [data.products, query])
-
-  const supplierRows = useMemo(() => {
-    return data.suppliers.map((supplier) => {
-      const variantsForSupplier = data.products.flatMap((product) =>
-        product.dokkan_product_variants.flatMap((variant) => {
-          const link = (supplierLinksByVariant[variant.id] || []).find(
-            (item) => item.supplier_id === supplier.id
-          )
-
-          if (!link) return []
-
-          return [{
-            product,
-            variant,
-            link,
-          }]
-        })
-      )
-
-      return {
-        supplier,
-        variants: variantsForSupplier,
-        productCount: new Set(
-          variantsForSupplier.map((item) => item.product.id)
-        ).size,
-      }
-    })
-  }, [data.products, data.suppliers, supplierLinksByVariant])
 
   const reload = () => window.location.reload()
 
@@ -738,9 +685,11 @@ export default function ProductInventoryPage({
             {product.category || 'بدون تصنيف'}
             {product.brand ? ` · ${product.brand}` : ''}
           </p>
-          <p className="mt-1 text-xs text-[#0d9488]">
-            المورد الافتراضي يُحدد لكل متغير من إدارة الموردين أدناه.
-          </p>
+          {activeTab === 'suppliers' && (
+            <p className="mt-1 text-xs text-[#0d9488]">
+              اربط الموردين وتكلفة التوريد لكل متغير من البطاقات بالأسفل.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -791,17 +740,16 @@ export default function ProductInventoryPage({
               الباركود: {variant.barcode || 'غير متوفر'}
             </p>
 
-            <div className="mt-3 rounded-xl border border-[#e2e8f0] bg-white p-3">
-              <h4 className="mb-2 text-sm font-extrabold text-[#172b3a]">
-                مورّدو هذا المتغير وتكلفة التوريد
-              </h4>
-              <VariantSupplierManager
-                variantId={variant.id}
-                suppliers={data.suppliers}
-              />
-            </div>
+            {activeTab === 'suppliers' && supplierLinksReady && (
+              <div className="mt-3">
+                <VariantSupplierManager
+                  variantId={variant.id}
+                  suppliers={data.suppliers}
+                />
+              </div>
+            )}
 
-            {mode === 'inventory' && (
+            {mode === 'inventory' && activeTab === 'products' && (
               <div className="mt-3 space-y-2">
                 {data.branches
                   .filter((branch) => branch.store_id === product.store_id)
@@ -839,7 +787,7 @@ export default function ProductInventoryPage({
               </div>
             )}
 
-            {mode === 'products' && variant.barcode && (
+            {mode === 'products' && activeTab === 'products' && variant.barcode && (
               <button
                 type="button"
                 onClick={() => printProductBarcodes({
@@ -998,110 +946,45 @@ export default function ProductInventoryPage({
 
           {supplierLinksLoading && (
             <p className="rounded-xl bg-[#edf4f4] p-3 text-sm text-[#475569]">
-              جارٍ تحميل روابط الموردين لكل متغير...
+              جارٍ التأكد من جاهزية ربط الموردين...
             </p>
           )}
 
           {supplierLinksUnavailable && (
             <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafb] p-4 text-sm leading-6 text-[#64748b]">
               <strong className="block text-[#172b3a]">
-                روابط الموردين الجديدة غير متاحة حاليًا.
+                ربط الموردين بالمتغيرات غير مفعّل حتى الآن.
               </strong>
-              يجب تفعيل Migration ربط الموردين بالمتغيرات على قاعدة الاختبار أولًا.
-              لم نستخدم ارتباط المورد القديم لعرضه على أنه ارتباط جديد، ولم يتم تغيير أي مخزون أو فاتورة.
+              سنفعّل هذه الوظيفة بعد مراجعة وتطبيق تحديث قاعدة البيانات على بيئة الاختبار.
+              لم يتم تغيير أي مخزون أو فاتورة أو بيانات مورد.
             </div>
           )}
 
-          {!supplierLinksLoading && !supplierLinksUnavailable && supplierRows
-            .filter(({ supplier }) =>
-              selectedSupplier === 'all' || supplier.id === selectedSupplier
-            )
-            .map(({ supplier, variants: linkedVariants, productCount }) => (
-              <article
-                key={supplier.id}
-                className="rounded-2xl border border-[#e2e8f0] bg-white p-4 sm:p-5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-extrabold text-[#172b3a]">
-                      {supplier.name}
-                    </h3>
-                    <p className="mt-1 text-xs text-[#64748b]">
-                      {supplier.phone || 'لا يوجد رقم هاتف'}
-                    </p>
-                  </div>
-
-                  <span className="rounded-full bg-[#e4f4ef] px-3 py-1 text-xs font-bold text-[#087f70]">
-                    {productCount} منتج · {linkedVariants.length} متغير مرتبط
-                  </span>
+          {supplierLinksReady && (
+            <>
+              {!data.suppliers.length && (
+                <div className="rounded-xl border border-dashed border-[#cbd5e1] p-6 text-center text-sm text-[#64748b]">
+                  لا يوجد موردون مسجلون. أضف الموردين أولًا من قسم الموردين.
                 </div>
+              )}
 
-                <div className="mt-4 space-y-3">
-                  {linkedVariants.length ? (
-                    linkedVariants.map(({ product, variant, link }) => (
-                      <div
-                        key={`${supplier.id}-${variant.id}`}
-                        className="rounded-xl bg-[#f8fafb] p-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <p className="font-bold">{product.name}</p>
-                            <p className="mt-1 text-xs text-[#64748b]">
-                              {variant.sku} · {variant.size || 'مقاس عام'} · {variant.color || 'لون عام'}
-                            </p>
-                          </div>
-
-                          {link.is_default && (
-                            <span className="rounded-full bg-[#e4f4ef] px-3 py-1 text-xs font-bold text-[#087f70]">
-                              المورد الافتراضي
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                          <span className="rounded-lg bg-white px-3 py-2">
-                            تكلفة التوريد: {Number(link.unit_cost).toLocaleString('ar-EG')} ج.م
-                          </span>
-                          <span className="rounded-lg bg-white px-3 py-2">
-                            سعر البيع: {Number(variant.price).toLocaleString('ar-EG')} ج.م
-                          </span>
-                        </div>
-
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {data.branches
-                            .filter((branch) => branch.store_id === product.store_id)
-                            .map((branch) => (
-                              <span
-                                key={branch.id}
-                                className="rounded-lg bg-white px-2 py-1 text-xs"
-                              >
-                                {branch.name}: {getStock(branch.id, variant.id)} قطعة
-                              </span>
-                            ))}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => openEdit(product)}
-                          className="mt-3 rounded-lg bg-[#eaf7f5] px-3 py-2 text-xs font-bold text-[#087f70]"
-                        >
-                          تعديل بيانات المنتج
-                        </button>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="rounded-lg bg-[#f8fafb] p-4 text-sm text-[#64748b]">
-                      لا توجد متغيرات مرتبطة بهذا المورد حتى الآن.
-                    </p>
-                  )}
+              {products.length ? (
+                products
+                  .filter((product) =>
+                    selectedSupplier === 'all' ||
+                    data.suppliers.some((supplier) =>
+                      supplier.id === selectedSupplier &&
+                      product.supplier_id === supplier.id
+                    ) ||
+                    product.dokkan_product_variants.length > 0
+                  )
+                  .map(renderProductCard)
+              ) : (
+                <div className="rounded-xl border border-dashed border-[#cbd5e1] p-6 text-center text-sm text-[#64748b]">
+                  لا توجد منتجات مطابقة للبحث.
                 </div>
-              </article>
-            ))}
-
-          {!data.suppliers.length && (
-            <div className="rounded-2xl border border-dashed border-[#cbd5e1] p-8 text-center text-sm text-[#64748b]">
-              لا يوجد موردون مسجلون. أضف الموردين أولًا من قسم الموردين الحالي.
-            </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -1180,7 +1063,7 @@ export default function ProductInventoryPage({
               <p className="mt-1 text-sm text-[#64748b]">
                 {editing
                   ? 'عدّل بيانات المنتج ومتغيراته وأسعاره. لا يتم تغيير الأرصدة الحالية.'
-                  : 'أدخل تعريف المنتج ومتغيراته وأسعارها. الكميات والمورد الفعلي يُسجلان من فاتورة الشراء والاستلام.'}
+                  : 'أدخل تعريف المنتج ومتغيراته وأسعارها. الكميات والمورد الفعلي يُسجلان من فاتورة المشتريات والاستلام.'}
               </p>
             </div>
 
@@ -1323,7 +1206,7 @@ export default function ProductInventoryPage({
             </div>
 
             <div className="rounded-xl bg-[#edf4f4] p-3 text-xs leading-6 text-[#475569]">
-              <strong>ملاحظة مهمة:</strong> حفظ المنتج لا ينشئ فاتورة شراء ولا يضيف كمية للمخزون. يتم تحديد المورد الفعلي وتكلفة التوريد والكمية عند إنشاء فاتورة المشتريات واستلامها. ربط المورد الافتراضي يتم لكل متغير بعد حفظ المنتج.
+              <strong>ملاحظة مهمة:</strong> حفظ المنتج لا ينشئ فاتورة شراء ولا يضيف كمية للمخزون. يتم تحديد المورد الفعلي وتكلفة التوريد والكمية عند إنشاء فاتورة المشتريات واستلامها. ربط المورد الافتراضي يتم لكل متغير بعد تفعيل وظيفة ربط الموردين.
             </div>
 
             <div className="flex flex-wrap justify-end gap-3">
