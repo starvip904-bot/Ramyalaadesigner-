@@ -1,4 +1,3 @@
-
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -37,7 +36,7 @@ export async function createPurchase(
   storeId: string,
   input: {
     branchId: string
-    supplierId: string | null
+    supplierId: string
     notes: string
     items: Array<{
       variant_id: string
@@ -54,6 +53,16 @@ export async function createPurchase(
     idempotencyKey.length > 200
   ) {
     throw new Error('مفتاح إنشاء الفاتورة غير صالح.')
+  }
+
+  const uuidPattern =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+  if (
+    typeof input.supplierId !== 'string' ||
+    !uuidPattern.test(input.supplierId)
+  ) {
+    throw new Error('يجب اختيار مورد صحيح قبل إنشاء فاتورة الشراء.')
   }
 
   const { supabase, storeId: scopedStoreId } =
