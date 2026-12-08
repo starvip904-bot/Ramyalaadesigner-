@@ -304,13 +304,7 @@ function isValidReceiptAttempts(
       )
     )
   })
-}          typeof item.quantity === 'number' &&
-          Number.isFinite(item.quantity) &&
-          item.quantity > 0
-      )
-    )
-  })
-}
+}          
 
 function normalizePurchaseDetails(value: any): PurchaseDetails {
   const purchase = value?.purchase ?? value
