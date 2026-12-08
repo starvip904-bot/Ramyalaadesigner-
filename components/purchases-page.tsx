@@ -1197,10 +1197,13 @@ export default function PurchasesPage({
     }
   }
 
+  
   const renderPaymentControls = (purchase: Purchase) => {
     const remaining =
       Number(purchase.total) -
-      Number(purchase.amount_paid)    const attempt = paymentAttempts[purchase.id]
+      Number(purchase.amount_paid)
+
+    const attempt = paymentAttempts[purchase.id]
 
     if (
       remaining <= 0 ||
@@ -1209,6 +1212,7 @@ export default function PurchasesPage({
     ) {
       return null
     }
+
 
     return (
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
