@@ -1,6 +1,7 @@
+
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import {
   Edit3,
   Package,
@@ -20,6 +21,8 @@ import {
   setVariantBranchStockAction,
   type ProductVariantInput,
 } from '@/app/actions/products'
+import { listVariantSuppliersAction } from '@/app/actions/variant-suppliers'
+import VariantSupplierManager from '@/components/variant-supplier-manager'
 
 type Variant = {
   id: string
@@ -37,6 +40,16 @@ type Supplier = {
   name: string
   phone: string | null
   status: 'active' | 'inactive'
+}
+
+type VariantSupplier = {
+  supplier_id: string
+  supplier_name: string
+  supplier_phone: string | null
+  unit_cost: number
+  is_default: boolean
+  created_at: string
+  updated_at: string
 }
 
 type Product = {
@@ -380,6 +393,71 @@ export default function ProductInventoryPage({
   const [stockNote, setStockNote] = useState('')
   const [selectedSupplier, setSelectedSupplier] = useState('all')
 
+  const [supplierLinksByVariant, setSupplierLinksByVariant] = useState<
+    Record<string, VariantSupplier[]>
+  >({})
+  const [supplierLinksLoading, setSupplierLinksLoading] = useState(false)
+  const [supplierLinksUnavailable, setSupplierLinksUnavailable] = useState(false)
+
+  const variantIds = useMemo(
+    () => data.products.flatMap((product) =>
+      product.dokkan_product_variants.map((variant) => variant.id)
+    ),
+    [data.products]
+  )
+
+  useEffect(() => {
+    if (activeTab !== 'suppliers') return
+
+    let cancelled = false
+
+    const loadSupplierLinks = async () => {
+      if (!variantIds.length) {
+        setSupplierLinksByVariant({})
+        setSupplierLinksUnavailable(false)
+        setSupplierLinksLoading(false)
+        return
+      }
+
+      setSupplierLinksLoading(true)
+      setSupplierLinksUnavailable(false)
+
+      try {
+        const results = await Promise.all(
+          variantIds.map(async (variantId) => {
+            const links = await listVariantSuppliersAction(variantId)
+            return [variantId, links as VariantSupplier[]] as const
+          })
+        )
+
+        if (cancelled) return
+
+        const nextLinks: Record<string, VariantSupplier[]> = {}
+
+        for (const [variantId, links] of results) {
+          nextLinks[variantId] = Array.isArray(links) ? links : []
+        }
+
+        setSupplierLinksByVariant(nextLinks)
+        setSupplierLinksUnavailable(false)
+      } catch {
+        if (cancelled) return
+        setSupplierLinksUnavailable(true)
+        setSupplierLinksByVariant({})
+      } finally {
+        if (!cancelled) {
+          setSupplierLinksLoading(false)
+        }
+      }
+    }
+
+    void loadSupplierLinks()
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab, variantIds])
+
   const getStock = (branchId: string, variantId: string) => {
     const row = data.branchStock.find(
       (item) =>
@@ -411,12 +489,33 @@ export default function ProductInventoryPage({
     })
   }, [data.products, query])
 
-  const supplierProducts = useMemo(() => {
-    return products.filter((product) => {
-      if (selectedSupplier === 'all') return true
-      return product.supplier_id === selectedSupplier
+  const supplierRows = useMemo(() => {
+    return data.suppliers.map((supplier) => {
+      const variantsForSupplier = data.products.flatMap((product) =>
+        product.dokkan_product_variants.flatMap((variant) => {
+          const link = (supplierLinksByVariant[variant.id] || []).find(
+            (item) => item.supplier_id === supplier.id
+          )
+
+          if (!link) return []
+
+          return [{
+            product,
+            variant,
+            link,
+          }]
+        })
+      )
+
+      return {
+        supplier,
+        variants: variantsForSupplier,
+        productCount: new Set(
+          variantsForSupplier.map((item) => item.product.id)
+        ).size,
+      }
     })
-  }, [products, selectedSupplier])
+  }, [data.products, data.suppliers, supplierLinksByVariant])
 
   const reload = () => window.location.reload()
 
@@ -640,7 +739,7 @@ export default function ProductInventoryPage({
             {product.brand ? ` · ${product.brand}` : ''}
           </p>
           <p className="mt-1 text-xs text-[#0d9488]">
-            المورد الحالي: {product.supplier?.name || 'يُحدد عند التوريد'}
+            المورد الافتراضي يُحدد لكل متغير من إدارة الموردين أدناه.
           </p>
         </div>
 
@@ -691,6 +790,16 @@ export default function ProductInventoryPage({
             <p className="mt-1 text-xs text-[#64748b]">
               الباركود: {variant.barcode || 'غير متوفر'}
             </p>
+
+            <div className="mt-3 rounded-xl border border-[#e2e8f0] bg-white p-3">
+              <h4 className="mb-2 text-sm font-extrabold text-[#172b3a]">
+                مورّدو هذا المتغير وتكلفة التوريد
+              </h4>
+              <VariantSupplierManager
+                variantId={variant.id}
+                suppliers={data.suppliers}
+              />
+            </div>
 
             {mode === 'inventory' && (
               <div className="mt-3 space-y-2">
@@ -887,86 +996,107 @@ export default function ProductInventoryPage({
             ))}
           </SelectField>
 
-          {data.suppliers
-            .filter((supplier) =>
+          {supplierLinksLoading && (
+            <p className="rounded-xl bg-[#edf4f4] p-3 text-sm text-[#475569]">
+              جارٍ تحميل روابط الموردين لكل متغير...
+            </p>
+          )}
+
+          {supplierLinksUnavailable && (
+            <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafb] p-4 text-sm leading-6 text-[#64748b]">
+              <strong className="block text-[#172b3a]">
+                روابط الموردين الجديدة غير متاحة حاليًا.
+              </strong>
+              يجب تفعيل Migration ربط الموردين بالمتغيرات على قاعدة الاختبار أولًا.
+              لم نستخدم ارتباط المورد القديم لعرضه على أنه ارتباط جديد، ولم يتم تغيير أي مخزون أو فاتورة.
+            </div>
+          )}
+
+          {!supplierLinksLoading && !supplierLinksUnavailable && supplierRows
+            .filter(({ supplier }) =>
               selectedSupplier === 'all' || supplier.id === selectedSupplier
             )
-            .map((supplier) => {
-              const supplierProductsList = supplierProducts.filter(
-                (product) => product.supplier_id === supplier.id
-              )
-
-              return (
-                <article
-                  key={supplier.id}
-                  className="rounded-2xl border border-[#e2e8f0] bg-white p-4 sm:p-5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-extrabold text-[#172b3a]">
-                        {supplier.name}
-                      </h3>
-                      <p className="mt-1 text-xs text-[#64748b]">
-                        {supplier.phone || 'لا يوجد رقم هاتف'}
-                      </p>
-                    </div>
-
-                    <span className="rounded-full bg-[#e4f4ef] px-3 py-1 text-xs font-bold text-[#087f70]">
-                      {supplierProductsList.length} منتج مرتبط
-                    </span>
+            .map(({ supplier, variants: linkedVariants, productCount }) => (
+              <article
+                key={supplier.id}
+                className="rounded-2xl border border-[#e2e8f0] bg-white p-4 sm:p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-extrabold text-[#172b3a]">
+                      {supplier.name}
+                    </h3>
+                    <p className="mt-1 text-xs text-[#64748b]">
+                      {supplier.phone || 'لا يوجد رقم هاتف'}
+                    </p>
                   </div>
 
-                  <div className="mt-4 space-y-3">
-                    {supplierProductsList.length ? (
-                      supplierProductsList.map((product) => (
-                        <div
-                          key={product.id}
-                          className="rounded-xl bg-[#f8fafb] p-3"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="rounded-full bg-[#e4f4ef] px-3 py-1 text-xs font-bold text-[#087f70]">
+                    {productCount} منتج · {linkedVariants.length} متغير مرتبط
+                  </span>
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  {linkedVariants.length ? (
+                    linkedVariants.map(({ product, variant, link }) => (
+                      <div
+                        key={`${supplier.id}-${variant.id}`}
+                        className="rounded-xl bg-[#f8fafb] p-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
                             <p className="font-bold">{product.name}</p>
-                            <button
-                              type="button"
-                              onClick={() => openEdit(product)}
-                              className="rounded-lg bg-[#eaf7f5] px-3 py-2 text-xs font-bold text-[#087f70]"
-                            >
-                              تعديل المنتج
-                            </button>
+                            <p className="mt-1 text-xs text-[#64748b]">
+                              {variant.sku} · {variant.size || 'مقاس عام'} · {variant.color || 'لون عام'}
+                            </p>
                           </div>
 
-                          <div className="mt-3 space-y-2">
-                            {product.dokkan_product_variants.map((variant) => (
-                              <div key={variant.id} className="rounded-lg bg-white p-3">
-                                <p className="text-sm font-bold">{variant.sku}</p>
-                                <p className="mt-1 text-xs text-[#64748b]">
-                                  {variant.size || 'مقاس عام'} · {variant.color || 'لون عام'}
-                                </p>
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {data.branches
-                                    .filter((branch) => branch.store_id === product.store_id)
-                                    .map((branch) => (
-                                      <span
-                                        key={branch.id}
-                                        className="rounded-lg bg-[#edf4f4] px-2 py-1 text-xs"
-                                      >
-                                        {branch.name}: {getStock(branch.id, variant.id)} قطعة
-                                      </span>
-                                    ))}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
+                          {link.is_default && (
+                            <span className="rounded-full bg-[#e4f4ef] px-3 py-1 text-xs font-bold text-[#087f70]">
+                              المورد الافتراضي
+                            </span>
+                          )}
                         </div>
-                      ))
-                    ) : (
-                      <p className="rounded-lg bg-[#f8fafb] p-4 text-sm text-[#64748b]">
-                        لا توجد منتجات مرتبطة بهذا المورد حتى الآن.
-                      </p>
-                    )}
-                  </div>
-                </article>
-              )
-            })}
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="rounded-lg bg-white px-3 py-2">
+                            تكلفة التوريد: {Number(link.unit_cost).toLocaleString('ar-EG')} ج.م
+                          </span>
+                          <span className="rounded-lg bg-white px-3 py-2">
+                            سعر البيع: {Number(variant.price).toLocaleString('ar-EG')} ج.م
+                          </span>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {data.branches
+                            .filter((branch) => branch.store_id === product.store_id)
+                            .map((branch) => (
+                              <span
+                                key={branch.id}
+                                className="rounded-lg bg-white px-2 py-1 text-xs"
+                              >
+                                {branch.name}: {getStock(branch.id, variant.id)} قطعة
+                              </span>
+                            ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openEdit(product)}
+                          className="mt-3 rounded-lg bg-[#eaf7f5] px-3 py-2 text-xs font-bold text-[#087f70]"
+                        >
+                          تعديل بيانات المنتج
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="rounded-lg bg-[#f8fafb] p-4 text-sm text-[#64748b]">
+                      لا توجد متغيرات مرتبطة بهذا المورد حتى الآن.
+                    </p>
+                  )}
+                </div>
+              </article>
+            ))}
 
           {!data.suppliers.length && (
             <div className="rounded-2xl border border-dashed border-[#cbd5e1] p-8 text-center text-sm text-[#64748b]">
@@ -1193,7 +1323,7 @@ export default function ProductInventoryPage({
             </div>
 
             <div className="rounded-xl bg-[#edf4f4] p-3 text-xs leading-6 text-[#475569]">
-              <strong>ملاحظة مهمة:</strong> حفظ المنتج لا ينشئ فاتورة شراء ولا يضيف كمية للمخزون. يتم تحديد المورد الفعلي وتكلفة التوريد والكمية عند إنشاء فاتورة المشتريات واستلامها.
+              <strong>ملاحظة مهمة:</strong> حفظ المنتج لا ينشئ فاتورة شراء ولا يضيف كمية للمخزون. يتم تحديد المورد الفعلي وتكلفة التوريد والكمية عند إنشاء فاتورة المشتريات واستلامها. ربط المورد الافتراضي يتم لكل متغير بعد حفظ المنتج.
             </div>
 
             <div className="flex flex-wrap justify-end gap-3">
