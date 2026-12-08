@@ -277,8 +277,7 @@ function isValidReceiptAttempts(
       Array.isArray(candidate.items) &&
       candidate.items.length > 0 &&
       candidate.items.every(
-        (item) =>
-          !!item &&
+        (item) =>          !!item &&
           typeof item.purchase_item_id === 'string' &&
           typeof item.quantity === 'number' &&
           Number.isFinite(item.quantity) &&
@@ -286,7 +285,9 @@ function isValidReceiptAttempts(
       )
     )
   })
-}export default function PurchasesPage({
+}
+
+export default function PurchasesPage({
   storeId,
   initialPurchases,
   catalog,
@@ -313,12 +314,8 @@ function isValidReceiptAttempts(
 
     for (const item of catalog.variantSuppliers ?? []) {
       const cost = Number(item.unit_cost)
-
       if (Number.isFinite(cost) && cost >= 0) {
-        map.set(
-          `${item.product_variant_id}:${item.supplier_id}`,
-          cost
-        )
+        map.set(`${item.product_variant_id}:${item.supplier_id}`, cost)
       }
     }
 
@@ -330,28 +327,14 @@ function isValidReceiptAttempts(
   const getVariantCostForSupplier = (
     variantId: string,
     selectedSupplierId: string
-  ) => {
-    const mappedCost = selectedSupplierId
-      ? supplierCostMap.get(
-          `${variantId}:${selectedSupplierId}`
-        )
-      : undefined
-
-    if (mappedCost !== undefined) return mappedCost
-
-    return Number(
-      variants.find((item) => item.id === variantId)?.cost ?? 0
-    )
-  }
+  ) =>
+    supplierCostMap.get(`${variantId}:${selectedSupplierId}`) ??
+    Number(variants.find((variant) => variant.id === variantId)?.cost ?? 0)
 
   const hasSupplierSpecificCost = (
     variantId: string,
     selectedSupplierId: string
-  ) =>
-    Boolean(selectedSupplierId) &&
-    supplierCostMap.has(
-      `${variantId}:${selectedSupplierId}`
-    )
+  ) => supplierCostMap.has(`${variantId}:${selectedSupplierId}`)
 
   const [purchases, setPurchases] = useState<Purchase[]>(
     initialPurchases.map(normalizePurchase)
@@ -552,18 +535,17 @@ function isValidReceiptAttempts(
     if (purchaseFormLocked) return
 
     setSupplierId(nextSupplierId)
-
-    if (!nextSupplierId) return
-
     setLines((current) =>
       current.map((line) => ({
         ...line,
-        unit_cost: getVariantCostForSupplier(
-          line.variant_id,
-          nextSupplierId
-        ),
+        unit_cost: nextSupplierId
+          ? getVariantCostForSupplier(line.variant_id, nextSupplierId)
+          : Number(
+              variants.find((variant) => variant.id === line.variant_id)?.cost ?? 0
+            ),
       }))
     )
+    setMessage('')
   }
 
   const addLine = () => {
@@ -574,10 +556,8 @@ function isValidReceiptAttempts(
       {
         variant_id: firstVariant.id,
         quantity: 1,
-        unit_cost: getVariantCostForSupplier(
-          firstVariant.id,
-          supplierId
-        ),
+        unit_cost: supplierId          ? getVariantCostForSupplier(firstVariant.id, supplierId)
+          : Number(firstVariant.cost ?? 0),
         discount: 0,
       },
     ])
@@ -606,11 +586,10 @@ function isValidReceiptAttempts(
     if (!variant) return
 
     updateLine(index, {
-      variant_id: variantId,
-      unit_cost: getVariantCostForSupplier(
-        variantId,
-        supplierId
-      ),
+      variant_id: variant.id,
+      unit_cost: supplierId
+        ? getVariantCostForSupplier(variant.id, supplierId)
+        : Number(variant.cost ?? 0),
     })
   }
 
@@ -632,9 +611,7 @@ function isValidReceiptAttempts(
         const restored: Record<string, string> = {}
 
         for (const item of attempt.items) {
-          restored[item.purchase_item_id] = String(
-            item.quantity
-          )
+          restored[item.purchase_item_id] = String(item.quantity)
         }
 
         setReceiptQuantities(restored)
@@ -655,9 +632,7 @@ function isValidReceiptAttempts(
                 ...purchase,
                 status: result.status,
                 total: Number(result.total || 0),
-                amount_paid: Number(
-                  result.amount_paid || 0
-                ),
+                amount_paid: Number(result.amount_paid || 0),
               }
             : purchase
         )
@@ -671,7 +646,9 @@ function isValidReceiptAttempts(
     } finally {
       setDetailsLoading(false)
     }
-  }  const submit = async () => {
+  }
+
+  const submit = async () => {
     if (busy) return
 
     let attempt = purchaseAttempt
@@ -858,8 +835,7 @@ function isValidReceiptAttempts(
         const rawQuantity = receiptQuantities[item.id]
 
         if (
-          rawQuantity === undefined ||
-          rawQuantity.trim() === ''
+          rawQuantity === undefined ||          rawQuantity.trim() === ''
         ) {
           continue
         }
@@ -1106,7 +1082,7 @@ function isValidReceiptAttempts(
         />
 
         <select
-          className="dokkan-input min-w-0 w-full sm:w-32"
+          className="dokkan-input min-w-0"
           value={
             attempt?.paymentMethod ||
             paymentMethods[purchase.id] ||
@@ -1128,15 +1104,19 @@ function isValidReceiptAttempts(
 
         <button
           type="button"
-          className="dokkan-button-primary whitespace-nowrap"
-          disabled={busy}
+          className="dokkan-primary rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50"
+          disabled={
+            busy ||
+            (!attempt && !paymentAmounts[purchase.id])
+          }
           onClick={() => pay(purchase)}
         >
-          {attempt ? 'إعادة محاولة الدفع' : 'تسجيل دفعة'}
+          {attempt ? 'إعادة محاولة الدفع' : 'تسجيل الدفع'}
         </button>
       </div>
-    )
-  }  const renderPurchaseActions = (purchase: Purchase) => {
+    )  }
+
+  const renderPurchaseActions = (purchase: Purchase) => {
     const canReceive =
       purchase.status === 'pending' ||
       purchase.status === 'paid' ||
@@ -1413,23 +1393,18 @@ function isValidReceiptAttempts(
                         step="0.01"
                         value={line.unit_cost}
                         disabled={purchaseFormLocked}
-                        onChange={(event) =>
-                          updateLine(index, {
+                        onChange={(event) =>                          updateLine(index, {
                             unit_cost: Number(event.target.value),
                           })
                         }
                       />
-
-                      {supplierId && (
-                        <span className="dokkan-text-muted mt-1 block text-[11px] leading-5">
-                          {hasSupplierSpecificCost(
-                            line.variant_id,
-                            supplierId
-                          )
-                            ? 'تم تعبئة التكلفة من تكلفة هذا المورد المسجلة للمتغير.'
-                            : 'لا توجد تكلفة مسجلة لهذا المورد لهذا المتغير؛ تم استخدام التكلفة العامة ويمكنك تعديلها.'}
-                        </span>
-                      )}
+                    {supplierId && (
+                      <span className="dokkan-text-muted mt-1 block text-[11px] leading-5">
+                        {hasSupplierSpecificCost(line.variant_id, supplierId)
+                          ? 'تم تعبئة التكلفة من تكلفة هذا المورد المسجلة للمتغير.'
+                          : 'لا توجد تكلفة مسجلة لهذا المورد لهذا المتغير؛ تم استخدام التكلفة العامة ويمكنك تعديلها.'}
+                      </span>
+                    )}
                     </label>
 
                     <label className="dokkan-label min-w-0 text-xs font-semibold">
@@ -1503,10 +1478,7 @@ function isValidReceiptAttempts(
             disabled={
               busy ||
               (!purchaseAttempt &&
-                (!supplierId ||
-                  !branchId ||
-                  !lines.length ||
-                  !variants.length))
+                (!supplierId || !branchId || !lines.length || !variants.length))
             }
             onClick={submit}
           >
@@ -1517,7 +1489,515 @@ function isValidReceiptAttempts(
                 : 'حفظ مسودة فاتورة الشراء'}
           </button>
         </div>
-      </section>                    </p>
+      </section>
+
+      <section className="dokkan-card min-w-0">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+              سجل فواتير الشراء
+            </h2>
+            <p className="dokkan-text-muted mt-1 text-xs">
+              متابعة الاستلام والمدفوعات والمتبقي وتفاصيل كل فاتورة
+            </p>
+          </div>
+
+          <span className="dokkan-panel-muted rounded-lg px-3 py-2 text-xs font-bold">
+            {purchases.length.toLocaleString('ar-EG')} فاتورة
+          </span>
+        </div>
+
+        <div className="hidden overflow-x-auto lg:block">
+          <table className="w-full min-w-[1000px] text-right text-sm">
+            <thead className="dokkan-panel-muted">
+              <tr>
+                <th className="p-4">التاريخ</th>
+                <th className="p-4">المورد</th>
+                <th className="p-4">الحالة</th>
+                <th className="p-4">الإجمالي</th>
+                <th className="p-4">المدفوع</th>
+                <th className="p-4">المتبقي</th>
+                <th className="p-4">الإجراءات</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {purchases.map((purchase) => {
+                const remaining =
+                  Number(purchase.total) -
+                  Number(purchase.amount_paid)
+
+                return (
+                  <tr
+                    key={purchase.id}
+                    className="border-t border-slate-200 transition hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/40"
+                  >
+                    <td className="p-4 text-xs text-slate-600 dark:text-slate-300">
+                      {new Date(
+                        purchase.created_at
+                      ).toLocaleDateString('ar-EG')}
+                    </td>
+
+                    <td className="p-4 font-semibold">
+                      {purchase.supplier?.name ||
+                        getSupplierName(purchase.supplier_id)}
+                    </td>
+
+                    <td className="p-4">
+                      <span
+                        className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${statusStyle(
+                          purchase.status
+                        )}`}
+                      >
+                        {purchaseStatus(purchase.status)}
+                      </span>
+                    </td>
+
+                    <td className="p-4 font-bold">
+                      {money(purchase.total)}
+                    </td>
+
+                    <td className="p-4 font-semibold text-green-700 dark:text-green-400">
+                      {money(purchase.amount_paid)}
+                    </td>
+
+                    <td className="p-4 font-semibold text-orange-600 dark:text-orange-400">
+                      {money(remaining)}
+                    </td>
+
+                    <td className="p-4">
+                      {renderPurchaseActions(purchase)}
+                    </td>
+                  </tr>
+                )
+              })}
+
+              {!purchases.length && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="p-12 text-center text-slate-500 dark:text-slate-400"
+                  >
+                    لا توجد فواتير شراء حتى الآن
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="grid min-w-0 grid-cols-1 gap-3 lg:hidden">
+          {purchases.map((purchase) => {
+            const remaining =
+              Number(purchase.total) -
+              Number(purchase.amount_paid)
+
+            return (
+              <article
+                key={purchase.id}
+                className="dokkan-panel-muted min-w-0 rounded-xl p-4"
+              >
+                <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      {purchase.supplier?.name ||
+                        getSupplierName(purchase.supplier_id)}
+                    </p>
+
+                    <p className="dokkan-text-muted mt-2 text-xs">
+                      {new Date(
+                        purchase.created_at
+                      ).toLocaleDateString('ar-EG')}
+                    </p>
+                  </div>
+
+                  <span
+                    className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${statusStyle(
+                      purchase.status
+                    )}`}
+                  >
+                    {purchaseStatus(purchase.status)}
+                  </span>
+                </div>
+
+                <div className="dokkan-surface mt-4 grid grid-cols-2 gap-3 rounded-xl p-3">
+                  <div>
+                    <p className="dokkan-text-muted text-xs">
+                      الإجمالي
+                    </p>
+                    <p className="mt-1 break-words text-sm font-extrabold">
+                      {money(purchase.total)}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="dokkan-text-muted text-xs">
+                      المدفوع
+                    </p>
+                    <p className="mt-1 break-words text-sm font-bold text-green-700 dark:text-green-400">
+                      {money(purchase.amount_paid)}
+                    </p>
+                  </div>
+
+                  <div className="col-span-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+                    <p className="dokkan-text-muted text-xs">
+                      المتبقي للمورد
+                    </p>
+                    <p className="mt-1 break-words text-sm font-extrabold text-orange-600 dark:text-orange-400">
+                      {money(remaining)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4">
+                  {renderPurchaseActions(purchase)}
+                </div>
+              </article>
+            )
+          })}
+
+          {!purchases.length && (
+            <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
+              <p className="font-bold text-slate-700 dark:text-slate-200">
+                لا توجد فواتير شراء حتى الآن
+              </p>
+              <p className="dokkan-text-muted mt-2 text-xs">
+                ستظهر الفواتير هنا بعد إنشائها.
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {(detailsLoading || detailsError || details) && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          onClick={(event) => {            if (
+              event.target === event.currentTarget &&
+              !detailsLoading &&
+              !busy
+            ) {
+              setDetails(null)
+              setDetailsError('')
+            }
+          }}
+        >
+          <section className="my-auto max-h-[94dvh] w-full max-w-3xl space-y-4 overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-700 dark:bg-slate-900 sm:rounded-2xl sm:p-6">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-700">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                  تفاصيل فاتورة الشراء
+                </h2>
+                <p className="dokkan-text-muted mt-1 text-xs">
+                  الأصناف والاستلام والمدفوعات المسجلة
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDetails(null)
+                  setDetailsError('')
+                }}
+                className="dokkan-surface rounded-xl px-3 py-2 text-sm font-bold transition hover:opacity-80 disabled:opacity-50"
+              >
+                إغلاق
+              </button>
+            </div>
+
+            {detailsLoading && (
+              <p className="dokkan-text-muted py-10 text-center text-sm">
+                جارٍ تحميل تفاصيل الفاتورة...
+              </p>
+            )}
+
+            {detailsError && (
+              <p
+                role="alert"
+                className="rounded-xl bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300"
+              >
+                {detailsError}
+              </p>
+            )}
+
+            {details && (
+              <>
+                <div className="dokkan-panel-muted grid grid-cols-1 gap-3 rounded-xl p-4 sm:grid-cols-2">
+                  <div>
+                    <p className="dokkan-text-muted text-xs">
+                      المورد
+                    </p>
+                    <p className="mt-1 font-bold">
+                      {details.supplier?.name || 'بدون مورد'}
+                    </p>
+                    {details.supplier?.phone && (
+                      <p className="dokkan-text-muted mt-1 text-xs">
+                        {details.supplier.phone}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="dokkan-text-muted text-xs">
+                      الفرع
+                    </p>
+                    <p className="mt-1 font-bold">
+                      {details.branch?.name || '—'}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="dokkan-text-muted text-xs">
+                      تاريخ الفاتورة
+                    </p>
+                    <p className="mt-1 font-bold">
+                      {new Date(
+                        details.created_at
+                      ).toLocaleString('ar-EG')}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="dokkan-text-muted text-xs">
+                      الحالة
+                    </p>
+                    <p className="mt-1 font-bold">
+                      {purchaseStatus(details.status)}
+                    </p>
+                  </div>
+                </div>
+
+                <section>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-extrabold text-slate-800 dark:text-slate-100">
+                      أصناف الفاتورة والاستلام
+                    </h3>
+
+                    {canReceiveDetails && (
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-700 dark:bg-green-950/40 dark:text-green-300">
+                        حدد الكمية التي وصلت فعلياً
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    {(details.items || []).map((item) => {
+                      const ordered = Number(item.quantity || 0)
+                      const received = Number(
+                        item.received_quantity || 0
+                      )
+                      const remaining = Math.max(
+                        0,
+                        ordered - received
+                      )
+
+                      return (
+                        <article
+                          key={item.id}
+                          className="dokkan-surface rounded-xl p-3"
+                        >
+                          <p className="font-bold text-slate-800 dark:text-slate-100">
+                            {item.variant?.product_name || 'منتج'}
+                          </p>
+
+                          <p className="dokkan-text-muted mt-1 text-xs">
+                            المقاس: {item.variant?.size || '—'}
+                            {' · '}
+                            اللون: {item.variant?.color || '—'}
+                            {' · '}
+                            SKU: {item.variant?.sku || '—'}
+                          </p>
+
+                          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                            <p>
+                              الكمية المطلوبة:{' '}
+                              <strong>
+                                {ordered.toLocaleString('ar-EG')}
+                              </strong>
+                            </p>
+
+                            <p>
+                              المستلم سابقاً:{' '}
+                              <strong>
+                                {received.toLocaleString('ar-EG')}
+                              </strong>
+                            </p>
+
+                            <p>
+                              المتبقي للاستلام:{' '}
+                              <strong className="text-orange-600 dark:text-orange-400">
+                                {remaining.toLocaleString('ar-EG')}
+                              </strong>
+                            </p>
+
+                            <p>
+                              تكلفة الوحدة:{' '}
+                              <strong>
+                                {money(Number(item.unit_cost || 0))}
+                              </strong>
+                            </p>
+
+                            <p>
+                              الخصم:{' '}
+                              <strong>
+                                {money(Number(item.discount || 0))}
+                              </strong>
+                            </p>
+                          </div>
+
+                          {canReceiveDetails && remaining > 0 && (
+                            <label className="dokkan-label mt-4 block text-xs font-bold">
+                              كمية الاستلام الحالية
+                              <input
+                                className="dokkan-input mt-2 w-full p-3 text-base"
+                                type="number"
+                                min="0"
+                                max={remaining}
+                                step="0.01"
+                                value={
+                                  receiptQuantities[item.id] ?? ''
+                                }
+                                disabled={busy || Boolean(receiptAttempt)}
+                                onChange={(event) =>
+                                  setReceiptQuantities((current) => ({
+                                    ...current,
+                                    [item.id]: event.target.value,
+                                  }))
+                                }
+                                placeholder={`حتى ${remaining}`}
+                              />
+                              <span className="dokkan-text-muted mt-1 block font-normal">
+                                اترك الحقل فارغاً إذا لم يصل هذا الصنف في الشحنة الحالية.
+                              </span>
+                            </label>
+                          )}
+
+                          {remaining <= 0 && (
+                            <p className="mt-3 rounded-lg bg-green-50 p-2 text-xs font-bold text-green-700 dark:bg-green-950/30 dark:text-green-300">
+                              تم استلام كامل كمية هذا الصنف.
+                            </p>
+                          )}
+                        </article>
+                      )
+                    })}
+
+                    {!details.items?.length && (
+                      <p className="dokkan-panel-muted rounded-xl p-4 text-sm">
+                        لا توجد أصناف مسجلة في هذه الفاتورة.
+                      </p>
+                    )}
+                  </div>
+
+                  {canReceiveDetails && (
+                    <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4 dark:border-green-900 dark:bg-green-950/20">
+                      <p className="text-sm font-bold text-green-800 dark:text-green-300">
+                        الاستلام الجزئي
+                      </p>
+
+                      <p className="mt-1 text-xs leading-6 text-green-700 dark:text-green-400">
+                        أدخل الكميات التي وصلت فقط. سيتم تحديث المخزون ورصيد المورد بقيمة هذه الكميات دون تسجيل الكميات غير المستلمة.
+                      </p>
+
+                      {receiptAttempt && (
+                        <p className="mt-2 text-xs font-bold text-orange-700 dark:text-orange-300">
+                          توجد محاولة استلام محفوظة. أعد إرسال نفس المحاولة حتى لا يتكرر الاستلام.
+                        </p>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          !details.items?.some(
+                            (item) =>
+                              Number(item.quantity || 0) -
+                                Number(item.received_quantity || 0) >
+                              0
+                          )
+                        }
+                        onClick={receive}
+                        className="mt-4 w-full rounded-xl bg-green-700 px-4 py-3 text-sm font-bold text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {busy
+                          ? 'جارٍ تسجيل الاستلام...'
+                          : receiptAttempt
+                            ? 'إعادة محاولة الاستلام بنفس الكميات'
+                            : 'تأكيد استلام الكميات المحددة'}
+                      </button>
+                    </div>
+                  )}
+                </section>
+
+                <section>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h3 className="font-extrabold text-slate-800 dark:text-slate-100">
+                      سجل الدفعات
+                    </h3>
+
+                    <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
+                      {(details.payments || []).length} دفعة
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {(details.payments || []).map((payment) => (
+                      <article
+                        key={payment.id}
+                        className="dokkan-surface flex flex-wrap items-center justify-between gap-3 rounded-xl p-3"
+                      >
+                        <div>
+                          <p className="font-bold text-green-700 dark:text-green-400">
+                            {money(Number(payment.amount || 0))}
+                          </p>
+
+                          <p className="dokkan-text-muted mt-1 text-xs">
+                            {new Date(
+                              payment.created_at
+                            ).toLocaleString('ar-EG')}
+                          </p>
+
+                          <p className="dokkan-text-muted mt-1 text-xs">
+                            طريقة الدفع:{' '}
+                            {paymentMethodLabel(
+                              payment.payment_method
+                            )}
+                          </p>
+
+                          {payment.notes && (
+                            <p className="dokkan-text-muted mt-1 text-xs">
+                              {payment.notes}
+                            </p>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+
+                    {!details.payments?.length && (
+                      <p className="dokkan-panel-muted rounded-xl p-4 text-sm">
+                        لا توجد دفعات مسجلة على هذه الفاتورة حتى الآن.
+                      </p>
+                    )}
+                  </div>
+                </section>
+
+                <div className="dokkan-panel-muted grid grid-cols-1 gap-3 rounded-xl p-4 sm:grid-cols-3">
+                  <div>
+                    <p className="dokkan-text-muted text-xs">
+                      الإجمالي
+                    </p>
+                    <p className="mt-1 font-extrabold">
+                      {money(Number(details.total || 0))}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="dokkan-text-muted text-xs">
+                      المدفوع
+                    </p>
+                    <p className="mt-1 font-extrabold text-green-700 dark:text-green-400">
+                      {money(Number(details.amount_paid || 0))}
+                    </p>
                   </div>
 
                   <div>
