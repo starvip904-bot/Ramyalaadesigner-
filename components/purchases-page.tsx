@@ -277,7 +277,8 @@ function isValidReceiptAttempts(
       Array.isArray(candidate.items) &&
       candidate.items.length > 0 &&
       candidate.items.every(
-        (item) =>          !!item &&
+        (item) =>
+          !!item &&
           typeof item.purchase_item_id === 'string' &&
           typeof item.quantity === 'number' &&
           Number.isFinite(item.quantity) &&
@@ -340,6 +341,33 @@ export default function PurchasesPage({
     initialPurchases.map(normalizePurchase)
   )
 
+  const [purchaseSearch, setPurchaseSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+
+  const filteredPurchases = useMemo(() => {
+    const query = purchaseSearch.trim().toLocaleLowerCase()
+
+    return purchases.filter((purchase) => {
+      const supplierName =
+        purchase.supplier?.name ||
+        catalog.suppliers.find(
+          (supplier) => supplier.id === purchase.supplier_id
+        )?.name ||
+        ''
+
+      const matchesSearch =
+        !query ||
+        supplierName.toLocaleLowerCase().includes(query) ||
+        purchase.id.toLocaleLowerCase().includes(query)
+
+      const matchesStatus =
+        statusFilter === 'all' ||
+        purchase.status === statusFilter
+
+      return matchesSearch && matchesStatus
+    })
+  }, [purchases, purchaseSearch, statusFilter, catalog.suppliers])
+
   const [branchId, setBranchId] = useState(
     catalog.branches[0]?.id ?? ''
   )
@@ -389,9 +417,7 @@ export default function PurchasesPage({
     useState<PurchaseDetails | null>(null)
 
   const [detailsLoading, setDetailsLoading] = useState(false)
-  const [detailsError, setDetailsError] = useState('')
-
-  useEffect(() => {
+  const [detailsError, setDetailsError] = useState('')  useEffect(() => {
     setPurchases(initialPurchases.map(normalizePurchase))
   }, [initialPurchases])
 
@@ -535,16 +561,23 @@ export default function PurchasesPage({
     if (purchaseFormLocked) return
 
     setSupplierId(nextSupplierId)
+
     setLines((current) =>
       current.map((line) => ({
         ...line,
         unit_cost: nextSupplierId
-          ? getVariantCostForSupplier(line.variant_id, nextSupplierId)
+          ? getVariantCostForSupplier(
+              line.variant_id,
+              nextSupplierId
+            )
           : Number(
-              variants.find((variant) => variant.id === line.variant_id)?.cost ?? 0
+              variants.find(
+                (variant) => variant.id === line.variant_id
+              )?.cost ?? 0
             ),
       }))
     )
+
     setMessage('')
   }
 
@@ -556,7 +589,11 @@ export default function PurchasesPage({
       {
         variant_id: firstVariant.id,
         quantity: 1,
-        unit_cost: supplierId          ? getVariantCostForSupplier(firstVariant.id, supplierId)
+        unit_cost: supplierId
+          ? getVariantCostForSupplier(
+              firstVariant.id,
+              supplierId
+            )
           : Number(firstVariant.cost ?? 0),
         discount: 0,
       },
@@ -611,7 +648,9 @@ export default function PurchasesPage({
         const restored: Record<string, string> = {}
 
         for (const item of attempt.items) {
-          restored[item.purchase_item_id] = String(item.quantity)
+          restored[item.purchase_item_id] = String(
+            item.quantity
+          )
         }
 
         setReceiptQuantities(restored)
@@ -632,7 +671,9 @@ export default function PurchasesPage({
                 ...purchase,
                 status: result.status,
                 total: Number(result.total || 0),
-                amount_paid: Number(result.amount_paid || 0),
+                amount_paid: Number(
+                  result.amount_paid || 0
+                ),
               }
             : purchase
         )
@@ -794,9 +835,7 @@ export default function PurchasesPage({
     } finally {
       setBusy(false)
     }
-  }
-
-  const saveReceiptAttempts = (
+  }  const saveReceiptAttempts = (
     nextAttempts: Record<string, ReceiptAttempt>
   ) => {
     try {
@@ -835,12 +874,14 @@ export default function PurchasesPage({
         const rawQuantity = receiptQuantities[item.id]
 
         if (
-          rawQuantity === undefined ||          rawQuantity.trim() === ''
+          rawQuantity === undefined ||
+          rawQuantity.trim() === ''
         ) {
           continue
         }
 
         const quantity = Number(rawQuantity)
+
         const remaining =
           Number(item.quantity || 0) -
           Number(item.received_quantity || 0)
@@ -893,6 +934,7 @@ export default function PurchasesPage({
 
       const nextAttempts = { ...receiptAttempts }
       delete nextAttempts[details.id]
+
       saveReceiptAttempts(nextAttempts)
 
       setMessage(
@@ -1114,21 +1156,20 @@ export default function PurchasesPage({
           {attempt ? 'إعادة محاولة الدفع' : 'تسجيل الدفع'}
         </button>
       </div>
-    )  }
-
-  const renderPurchaseActions = (purchase: Purchase) => {
-    const canReceive =
-      purchase.status === 'pending' ||
-      purchase.status === 'paid' ||
-      purchase.status === 'partially_received'
+    )
+  }  const renderPurchaseActions = (purchase: Purchase) => {
+    const canReceive = [
+      'pending',
+      'paid',
+      'partially_received',
+    ].includes(purchase.status)
 
     return (
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={detailsLoading || busy}
           onClick={() => openDetails(purchase.id)}
-          className="dokkan-surface rounded-lg px-3 py-2 text-xs font-bold transition hover:opacity-80 disabled:opacity-50"
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
         >
           التفاصيل
         </button>
@@ -1136,13 +1177,10 @@ export default function PurchasesPage({
         {canReceive && (
           <button
             type="button"
-            className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-bold text-green-700 transition hover:bg-green-100 disabled:opacity-50 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300"
-            disabled={busy || detailsLoading}
             onClick={() => openDetails(purchase.id)}
+            className="rounded-xl bg-teal-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-teal-700"
           >
-            {purchase.status === 'partially_received'
-              ? 'استكمال الاستلام'
-              : 'استلام جزئي / كلي'}
+            استكمال الاستلام
           </button>
         )}
 
@@ -1152,400 +1190,450 @@ export default function PurchasesPage({
   }
 
   const canReceiveDetails =
-    details &&
-    (details.status === 'pending' ||
-      details.status === 'paid' ||
-      details.status === 'partially_received')
+    selectedPurchase &&
+    ['pending', 'paid', 'partially_received'].includes(
+      selectedPurchase.status
+    )
 
-  const receiptAttempt = details
-    ? receiptAttempts[details.id]
+  const receiptAttempt = selectedPurchase
+    ? receiptAttempts[selectedPurchase.id]
     : undefined
 
   return (
     <main
-      className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 p-3 sm:gap-6 sm:p-5 lg:p-6"
       dir="rtl"
+      className="mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-6 p-3 sm:p-5 lg:p-6"
     >
-      <header className="dokkan-panel">
-        <p className="text-xs font-semibold text-slate-500 sm:text-sm">
-          إدارة المشتريات
-        </p>
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-l from-slate-950 via-slate-900 to-teal-800 p-5 text-white shadow-lg sm:p-7">
+        <div className="pointer-events-none absolute -left-12 -top-16 h-48 w-48 rounded-full bg-teal-400/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-48 w-48 rounded-full bg-cyan-300/10 blur-3xl" />
 
-        <h1 className="mt-2 text-xl font-extrabold text-slate-900 dark:text-white sm:text-2xl">
-          فواتير الشراء ومدفوعات الموردين
-        </h1>
+        <div className="relative flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+          <div>
+            <p className="mb-2 text-sm font-semibold text-teal-200">
+              إدارة الموردين والمشتريات
+            </p>
 
-        <p className="mt-2 text-xs leading-6 text-slate-500 dark:text-slate-400 sm:text-sm">
-          إنشاء فواتير الشراء ومتابعة الاستلام الجزئي والمدفوعات وتفاصيل كل فاتورة
-        </p>
-      </header>
+            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+              مشتريات الموردين
+            </h1>
+
+            <p className="mt-2 max-w-2xl text-sm leading-7 text-slate-200">
+              أنشئ فواتير الشراء، وتابع استلام الأصناف، وسجّل مدفوعات
+              الموردين من مكان واحد.
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-sm font-semibold text-teal-50 backdrop-blur">
+            <span className="h-2.5 w-2.5 rounded-full bg-teal-300" />
+            متابعة المشتريات والمستحقات
+          </div>
+        </div>
+      </section>
 
       {message && (
         <div
           role="status"
-          className="dokkan-panel-muted rounded-xl p-4 text-sm font-semibold leading-6"
+          className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-800"
         >
           {message}
         </div>
       )}
 
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+        >
+          {error}
+        </div>
+      )}
+
       {purchaseAttempt && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm font-semibold text-orange-800 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
-          توجد محاولة إنشاء فاتورة لم يتم تأكيد نتيجتها بعد.
-          أعد المحاولة بنفس البيانات حتى لا يتم إنشاء فاتورة مكررة.
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm ${
+            purchaseAttempt.status === 'pending'
+              ? 'border-amber-200 bg-amber-50 text-amber-800'
+              : 'border-red-200 bg-red-50 text-red-700'
+          }`}
+        >
+          {purchaseAttempt.status === 'pending'
+            ? 'هناك محاولة إنشاء فاتورة سابقة لم يتم التأكد من نتيجتها. يرجى تحديث الصفحة ومراجعة سجل الفواتير قبل إعادة المحاولة.'
+            : purchaseAttempt.message}
         </div>
       )}
 
-      {Object.keys(receiptAttempts).length > 0 && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm font-semibold text-orange-800 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
-          توجد محاولة استلام غير مؤكدة. افتح الفاتورة المعنية وأعد المحاولة بنفس الكميات.
+      {Object.entries(receiptAttempts).map(([purchaseId, attempt]) => (
+        <div
+          key={purchaseId}
+          className={`rounded-xl border px-4 py-3 text-sm ${
+            attempt.status === 'pending'
+              ? 'border-amber-200 bg-amber-50 text-amber-800'
+              : 'border-red-200 bg-red-50 text-red-700'
+          }`}
+        >
+          {attempt.status === 'pending'
+            ? `هناك محاولة استلام سابقة للفاتورة ${purchaseId} لم يتم التأكد من نتيجتها. راجع تفاصيل الفاتورة قبل إعادة المحاولة.`
+            : attempt.message}
         </div>
-      )}
+      ))}
 
-      <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <article className="dokkan-card">
-          <p className="dokkan-text-muted text-sm">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="dokkan-card min-w-0 rounded-2xl border border-slate-100 p-4 shadow-sm">
+          <p className="text-sm font-medium text-slate-500">
             إجمالي المشتريات
           </p>
-          <p className="mt-2 break-words text-xl font-extrabold">
-            {money(purchasesTotal)}
+          <p className="mt-2 text-2xl font-extrabold text-slate-900">
+            {money(totalPurchases)}
           </p>
-        </article>
+        </div>
 
-        <article className="dokkan-card">
-          <p className="dokkan-text-muted text-sm">
+        <div className="dokkan-card min-w-0 rounded-2xl border border-slate-100 p-4 shadow-sm">
+          <p className="text-sm font-medium text-slate-500">
             إجمالي المدفوع
           </p>
-          <p className="mt-2 break-words text-xl font-extrabold text-green-700 dark:text-green-400">
-            {money(purchasesPaid)}
-          </p>
-        </article>
-
-        <article className="dokkan-card">
-          <p className="dokkan-text-muted text-sm">
-            إجمالي المتبقي للموردين
-          </p>
-          <p className="mt-2 break-words text-xl font-extrabold text-orange-600 dark:text-orange-400">
-            {money(purchasesRemaining)}
-          </p>
-        </article>
-      </section>
-
-      <section className="dokkan-card min-w-0">
-        <div className="mb-5">
-          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-            فاتورة شراء جديدة
-          </h2>
-
-          <p className="dokkan-text-muted mt-1 text-xs leading-6">
-            اختر الفرع والمورد ثم أضف الأصناف والكميات والتكاليف
+          <p className="mt-2 text-2xl font-extrabold text-teal-700">
+            {money(totalPaid)}
           </p>
         </div>
 
-        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="dokkan-label min-w-0 text-sm font-semibold">
-            الفرع
-            <select
-              className="dokkan-input mt-2 w-full min-w-0 p-3 text-base"
-              value={branchId}
-              onChange={(event) =>
-                setBranchId(event.target.value)
-              }
-              disabled={purchaseFormLocked}
-            >
-              <option value="">اختر الفرع</option>
-              {catalog.branches.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="dokkan-label min-w-0 text-sm font-semibold">
-            المورد
-            <select
-              className="dokkan-input mt-2 w-full min-w-0 p-3 text-base"
-              value={supplierId}
-              onChange={(event) =>
-                changeSupplier(event.target.value)
-              }
-              disabled={purchaseFormLocked}
-            >
-              <option value="" disabled>
-                اختر المورد
-              </option>
-              {catalog.suppliers.map((supplier) => (
-                <option key={supplier.id} value={supplier.id}>
-                  {supplier.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="mt-6">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="font-bold text-slate-800 dark:text-slate-100">
-              أصناف الفاتورة
-            </h3>
-
-            <span className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
-              {lines.length.toLocaleString('ar-EG')} صنف
-            </span>
-          </div>
-
-          {!variants.length && (
-            <div className="rounded-xl border border-dashed border-orange-300 bg-orange-50 p-5 text-center dark:border-orange-800 dark:bg-orange-950/20">
-              <p className="font-bold text-orange-800 dark:text-orange-300">
-                لا توجد أصناف متاحة للشراء
-              </p>
-              <p className="mt-2 text-sm text-orange-700 dark:text-orange-400">
-                أضف منتجًا ومتغيرًا من قسم المنتجات أولاً.
-              </p>
-            </div>
-          )}
-
-          <div className="space-y-3">
-            {lines.map((line, index) => {
-              const selectedVariant = variants.find(
-                (variant) => variant.id === line.variant_id
-              )
-
-              const lineTotal =
-                line.quantity * line.unit_cost -
-                line.discount
-
-              return (
-                <article
-                  key={`${index}-${line.variant_id}`}
-                  className="dokkan-panel-muted min-w-0 rounded-xl p-3 sm:p-4"
-                >
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100">
-                      الصنف رقم {index + 1}
-                    </p>
-
-                    <button
-                      type="button"
-                      disabled={
-                        purchaseFormLocked || lines.length <= 1
-                      }
-                      onClick={() => removeLine(index)}
-                      className="rounded-lg px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/30"
-                    >
-                      حذف الصنف
-                    </button>
-                  </div>
-
-                  <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-                    <label className="dokkan-label min-w-0 text-xs font-semibold sm:col-span-2">
-                      المنتج والمتغير
-                      <select
-                        className="dokkan-input mt-2 w-full min-w-0 p-3 text-sm"
-                        value={line.variant_id}
-                        disabled={purchaseFormLocked}
-                        onChange={(event) =>
-                          changeVariant(index, event.target.value)
-                        }
-                      >
-                        {variants.map((variant) => (
-                          <option
-                            key={variant.id}
-                            value={variant.id}
-                          >
-                            {variant.productName}
-                            {' · '}
-                            {variant.size ?? '-'}
-                            {' · '}
-                            {variant.color ?? '-'}
-                            {variant.sku
-                              ? ` · ${variant.sku}`
-                              : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="dokkan-label min-w-0 text-xs font-semibold">
-                      الكمية
-                      <input
-                        className="dokkan-input mt-2 w-full min-w-0 p-3 text-base"
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={line.quantity}
-                        disabled={purchaseFormLocked}
-                        onChange={(event) =>
-                          updateLine(index, {
-                            quantity: Number(event.target.value),
-                          })
-                        }
-                      />
-                    </label>
-
-                    <label className="dokkan-label min-w-0 text-xs font-semibold">
-                      تكلفة الوحدة
-                      <input
-                        className="dokkan-input mt-2 w-full min-w-0 p-3 text-base"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.unit_cost}
-                        disabled={purchaseFormLocked}
-                        onChange={(event) =>                          updateLine(index, {
-                            unit_cost: Number(event.target.value),
-                          })
-                        }
-                      />
-                    {supplierId && (
-                      <span className="dokkan-text-muted mt-1 block text-[11px] leading-5">
-                        {hasSupplierSpecificCost(line.variant_id, supplierId)
-                          ? 'تم تعبئة التكلفة من تكلفة هذا المورد المسجلة للمتغير.'
-                          : 'لا توجد تكلفة مسجلة لهذا المورد لهذا المتغير؛ تم استخدام التكلفة العامة ويمكنك تعديلها.'}
-                      </span>
-                    )}
-                    </label>
-
-                    <label className="dokkan-label min-w-0 text-xs font-semibold">
-                      الخصم
-                      <input
-                        className="dokkan-input mt-2 w-full min-w-0 p-3 text-base"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.discount}
-                        disabled={purchaseFormLocked}
-                        onChange={(event) =>
-                          updateLine(index, {
-                            discount: Number(event.target.value),
-                          })
-                        }
-                      />
-                    </label>
-
-                    <div className="dokkan-surface flex min-w-0 flex-col justify-center rounded-xl p-3">
-                      <span className="dokkan-text-muted text-xs">
-                        إجمالي الصنف
-                      </span>
-
-                      <strong
-                        className={`mt-1 break-words text-base ${
-                          lineTotal < 0
-                            ? 'text-red-600'
-                            : 'text-slate-900 dark:text-white'
-                        }`}
-                      >
-                        {money(lineTotal)}
-                      </strong>
-
-                      {selectedVariant && (
-                        <span className="dokkan-text-muted mt-1 break-all text-xs">
-                          {selectedVariant.sku ||
-                            'بدون باركود / SKU'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="mt-5 flex min-w-0 flex-col gap-4 border-t border-slate-200 pt-5 dark:border-slate-700">
-          <button
-            type="button"
-            disabled={!firstVariant || purchaseFormLocked}
-            onClick={addLine}
-            className="w-full rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300 sm:w-fit"
-          >
-            + إضافة صنف آخر
-          </button>
-
-          <div className="dokkan-panel-muted flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl p-4">
-            <span className="font-bold">
-              إجمالي فاتورة الشراء
-            </span>
-            <strong className="break-words text-xl font-extrabold">
-              {money(total)}
-            </strong>
-          </div>
-
-          <button
-            type="button"
-            className="dokkan-primary w-full rounded-xl px-5 py-3.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={
-              busy ||
-              (!purchaseAttempt &&
-                (!supplierId || !branchId || !lines.length || !variants.length))
-            }
-            onClick={submit}
-          >
-            {busy
-              ? 'جارٍ الحفظ...'
-              : purchaseAttempt
-                ? 'إعادة المحاولة بنفس الفاتورة'
-                : 'حفظ مسودة فاتورة الشراء'}
-          </button>
+        <div className="dokkan-card min-w-0 rounded-2xl border border-slate-100 p-4 shadow-sm">
+          <p className="text-sm font-medium text-slate-500">
+            المتبقي للموردين
+          </p>
+          <p className="mt-2 text-2xl font-extrabold text-amber-700">
+            {money(totalRemaining)}
+          </p>
         </div>
       </section>
 
-      <section className="dokkan-card min-w-0">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <section className="dokkan-card min-w-0 rounded-2xl border border-slate-100 p-4 shadow-sm sm:p-5">
+        <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-              سجل فواتير الشراء
+            <h2 className="text-lg font-extrabold text-slate-900">
+              إنشاء فاتورة شراء
             </h2>
-            <p className="dokkan-text-muted mt-1 text-xs">
-              متابعة الاستلام والمدفوعات والمتبقي وتفاصيل كل فاتورة
+            <p className="mt-1 text-sm text-slate-500">
+              اختر المورد والفرع، ثم أضف الأصناف والكميات المطلوبة.
             </p>
           </div>
 
-          <span className="dokkan-panel-muted rounded-lg px-3 py-2 text-xs font-bold">
-            {purchases.length.toLocaleString('ar-EG')} فاتورة
+          <span className="w-fit rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-700">
+            فاتورة جديدة
           </span>
         </div>
 
-        <div className="hidden overflow-x-auto lg:block">
-          <table className="w-full min-w-[1000px] text-right text-sm">
-            <thead className="dokkan-panel-muted">
-              <tr>
-                <th className="p-4">التاريخ</th>
-                <th className="p-4">المورد</th>
-                <th className="p-4">الحالة</th>
-                <th className="p-4">الإجمالي</th>
-                <th className="p-4">المدفوع</th>
-                <th className="p-4">المتبقي</th>
-                <th className="p-4">الإجراءات</th>
+        <form onSubmit={submit} className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-700">
+                الفرع
+              </label>
+              <select
+                value={branchId}
+                onChange={(event) => setBranchId(event.target.value)}
+                disabled={purchaseFormLocked}
+                required
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100 disabled:bg-slate-100"
+              >
+                <option value="">اختر الفرع</option>
+                {catalog.branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-700">
+                المورد
+              </label>
+              <select
+                value={supplierId}
+                onChange={(event) => changeSupplier(event.target.value)}
+                disabled={purchaseFormLocked}
+                required
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100 disabled:bg-slate-100"
+              >
+                <option value="">اختر المورد</option>
+                {catalog.suppliers.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {supplier.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-bold text-slate-800">
+                أصناف الفاتورة
+              </h3>
+
+              <button
+                type="button"
+                onClick={addLine}
+                disabled={purchaseFormLocked}
+                className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-bold text-teal-700 transition hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                + إضافة صنف
+              </button>
+            </div>
+
+            {lines.map((line, index) => (
+              <div
+                key={line.id}
+                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4"
+              >
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-slate-700">
+                    الصنف {index + 1}
+                  </span>
+
+                  {lines.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeLine(line.id)}
+                      disabled={purchaseFormLocked}
+                      className="rounded-lg px-3 py-1.5 text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                    >
+                      حذف الصنف
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="sm:col-span-2 lg:col-span-1">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                      المنتج / المتغير
+                    </label>
+                    <select
+                      value={line.variant_id}
+                      onChange={(event) =>
+                        changeVariant(line.id, event.target.value)
+                      }
+                      disabled={purchaseFormLocked}
+                      required
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-teal-500 disabled:bg-slate-100"
+                    >
+                      <option value="">اختر الصنف</option>
+                      {catalog.variants.map((variant) => (
+                        <option key={variant.id} value={variant.id}>
+                          {variant.product_name
+                            ? `${variant.product_name} — ${variant.name}`
+                            : variant.name}
+                          {variant.sku ? ` (${variant.sku})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                      الكمية
+                    </label>
+                    <input
+                      type="number"
+                      min="0.001"
+                      step="0.001"
+                      value={line.quantity}
+                      onChange={(event) =>
+                        updateLine(line.id, 'quantity', event.target.value)
+                      }
+                      disabled={purchaseFormLocked}
+                      required
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-teal-500 disabled:bg-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                      تكلفة الوحدة
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={line.unit_cost}
+                      onChange={(event) =>
+                        updateLine(line.id, 'unit_cost', event.target.value)
+                      }
+                      disabled={purchaseFormLocked}
+                      required
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-teal-500 disabled:bg-slate-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-3 text-sm">
+                  <span className="text-slate-500">إجمالي الصنف</span>
+                  <strong className="font-extrabold text-slate-900">
+                    {money(
+                      Math.max(0, Number(line.quantity) || 0) *
+                        Math.max(0, Number(line.unit_cost) || 0)
+                    )}
+                  </strong>
+                </div>
+              </div>
+            ))}          </div>
+
+          <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-700">
+                ملاحظات الفاتورة
+              </label>
+              <textarea
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                disabled={purchaseFormLocked}
+                rows={3}
+                placeholder="ملاحظات إضافية للمورد أو الفاتورة..."
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100 disabled:bg-slate-100"
+              />
+            </div>
+
+            <div className="flex flex-col justify-between gap-3 rounded-xl bg-slate-50 p-4">
+              <div>
+                <p className="text-sm font-medium text-slate-500">
+                  إجمالي الفاتورة
+                </p>
+                <p className="mt-2 text-2xl font-extrabold text-slate-900">
+                  {money(
+                    lines.reduce(
+                      (sum, line) =>
+                        sum +
+                        Math.max(0, Number(line.quantity) || 0) *
+                          Math.max(0, Number(line.unit_cost) || 0),
+                      0
+                    )
+                  )}
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={purchaseFormLocked}
+                className="w-full rounded-xl bg-teal-600 px-5 py-3 font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {submitting ? 'جارٍ إنشاء الفاتورة...' : 'إنشاء فاتورة الشراء'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <section className="dokkan-card min-w-0 rounded-2xl border border-slate-100 p-4 shadow-sm sm:p-5">
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">
+              سجل فواتير الموردين
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              ابحث عن الفواتير وتابع حالة الاستلام والمدفوعات.
+            </p>
+          </div>
+
+          <span className="w-fit rounded-full bg-slate-100 px-3 py-1.5 text-sm font-bold text-slate-700">
+            {filteredPurchases.length} فاتورة
+          </span>
+        </div>
+
+        <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-slate-700">
+              البحث
+            </label>
+            <input
+              type="search"
+              value={purchaseSearch}
+              onChange={(event) => setPurchaseSearch(event.target.value)}
+              placeholder="ابحث باسم المورد أو رقم الفاتورة..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+            />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-slate-700">
+              حالة الفاتورة
+            </label>
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+            >
+              <option value="all">كل الحالات</option>
+              <option value="pending">بانتظار الاستلام</option>
+              <option value="partially_received">استلام جزئي</option>
+              <option value="received">تم الاستلام</option>
+              <option value="paid">مدفوعة</option>
+              <option value="cancelled">ملغاة</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[850px] border-separate border-spacing-0 text-right text-sm">
+            <thead>
+              <tr className="bg-slate-50 text-slate-600">
+                <th className="rounded-tr-xl px-4 py-3 font-bold">
+                  رقم الفاتورة
+                </th>
+                <th className="px-4 py-3 font-bold">المورد</th>
+                <th className="px-4 py-3 font-bold">التاريخ</th>
+                <th className="px-4 py-3 font-bold">الإجمالي</th>
+                <th className="px-4 py-3 font-bold">المدفوع</th>
+                <th className="px-4 py-3 font-bold">المتبقي</th>
+                <th className="px-4 py-3 font-bold">الحالة</th>
+                <th className="rounded-tl-xl px-4 py-3 font-bold">
+                  الإجراءات
+                </th>
               </tr>
             </thead>
 
             <tbody>
-              {purchases.map((purchase) => {
-                const remaining =
-                  Number(purchase.total) -
-                  Number(purchase.amount_paid)
+              {filteredPurchases.map((purchase) => {
+                const supplierName = getSupplierName(purchase)
 
                 return (
                   <tr
                     key={purchase.id}
-                    className="border-t border-slate-200 transition hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/40"
+                    className="border-b border-slate-100 transition hover:bg-slate-50/70"
                   >
-                    <td className="p-4 text-xs text-slate-600 dark:text-slate-300">
-                      {new Date(
-                        purchase.created_at
-                      ).toLocaleDateString('ar-EG')}
+                    <td className="border-b border-slate-100 px-4 py-4 font-semibold text-slate-800">
+                      <span className="block max-w-[150px] truncate">
+                        {purchase.id}
+                      </span>
                     </td>
 
-                    <td className="p-4 font-semibold">
-                      {purchase.supplier?.name ||
-                        getSupplierName(purchase.supplier_id)}
+                    <td className="border-b border-slate-100 px-4 py-4 font-medium text-slate-700">
+                      {supplierName}
                     </td>
 
-                    <td className="p-4">
+                    <td className="border-b border-slate-100 px-4 py-4 text-slate-600">
+                      {purchase.created_at
+                        ? new Date(purchase.created_at).toLocaleDateString(
+                            'ar-EG'
+                          )
+                        : '—'}
+                    </td>
+
+                    <td className="border-b border-slate-100 px-4 py-4 font-bold text-slate-800">
+                      {money(purchase.total_amount)}
+                    </td>
+
+                    <td className="border-b border-slate-100 px-4 py-4 font-semibold text-teal-700">
+                      {money(purchase.paid_amount)}
+                    </td>
+
+                    <td className="border-b border-slate-100 px-4 py-4 font-semibold text-amber-700">
+                      {money(purchase.remaining_amount)}
+                    </td>
+
+                    <td className="border-b border-slate-100 px-4 py-4">
                       <span
-                        className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${statusStyle(
+                        className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${statusStyle(
                           purchase.status
                         )}`}
                       >
@@ -1553,32 +1641,22 @@ export default function PurchasesPage({
                       </span>
                     </td>
 
-                    <td className="p-4 font-bold">
-                      {money(purchase.total)}
-                    </td>
-
-                    <td className="p-4 font-semibold text-green-700 dark:text-green-400">
-                      {money(purchase.amount_paid)}
-                    </td>
-
-                    <td className="p-4 font-semibold text-orange-600 dark:text-orange-400">
-                      {money(remaining)}
-                    </td>
-
-                    <td className="p-4">
+                    <td className="border-b border-slate-100 px-4 py-4">
                       {renderPurchaseActions(purchase)}
                     </td>
                   </tr>
                 )
               })}
 
-              {!purchases.length && (
+              {filteredPurchases.length === 0 && (
                 <tr>
                   <td
-                    colSpan={7}
-                    className="p-12 text-center text-slate-500 dark:text-slate-400"
+                    colSpan={8}
+                    className="px-4 py-12 text-center text-slate-500"
                   >
-                    لا توجد فواتير شراء حتى الآن
+                    {purchases.length === 0
+                      ? 'لا توجد فواتير مشتريات حتى الآن.'
+                      : 'لا توجد فواتير تطابق البحث أو الفلتر المحدد.'}
                   </td>
                 </tr>
               )}
@@ -1586,440 +1664,400 @@ export default function PurchasesPage({
           </table>
         </div>
 
-        <div className="grid min-w-0 grid-cols-1 gap-3 lg:hidden">
-          {purchases.map((purchase) => {
-            const remaining =
-              Number(purchase.total) -
-              Number(purchase.amount_paid)
-
-            return (
-              <article
-                key={purchase.id}
-                className="dokkan-panel-muted min-w-0 rounded-xl p-4"
-              >
-                <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-extrabold text-slate-900 dark:text-white">
-                      {purchase.supplier?.name ||
-                        getSupplierName(purchase.supplier_id)}
-                    </p>
-
-                    <p className="dokkan-text-muted mt-2 text-xs">
-                      {new Date(
-                        purchase.created_at
-                      ).toLocaleDateString('ar-EG')}
-                    </p>
-                  </div>
-
-                  <span
-                    className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${statusStyle(
-                      purchase.status
-                    )}`}
-                  >
-                    {purchaseStatus(purchase.status)}
-                  </span>
+        <div className="space-y-3 md:hidden">
+          {filteredPurchases.map((purchase) => (
+            <article
+              key={purchase.id}
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-slate-500">
+                    رقم الفاتورة
+                  </p>
+                  <p className="mt-1 break-all text-sm font-extrabold text-slate-900">
+                    {purchase.id}
+                  </p>
                 </div>
 
-                <div className="dokkan-surface mt-4 grid grid-cols-2 gap-3 rounded-xl p-3">
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      الإجمالي
-                    </p>
-                    <p className="mt-1 break-words text-sm font-extrabold">
-                      {money(purchase.total)}
-                    </p>
-                  </div>
+                <span
+                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${statusStyle(
+                    purchase.status
+                  )}`}
+                >
+                  {purchaseStatus(purchase.status)}
+                </span>
+              </div>
 
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      المدفوع
-                    </p>
-                    <p className="mt-1 break-words text-sm font-bold text-green-700 dark:text-green-400">
-                      {money(purchase.amount_paid)}
-                    </p>
-                  </div>
+              <div className="mt-4">
+                <p className="text-xs font-medium text-slate-500">المورد</p>
+                <p className="mt-1 font-bold text-slate-800">
+                  {getSupplierName(purchase)}
+                </p>
+              </div>
 
-                  <div className="col-span-2 border-t border-slate-200 pt-3 dark:border-slate-700">
-                    <p className="dokkan-text-muted text-xs">
-                      المتبقي للمورد
-                    </p>
-                    <p className="mt-1 break-words text-sm font-extrabold text-orange-600 dark:text-orange-400">
-                      {money(remaining)}
-                    </p>
-                  </div>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs text-slate-500">الإجمالي</p>
+                  <p className="mt-1 font-bold text-slate-900">
+                    {money(purchase.total_amount)}
+                  </p>
                 </div>
 
-                <div className="mt-4">
-                  {renderPurchaseActions(purchase)}
+                <div>
+                  <p className="text-xs text-slate-500">التاريخ</p>
+                  <p className="mt-1 font-semibold text-slate-700">
+                    {purchase.created_at
+                      ? new Date(purchase.created_at).toLocaleDateString(
+                          'ar-EG'
+                        )
+                      : '—'}
+                  </p>
                 </div>
-              </article>
-            )
-          })}
 
-          {!purchases.length && (
-            <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
-              <p className="font-bold text-slate-700 dark:text-slate-200">
-                لا توجد فواتير شراء حتى الآن
-              </p>
-              <p className="dokkan-text-muted mt-2 text-xs">
-                ستظهر الفواتير هنا بعد إنشائها.
-              </p>
+                <div>
+                  <p className="text-xs text-slate-500">المدفوع</p>
+                  <p className="mt-1 font-semibold text-teal-700">
+                    {money(purchase.paid_amount)}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">المتبقي</p>
+                  <p className="mt-1 font-semibold text-amber-700">
+                    {money(purchase.remaining_amount)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                {renderPurchaseActions(purchase)}
+              </div>
+            </article>
+          ))}
+
+          {filteredPurchases.length === 0 && (
+            <div className="rounded-xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">
+              {purchases.length === 0
+                ? 'لا توجد فواتير مشتريات حتى الآن.'
+                : 'لا توجد فواتير تطابق البحث أو الفلتر المحدد.'}
             </div>
           )}
         </div>
-      </section>
-
-      {(detailsLoading || detailsError || details) && (
+      </section>      {(detailsLoading || detailsError || details) && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-          onClick={(event) => {            if (
-              event.target === event.currentTarget &&
-              !detailsLoading &&
-              !busy
-            ) {
-              setDetails(null)
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
               setDetailsError('')
+              setDetailsLoading(false)
+              setDetails(null)
             }
           }}
         >
-          <section className="my-auto max-h-[94dvh] w-full max-w-3xl space-y-4 overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-700 dark:bg-slate-900 sm:rounded-2xl sm:p-6">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-700">
+          <section className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-4 py-4 sm:px-6">
               <div>
-                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                <h2 className="text-lg font-extrabold text-slate-900">
                   تفاصيل فاتورة الشراء
                 </h2>
-                <p className="dokkan-text-muted mt-1 text-xs">
-                  الأصناف والاستلام والمدفوعات المسجلة
+                <p className="mt-1 text-xs text-slate-500">
+                  مراجعة الأصناف والاستلام والمدفوعات
                 </p>
               </div>
 
               <button
                 type="button"
-                disabled={busy}
                 onClick={() => {
-                  setDetails(null)
                   setDetailsError('')
+                  setDetailsLoading(false)
+                  setDetails(null)
                 }}
-                className="dokkan-surface rounded-xl px-3 py-2 text-sm font-bold transition hover:opacity-80 disabled:opacity-50"
+                className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
               >
                 إغلاق
               </button>
             </div>
 
-            {detailsLoading && (
-              <p className="dokkan-text-muted py-10 text-center text-sm">
-                جارٍ تحميل تفاصيل الفاتورة...
-              </p>
-            )}
-
-            {detailsError && (
-              <p
-                role="alert"
-                className="rounded-xl bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300"
-              >
-                {detailsError}
-              </p>
-            )}
-
-            {details && (
-              <>
-                <div className="dokkan-panel-muted grid grid-cols-1 gap-3 rounded-xl p-4 sm:grid-cols-2">
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      المورد
-                    </p>
-                    <p className="mt-1 font-bold">
-                      {details.supplier?.name || 'بدون مورد'}
-                    </p>
-                    {details.supplier?.phone && (
-                      <p className="dokkan-text-muted mt-1 text-xs">
-                        {details.supplier.phone}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      الفرع
-                    </p>
-                    <p className="mt-1 font-bold">
-                      {details.branch?.name || '—'}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      تاريخ الفاتورة
-                    </p>
-                    <p className="mt-1 font-bold">
-                      {new Date(
-                        details.created_at
-                      ).toLocaleString('ar-EG')}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      الحالة
-                    </p>
-                    <p className="mt-1 font-bold">
-                      {purchaseStatus(details.status)}
-                    </p>
-                  </div>
+            <div className="space-y-5 p-4 sm:p-6">
+              {detailsLoading && (
+                <div className="py-12 text-center text-sm font-semibold text-slate-500">
+                  جارٍ تحميل تفاصيل الفاتورة...
                 </div>
+              )}
 
-                <section>
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-extrabold text-slate-800 dark:text-slate-100">
-                      أصناف الفاتورة والاستلام
+              {detailsError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                >
+                  {detailsError}
+                </div>
+              )}
+
+              {details && (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="rounded-xl bg-slate-50 p-4">
+                      <p className="text-xs font-medium text-slate-500">
+                        المورد
+                      </p>
+                      <p className="mt-2 font-bold text-slate-900">
+                        {details.purchase.supplier?.name ||
+                          getSupplierName(details.purchase)}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-50 p-4">
+                      <p className="text-xs font-medium text-slate-500">
+                        رقم الفاتورة
+                      </p>
+                      <p className="mt-2 break-all text-sm font-bold text-slate-900">
+                        {details.purchase.id}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-50 p-4">
+                      <p className="text-xs font-medium text-slate-500">
+                        حالة الفاتورة
+                      </p>
+                      <span
+                        className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-bold ${statusStyle(
+                          details.purchase.status
+                        )}`}
+                      >
+                        {purchaseStatus(details.purchase.status)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="mb-3 font-extrabold text-slate-900">
+                      أصناف الفاتورة
                     </h3>
 
-                    {canReceiveDetails && (
-                      <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-700 dark:bg-green-950/40 dark:text-green-300">
-                        حدد الكمية التي وصلت فعلياً
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    {(details.items || []).map((item) => {
-                      const ordered = Number(item.quantity || 0)
-                      const received = Number(
-                        item.received_quantity || 0
-                      )
-                      const remaining = Math.max(
-                        0,
-                        ordered - received
-                      )
-
-                      return (
-                        <article
-                          key={item.id}
-                          className="dokkan-surface rounded-xl p-3"
-                        >
-                          <p className="font-bold text-slate-800 dark:text-slate-100">
-                            {item.variant?.product_name || 'منتج'}
-                          </p>
-
-                          <p className="dokkan-text-muted mt-1 text-xs">
-                            المقاس: {item.variant?.size || '—'}
-                            {' · '}
-                            اللون: {item.variant?.color || '—'}
-                            {' · '}
-                            SKU: {item.variant?.sku || '—'}
-                          </p>
-
-                          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                            <p>
-                              الكمية المطلوبة:{' '}
-                              <strong>
-                                {ordered.toLocaleString('ar-EG')}
-                              </strong>
-                            </p>
-
-                            <p>
-                              المستلم سابقاً:{' '}
-                              <strong>
-                                {received.toLocaleString('ar-EG')}
-                              </strong>
-                            </p>
-
-                            <p>
-                              المتبقي للاستلام:{' '}
-                              <strong className="text-orange-600 dark:text-orange-400">
-                                {remaining.toLocaleString('ar-EG')}
-                              </strong>
-                            </p>
-
-                            <p>
-                              تكلفة الوحدة:{' '}
-                              <strong>
-                                {money(Number(item.unit_cost || 0))}
-                              </strong>
-                            </p>
-
-                            <p>
-                              الخصم:{' '}
-                              <strong>
-                                {money(Number(item.discount || 0))}
-                              </strong>
-                            </p>
-                          </div>
-
-                          {canReceiveDetails && remaining > 0 && (
-                            <label className="dokkan-label mt-4 block text-xs font-bold">
-                              كمية الاستلام الحالية
-                              <input
-                                className="dokkan-input mt-2 w-full p-3 text-base"
-                                type="number"
-                                min="0"
-                                max={remaining}
-                                step="0.01"
-                                value={
-                                  receiptQuantities[item.id] ?? ''
-                                }
-                                disabled={busy || Boolean(receiptAttempt)}
-                                onChange={(event) =>
-                                  setReceiptQuantities((current) => ({
-                                    ...current,
-                                    [item.id]: event.target.value,
-                                  }))
-                                }
-                                placeholder={`حتى ${remaining}`}
-                              />
-                              <span className="dokkan-text-muted mt-1 block font-normal">
-                                اترك الحقل فارغاً إذا لم يصل هذا الصنف في الشحنة الحالية.
-                              </span>
-                            </label>
-                          )}
-
-                          {remaining <= 0 && (
-                            <p className="mt-3 rounded-lg bg-green-50 p-2 text-xs font-bold text-green-700 dark:bg-green-950/30 dark:text-green-300">
-                              تم استلام كامل كمية هذا الصنف.
-                            </p>
-                          )}
-                        </article>
-                      )
-                    })}
-
-                    {!details.items?.length && (
-                      <p className="dokkan-panel-muted rounded-xl p-4 text-sm">
-                        لا توجد أصناف مسجلة في هذه الفاتورة.
-                      </p>
-                    )}
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full min-w-[650px] text-right text-sm">
+                        <thead className="bg-slate-50 text-slate-600">
+                          <tr>
+                            <th className="px-4 py-3">الصنف</th>
+                            <th className="px-4 py-3">الكمية</th>
+                            <th className="px-4 py-3">المستلم</th>
+                            <th className="px-4 py-3">تكلفة الوحدة</th>
+                            <th className="px-4 py-3">الإجمالي</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {details.items.map((item) => (
+                            <tr
+                              key={item.id}
+                              className="border-t border-slate-100"
+                            >
+                              <td className="px-4 py-3 font-semibold text-slate-800">
+                                {item.variant_name || item.product_name || '—'}
+                              </td>
+                              <td className="px-4 py-3 text-slate-700">
+                                {item.quantity}
+                              </td>
+                              <td className="px-4 py-3 font-semibold text-teal-700">
+                                {item.received_quantity ?? 0}
+                              </td>
+                              <td className="px-4 py-3 text-slate-700">
+                                {money(item.unit_cost)}
+                              </td>
+                              <td className="px-4 py-3 font-bold text-slate-900">
+                                {money(
+                                  Number(item.quantity) *
+                                    Number(item.unit_cost)
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
 
                   {canReceiveDetails && (
-                    <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4 dark:border-green-900 dark:bg-green-950/20">
-                      <p className="text-sm font-bold text-green-800 dark:text-green-300">
-                        الاستلام الجزئي
+                    <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-4">
+                      <h3 className="mb-3 font-extrabold text-slate-900">
+                        تسجيل استلام الأصناف
+                      </h3>
+
+                      <p className="mb-4 text-sm text-slate-600">
+                        أدخل الكمية التي تم استلامها لكل صنف. يمكنك تسجيل
+                        الاستلام على مراحل.
                       </p>
 
-                      <p className="mt-1 text-xs leading-6 text-green-700 dark:text-green-400">
-                        أدخل الكميات التي وصلت فقط. سيتم تحديث المخزون ورصيد المورد بقيمة هذه الكميات دون تسجيل الكميات غير المستلمة.
-                      </p>
+                      <div className="space-y-3">
+                        {details.items.map((item) => {
+                          const remainingQuantity = Math.max(
+                            0,
+                            Number(item.quantity) -
+                              Number(item.received_quantity ?? 0)
+                          )
+
+                          return (
+                            <div
+                              key={item.id}
+                              className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_130px]"
+                            >
+                              <div>
+                                <p className="font-bold text-slate-800">
+                                  {item.variant_name ||
+                                    item.product_name ||
+                                    'الصنف'}
+                                </p>
+                                <p className="mt-1 text-xs text-slate-500">
+                                  المتبقي للاستلام: {remainingQuantity}
+                                </p>
+                              </div>
+
+                              <input
+                                type="number"
+                                min="0"
+                                max={remainingQuantity}
+                                step="0.001"
+                                defaultValue="0"
+                                disabled={remainingQuantity <= 0}
+                                data-receipt-item={item.id}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-500 disabled:bg-slate-100"
+                              />
+                            </div>
+                          )
+                        })}
+                      </div>
 
                       {receiptAttempt && (
-                        <p className="mt-2 text-xs font-bold text-orange-700 dark:text-orange-300">
-                          توجد محاولة استلام محفوظة. أعد إرسال نفس المحاولة حتى لا يتكرر الاستلام.
-                        </p>
+                        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                          توجد محاولة استلام سابقة لم يتم التأكد من نتيجتها.
+                          راجع الفاتورة قبل إعادة المحاولة.
+                        </div>
                       )}
 
                       <button
                         type="button"
-                        disabled={
-                          busy ||
-                          !details.items?.some(
-                            (item) =>
-                              Number(item.quantity || 0) -
-                                Number(item.received_quantity || 0) >
-                              0
+                        onClick={() => {
+                          const inputs =
+                            document.querySelectorAll<HTMLInputElement>(
+                              '[data-receipt-item]'
+                            )
+
+                          const receiptItems: ReceiptItem[] = []
+
+                          inputs.forEach((input) => {
+                            const itemId = input.dataset.receiptItem
+                            const quantity = Number(input.value)
+
+                            if (itemId && quantity > 0) {
+                              receiptItems.push({
+                                item_id: itemId,
+                                quantity,
+                              })
+                            }
+                          })
+
+                          void receive(
+                            details.purchase.id,
+                            receiptItems
                           )
-                        }
-                        onClick={receive}
-                        className="mt-4 w-full rounded-xl bg-green-700 px-4 py-3 text-sm font-bold text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        }}
+                        disabled={receiving || Boolean(receiptAttempt)}
+                        className="mt-4 w-full rounded-xl bg-teal-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {busy
+                        {receiving
                           ? 'جارٍ تسجيل الاستلام...'
-                          : receiptAttempt
-                            ? 'إعادة محاولة الاستلام بنفس الكميات'
-                            : 'تأكيد استلام الكميات المحددة'}
+                          : 'تسجيل استلام الكميات'}
                       </button>
                     </div>
                   )}
-                </section>
 
-                <section>
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <h3 className="font-extrabold text-slate-800 dark:text-slate-100">
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <h3 className="mb-3 font-extrabold text-slate-900">
+                      ملخص الحساب
+                    </h3>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <p className="text-xs text-slate-500">
+                          إجمالي الفاتورة
+                        </p>
+                        <p className="mt-1 font-extrabold text-slate-900">
+                          {money(details.purchase.total_amount)}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-slate-500">
+                          إجمالي المدفوع
+                        </p>
+                        <p className="mt-1 font-extrabold text-teal-700">
+                          {money(details.purchase.paid_amount)}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-slate-500">
+                          المبلغ المتبقي
+                        </p>
+                        <p className="mt-1 font-extrabold text-amber-700">
+                          {money(details.purchase.remaining_amount)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="mb-3 font-extrabold text-slate-900">
                       سجل الدفعات
                     </h3>
 
-                    <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
-                      {(details.payments || []).length} دفعة
-                    </span>
-                  </div>
+                    {details.payments.length > 0 ? (
+                      <div className="space-y-2">
+                        {details.payments.map((payment) => (
+                          <div
+                            key={payment.id}
+                            className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center"
+                          >
+                            <div>
+                              <p className="font-bold text-slate-800">
+                                {paymentMethodLabel(payment.payment_method)}
+                              </p>
+                              <p className="mt-1 text-xs text-slate-500">
+                                {payment.created_at
+                                  ? new Date(
+                                      payment.created_at
+                                    ).toLocaleString('ar-EG')
+                                  : '—'}
+                              </p>
+                            </div>
 
-                  <div className="space-y-2">
-                    {(details.payments || []).map((payment) => (
-                      <article
-                        key={payment.id}
-                        className="dokkan-surface flex flex-wrap items-center justify-between gap-3 rounded-xl p-3"
-                      >
-                        <div>
-                          <p className="font-bold text-green-700 dark:text-green-400">
-                            {money(Number(payment.amount || 0))}
-                          </p>
-
-                          <p className="dokkan-text-muted mt-1 text-xs">
-                            {new Date(
-                              payment.created_at
-                            ).toLocaleString('ar-EG')}
-                          </p>
-
-                          <p className="dokkan-text-muted mt-1 text-xs">
-                            طريقة الدفع:{' '}
-                            {paymentMethodLabel(
-                              payment.payment_method
-                            )}
-                          </p>
-
-                          {payment.notes && (
-                            <p className="dokkan-text-muted mt-1 text-xs">
-                              {payment.notes}
+                            <p className="font-extrabold text-teal-700">
+                              {money(payment.amount)}
                             </p>
-                          )}
-                        </div>
-                      </article>
-                    ))}
-
-                    {!details.payments?.length && (
-                      <p className="dokkan-panel-muted rounded-xl p-4 text-sm">
-                        لا توجد دفعات مسجلة على هذه الفاتورة حتى الآن.
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+                        لا توجد دفعات مسجلة لهذه الفاتورة.
                       </p>
                     )}
                   </div>
-                </section>
 
-                <div className="dokkan-panel-muted grid grid-cols-1 gap-3 rounded-xl p-4 sm:grid-cols-3">
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      الإجمالي
-                    </p>
-                    <p className="mt-1 font-extrabold">
-                      {money(Number(details.total || 0))}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      المدفوع
-                    </p>
-                    <p className="mt-1 font-extrabold text-green-700 dark:text-green-400">
-                      {money(Number(details.amount_paid || 0))}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="dokkan-text-muted text-xs">
-                      المتبقي
-                    </p>
-                    <p className="mt-1 font-extrabold text-orange-600 dark:text-orange-400">
-                      {money(
-                        Number(details.total || 0) -
-                          Number(details.amount_paid || 0)
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                {details.notes && (
-                  <div className="dokkan-panel-muted rounded-xl p-3 text-sm">
-                    ملاحظات الفاتورة: {details.notes}
-                  </div>
-                )}
-              </>
-            )}
+                  {details.purchase.notes && (
+                    <div className="rounded-xl bg-slate-50 p-4">
+                      <h3 className="mb-2 font-bold text-slate-800">
+                        ملاحظات الفاتورة
+                      </h3>
+                      <p className="whitespace-pre-wrap text-sm leading-7 text-slate-600">
+                        {details.purchase.notes}
+                      </p>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </section>
         </div>
       )}
