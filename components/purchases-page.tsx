@@ -304,6 +304,12 @@ function isValidReceiptAttempts(
       )
     )
   })
+}          typeof item.quantity === 'number' &&
+          Number.isFinite(item.quantity) &&
+          item.quantity > 0
+      )
+    )
+  })
 }
 
 function normalizePurchaseDetails(value: any): PurchaseDetails {
@@ -397,7 +403,9 @@ export default function PurchasesPage({
   )
 
   const supplierCostMap = useMemo(() => {
-    const map = new Map<string, number>()    for (const item of catalog.variantSuppliers ?? []) {
+    const map = new Map<string, number>()
+
+    for (const item of catalog.variantSuppliers ?? []) {
       const cost = Number(item.unit_cost)
 
       if (Number.isFinite(cost) && cost >= 0) {
@@ -597,8 +605,7 @@ export default function PurchasesPage({
         )
       }
     } catch {
-      try {
-        sessionStorage.removeItem(
+      try {        sessionStorage.removeItem(
           RECEIPT_ATTEMPTS_STORAGE_KEY(storeId)
         )
       } catch {
@@ -796,7 +803,9 @@ export default function PurchasesPage({
 
     try {
       const result = await getPurchaseDetailsAction(id)
-      const normalized = normalizePurchaseDetails(result)      if (!normalized.purchase.id) {
+      const normalized = normalizePurchaseDetails(result)
+
+      if (!normalized.purchase.id) {
         throw new Error('بيانات الفاتورة غير مكتملة.')
       }
 
@@ -896,9 +905,7 @@ export default function PurchasesPage({
       ) {
         setMessage('راجع الكميات والتكاليف والخصومات.')
         return
-      }
-
-      const input: PurchaseInput = {
+      }      const input: PurchaseInput = {
         branchId,
         supplierId,
         notes,
@@ -1194,12 +1201,12 @@ export default function PurchasesPage({
     } finally {
       setBusy(false)
     }
-  }  const renderPaymentControls = (purchase: Purchase) => {
+  }
+
+  const renderPaymentControls = (purchase: Purchase) => {
     const remaining =
       Number(purchase.total) -
-      Number(purchase.amount_paid)
-
-    const attempt = paymentAttempts[purchase.id]
+      Number(purchase.amount_paid)    const attempt = paymentAttempts[purchase.id]
 
     if (
       remaining <= 0 ||
@@ -1497,9 +1504,7 @@ export default function PurchasesPage({
                         حذف الصنف
                       </button>
                     )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  </div>                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="sm:col-span-2 lg:col-span-1">
                       <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                         المنتج / المتغير
@@ -1593,7 +1598,8 @@ export default function PurchasesPage({
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-sm">
                     <span className="text-slate-500">
-                      {selectedVariant?.productName || 'إجمالي الصنف'}                    </span>
+                      {selectedVariant?.productName || 'إجمالي الصنف'}
+                    </span>
 
                     <strong className="font-extrabold text-slate-900">
                       {money(
@@ -1797,8 +1803,7 @@ export default function PurchasesPage({
                   </td>
                 </tr>
               )}
-            </tbody>
-          </table>
+            </tbody>          </table>
         </div>
 
         <div className="space-y-3 md:hidden">
@@ -1994,7 +1999,8 @@ export default function PurchasesPage({
                     </div>
                   </div>
 
-                  {details.purchase.branch && (                    <div className="rounded-xl bg-slate-50 p-4">
+                  {details.purchase.branch && (
+                    <div className="rounded-xl bg-slate-50 p-4">
                       <p className="text-xs font-medium text-slate-500">
                         الفرع
                       </p>
@@ -2145,7 +2151,6 @@ export default function PurchasesPage({
                         onClick={() => void receive()}
                         disabled={
                           busy ||
-                          Boolean(receiptAttempt) ||
                           details.items.every(
                             (item) =>
                               item.quantity -
