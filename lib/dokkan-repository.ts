@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
@@ -546,6 +545,7 @@ export async function listDokkanPurchaseCatalog(storeId: string) {
     { data: products, error: productsError },
     { data: allBranches, error: branchesError },
     { data: suppliers, error: suppliersError },
+    { data: variantSuppliers, error: variantSuppliersError },
   ] = await Promise.all([
     supabase
       .from('dokkan_products')
@@ -572,9 +572,18 @@ export async function listDokkanPurchaseCatalog(storeId: string) {
       .eq('store_id', scopedStoreId)
       .eq('status', 'active')
       .order('name'),
+
+    supabase.rpc('dokkan_list_store_variant_suppliers', {
+      p_store_id: scopedStoreId,
+    }),
   ])
 
-  if (productsError || branchesError || suppliersError) {
+  if (
+    productsError ||
+    branchesError ||
+    suppliersError ||
+    variantSuppliersError
+  ) {
     throw new Error('Unable to load purchase catalog')
   }
 
@@ -587,6 +596,12 @@ export async function listDokkanPurchaseCatalog(storeId: string) {
     products: products ?? [],
     branches,
     suppliers: suppliers ?? [],
+    variantSuppliers: (variantSuppliers ?? []).map((link) => ({
+      product_variant_id: link.product_variant_id,
+      supplier_id: link.supplier_id,
+      unit_cost: Number(link.unit_cost),
+      is_default: Boolean(link.is_default),
+    })),
   }
 }
 
