@@ -397,9 +397,7 @@ export default function PurchasesPage({
   )
 
   const supplierCostMap = useMemo(() => {
-    const map = new Map<string, number>()
-
-    for (const item of catalog.variantSuppliers ?? []) {
+    const map = new Map<string, number>()    for (const item of catalog.variantSuppliers ?? []) {
       const cost = Number(item.unit_cost)
 
       if (Number.isFinite(cost) && cost >= 0) {
@@ -789,16 +787,16 @@ export default function PurchasesPage({
       )
       return false
     }
-  }  const openDetails = async (id: string) => {
+  }
+
+  const openDetails = async (id: string) => {
     setDetails(null)
     setDetailsError('')
     setDetailsLoading(true)
 
     try {
       const result = await getPurchaseDetailsAction(id)
-      const normalized = normalizePurchaseDetails(result)
-
-      if (!normalized.purchase.id) {
+      const normalized = normalizePurchaseDetails(result)      if (!normalized.purchase.id) {
         throw new Error('بيانات الفاتورة غير مكتملة.')
       }
 
@@ -1196,9 +1194,7 @@ export default function PurchasesPage({
     } finally {
       setBusy(false)
     }
-  }
-
-  const renderPaymentControls = (purchase: Purchase) => {
+  }  const renderPaymentControls = (purchase: Purchase) => {
     const remaining =
       Number(purchase.total) -
       Number(purchase.amount_paid)
@@ -1597,8 +1593,7 @@ export default function PurchasesPage({
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-sm">
                     <span className="text-slate-500">
-                      {selectedVariant?.productName || 'إجمالي الصنف'}
-                    </span>
+                      {selectedVariant?.productName || 'إجمالي الصنف'}                    </span>
 
                     <strong className="font-extrabold text-slate-900">
                       {money(
@@ -1654,7 +1649,9 @@ export default function PurchasesPage({
             </div>
           </div>
         </form>
-      </section>      <section className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5">
+      </section>
+
+      <section className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-extrabold text-slate-900">
@@ -1997,8 +1994,7 @@ export default function PurchasesPage({
                     </div>
                   </div>
 
-                  {details.purchase.branch && (
-                    <div className="rounded-xl bg-slate-50 p-4">
+                  {details.purchase.branch && (                    <div className="rounded-xl bg-slate-50 p-4">
                       <p className="text-xs font-medium text-slate-500">
                         الفرع
                       </p>
