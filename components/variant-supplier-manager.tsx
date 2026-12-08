@@ -138,8 +138,8 @@ export default function VariantSupplierManager({
           isDefault,
         })
 
-        await loadLinks()
-        setNotice('تم حفظ ربط المورد وتكلفة التوريد بنجاح.')
+        // تحديث الصفحة يعيد تحميل روابط الموردين ويحدّث الفلتر تلقائيًا.
+        window.location.reload()
       } catch (reason) {
         setError(
           reason instanceof Error
@@ -170,15 +170,8 @@ export default function VariantSupplierManager({
           supplierId,
         })
 
-        await loadLinks()
-
-        if (selectedSupplierId === supplierId) {
-          setSelectedSupplierId('')
-          setUnitCost('0')
-          setIsDefault(false)
-        }
-
-        setNotice('تمت إزالة المورد من هذا المتغير.')
+        // إعادة تحميل بيانات الصفحة لتحديث فلتر الموردين فورًا.
+        window.location.reload()
       } catch (reason) {
         setError(
           reason instanceof Error
