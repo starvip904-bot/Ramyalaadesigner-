@@ -1,3 +1,4 @@
+
 import Link from "next/link";
 import { ArrowLeft, Store } from "lucide-react";
 
@@ -68,11 +69,12 @@ export default async function PricingPage() {
             >
               تسجيل الدخول
             </Link>
+
             <Link
               href="/sign-up"
               className="rounded-xl bg-[#159B9B] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#117F82]"
             >
-              ابدأ مجانًا
+              اشترك الآن
             </Link>
           </div>
         </header>
@@ -80,16 +82,16 @@ export default async function PricingPage() {
         <SubscriptionHero
           eyebrow="خطط مرنة لنمو تجارتك"
           title="اختر الباقة التي تناسب نشاطك"
-          description="ابدأ مجانًا، ثم وسّع إمكانياتك عندما يكبر فريقك وفروعك. الأسعار والحدود يتم جلبها مباشرة من كتالوج المنصة المعتمد."
+          description="اختر الباقة المدفوعة المناسبة لنشاطك التجاري، ووسّع إمكانياتك مع نمو فريقك وفروعك. الأسعار والحدود يتم جلبها مباشرة من كتالوج المنصة المعتمد."
         />
 
         <section>
           <div className="mb-6 text-center">
             <h2 className="text-2xl font-extrabold text-[#142B45]">
-              باقات Dokkan
+              باقات Dokkan المدفوعة
             </h2>
             <p className="mt-2 text-sm leading-7 text-slate-500">
-              الباقة المجانية مدى الحياة، والاشتراكات المدفوعة شهرية.
+              اختر اشتراكك المناسب، ويتم تفعيل المتجر بعد مراجعة واعتماد طلب الدفع.
             </p>
           </div>
 
@@ -98,12 +100,15 @@ export default async function PricingPage() {
           ) : (
             <div className="rounded-3xl border border-slate-200 bg-white px-6 py-12 text-center">
               <Store className="mx-auto text-[#159B9B]" size={36} />
+
               <h3 className="mt-4 text-lg font-extrabold text-[#142B45]">
                 تعذر تحميل الباقات والأسعار حاليًا
               </h3>
+
               <p className="mt-2 text-sm leading-7 text-slate-500">
-                حاول مرة أخرى لاحقًا، أو أنشئ حسابًا مجانيًا للبدء.
+                حاول مرة أخرى لاحقًا، أو تواصل مع إدارة المنصة.
               </p>
+
               <Link
                 href="/sign-up"
                 className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#159B9B] px-6 py-3 text-sm font-bold text-white hover:bg-[#117F82]"
@@ -120,6 +125,7 @@ export default async function PricingPage() {
               <h2 className="text-xl font-extrabold text-[#142B45]">
                 إضافات اختيارية
               </h2>
+
               <p className="mt-2 text-sm leading-7 text-slate-500">
                 أضف الموارد التي يحتاجها نشاطك دون تغيير الباقة الأساسية.
               </p>
@@ -134,10 +140,12 @@ export default async function PricingPage() {
                   <h3 className="font-bold text-[#142B45]">
                     {addon.name}
                   </h3>
+
                   <p className="mt-3 text-2xl font-extrabold text-[#159B9B]">
                     {addon.priceEgp.toLocaleString("en-US")}{" "}
                     {catalog.currencyLabel || "جنيه"}
                   </p>
+
                   <p className="mt-1 text-xs text-slate-500">
                     {addon.billing === "monthly" ? "شهريًا" : "حسب الاتفاق"}
                   </p>
