@@ -14,6 +14,9 @@ import {
   ShieldCheck,
   Users,
   Wallet,
+  GitBranch,
+  ArrowLeft,
+  Mail,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -29,8 +32,15 @@ import { requirePlatformOwner } from "@/lib/tenant-context";
 type PlatformStore = {
   id: string;
   name: string;
+  phone: string | null;
+  store_status: string;
   subscription_status: string | null;
   plan_code: string | null;
+  subscription_started_at: string | null;
+  subscription_ends_at: string | null;
+  free_transition_ends_at: string | null;
+  owner_email: string | null;
+  branch_count: number;
   member_count: number;
   created_at: string;
 };
@@ -53,7 +63,7 @@ const modules: ModuleItem[] = [
   },
   {
     title: "إدارة المتاجر",
-    description: "متابعة المتاجر المسجلة وخططها وحالة اشتراكها.",
+    description: "إدارة بيانات المتاجر والفروع والأعضاء وتفعيل الحسابات وإيقافها.",
     href: "#stores",
     icon: Building2,
     available: true,
@@ -116,6 +126,51 @@ const modules: ModuleItem[] = [
   },
 ];
 
+function storeStatusLabel(status: string) {
+  if (status === "active") return "نشط";
+  if (status === "inactive") return "متوقف";
+  return status || "غير محدد";
+}
+
+function subscriptionStatusLabel(status: string | null) {
+  if (status === "active") return "اشتراك نشط";
+  if (status === "pending_payment") return "بانتظار الدفع";
+  if (status === "expired") return "منتهي";
+  if (status === "cancelled") return "ملغي";
+  if (!status) return "بدون اشتراك";
+  return status;
+}
+
+function formatDate(value: string | null) {
+  if (!value) return "غير محدد";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "غير محدد";
+
+  return date.toLocaleDateString("ar-EG");
+}
+
+function StatusBadge({
+  status,
+}: {
+  status: string;
+}) {
+  const active = status === "active";
+
+  return (
+    <span
+      className={`inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-extrabold ${
+        active
+          ? "bg-emerald-50 text-emerald-700"
+          : "bg-slate-100 text-slate-600"
+      }`}
+    >
+      {storeStatusLabel(status)}
+    </span>
+  );
+}
+
 export default async function PlatformPage() {
   const { supabase } = await requirePlatformOwner().catch(() =>
     redirect("/dashboard"),
@@ -128,12 +183,17 @@ export default async function PlatformPage() {
     { data: catalogData, error: catalogError },
   ] = await Promise.all([
     supabase.rpc("dokkan_platform_overview"),
-    supabase.rpc("dokkan_platform_stores"),
+    supabase.rpc("dokkan_platform_stores_admin"),
     getPlatformSubscriptionRequestsAction("pending"),
     supabase.rpc("dokkan_get_public_landing_plan_catalog"),
   ]);
 
   if (overviewError || storesError) {
+    console.error("[platform-dashboard]", {
+      overviewError: overviewError?.code,
+      storesError: storesError?.code,
+    });
+
     throw new Error("تعذر تحميل بيانات لوحة المنصة.");
   }
 
@@ -194,7 +254,6 @@ export default async function PlatformPage() {
       dir="rtl"
     >
       <div className="mx-auto flex max-w-[1600px] flex-col gap-6 p-4 md:p-7">
-        {/* Header */}
         <header className="overflow-hidden rounded-[28px] bg-gradient-to-l from-[#102A43] via-[#173D59] to-[#159B9B] p-6 text-white shadow-lg md:p-8">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div>
@@ -223,7 +282,6 @@ export default async function PlatformPage() {
           </div>
         </header>
 
-        {/* Statistics */}
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           {statCards.map(
             ({ label, value, icon: Icon, accent }) => (
@@ -251,7 +309,6 @@ export default async function PlatformPage() {
           )}
         </section>
 
-        {/* Platform Modules */}
         <section aria-labelledby="modules-heading">
           <div className="mb-4 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
@@ -309,7 +366,7 @@ export default async function PlatformPage() {
                             : "bg-slate-100 text-slate-500"
                         }`}
                       >
-                        {available ? "متاح" : "قريبًا"}
+                        {available ? "متاح" : "غير متاح"}
                       </span>
                     </div>
 
@@ -339,7 +396,6 @@ export default async function PlatformPage() {
           </div>
         </section>
 
-        {/* Stores and Management */}
         <section className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
           <div
             id="stores"
@@ -352,7 +408,8 @@ export default async function PlatformPage() {
                 </h2>
 
                 <p className="mt-1 text-sm text-slate-500">
-                  بيانات المتاجر وحالة الاشتراك والخطة وعدد الأعضاء.
+                  افتح أي متجر لمراجعة بياناته وفروعه وأعضائه والتحكم
+                  في حالة تشغيله.
                 </p>
               </div>
 
@@ -362,14 +419,18 @@ export default async function PlatformPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[650px] text-right text-sm">
+              <table className="w-full min-w-[1050px] text-right text-sm">
                 <thead className="bg-[#F7FAFA] text-slate-500">
                   <tr>
                     <th className="p-4 font-bold">المتجر</th>
-                    <th className="p-4 font-bold">الحالة</th>
+                    <th className="p-4 font-bold">مالك المتجر</th>
+                    <th className="p-4 font-bold">حالة التشغيل</th>
+                    <th className="p-4 font-bold">الاشتراك</th>
                     <th className="p-4 font-bold">الخطة</th>
+                    <th className="p-4 font-bold">الفروع</th>
                     <th className="p-4 font-bold">الأعضاء</th>
                     <th className="p-4 font-bold">تاريخ الإنشاء</th>
+                    <th className="p-4 font-bold">التفاصيل</th>
                   </tr>
                 </thead>
 
@@ -377,24 +438,39 @@ export default async function PlatformPage() {
                   {platformStores.map((store) => (
                     <tr
                       key={store.id}
-                      className="border-t border-slate-100"
+                      className="border-t border-slate-100 transition hover:bg-[#F8FBFB]"
                     >
                       <td className="p-4 font-extrabold">
                         {store.name}
+                        {store.phone && (
+                          <span className="mt-1 block text-xs font-normal text-slate-400">
+                            {store.phone}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="p-4">
+                        <span className="inline-flex items-center gap-2 text-xs text-slate-600">
+                          <Mail size={14} />
+                          {store.owner_email || "غير متاح"}
+                        </span>
+                      </td>
+
+                      <td className="p-4">
+                        <StatusBadge status={store.store_status} />
                       </td>
 
                       <td className="p-4">
                         <span
-                          className={`rounded-full px-3 py-1 text-xs font-bold ${
+                          className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${
                             store.subscription_status === "active"
                               ? "bg-emerald-50 text-emerald-700"
-                              : "bg-slate-100 text-slate-600"
+                              : "bg-amber-50 text-amber-700"
                           }`}
                         >
-                          {store.subscription_status === "active"
-                            ? "نشط"
-                            : store.subscription_status ||
-                              "بدون اشتراك"}
+                          {subscriptionStatusLabel(
+                            store.subscription_status,
+                          )}
                         </span>
                       </td>
 
@@ -403,13 +479,25 @@ export default async function PlatformPage() {
                       </td>
 
                       <td className="p-4 tabular-nums">
-                        {store.member_count}
+                        {Number(store.branch_count || 0).toLocaleString("ar-EG")}
                       </td>
 
-                      <td className="p-4 text-slate-500">
-                        {new Date(
-                          store.created_at,
-                        ).toLocaleDateString("ar-EG")}
+                      <td className="p-4 tabular-nums">
+                        {Number(store.member_count || 0).toLocaleString("ar-EG")}
+                      </td>
+
+                      <td className="p-4 whitespace-nowrap text-slate-500">
+                        {formatDate(store.created_at)}
+                      </td>
+
+                      <td className="p-4">
+                        <Link
+                          href={`/platform/stores/${store.id}`}
+                          className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#E7F7F5] px-3 py-2 text-xs font-extrabold text-[#117F80] transition hover:bg-[#D5F0EC]"
+                        >
+                          إدارة المتجر
+                          <ArrowLeft size={15} />
+                        </Link>
                       </td>
                     </tr>
                   ))}
@@ -424,7 +512,6 @@ export default async function PlatformPage() {
             </div>
           </div>
 
-          {/* Requests and Plans */}
           <div className="flex flex-col gap-5">
             <Link
               href="/platform/subscription-requests"
