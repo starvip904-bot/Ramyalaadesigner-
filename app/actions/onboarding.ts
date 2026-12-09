@@ -1,4 +1,3 @@
-
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
@@ -31,10 +30,13 @@ export async function createMerchantStore(input: CreateMerchantStoreInput) {
     return { error: 'رقم الهاتف طويل جدًا.' }
   }
 
-  const { data, error } = await supabase.rpc('dokkan_create_store', {
-    p_name: name,
-    p_phone: phone,
-  })
+  const { data, error } = await supabase.rpc(
+    'dokkan_create_pending_store',
+    {
+      p_name: name,
+      p_phone: phone,
+    }
+  )
 
   if (error) {
     const message = error.message || ''
@@ -55,16 +57,22 @@ export async function createMerchantStore(input: CreateMerchantStoreInput) {
       return { error: 'رقم الهاتف غير صحيح.' }
     }
 
-    console.error('Dokkan store onboarding failed:', error)
+    console.error('Dokkan pending store onboarding failed:', error)
 
     return {
-      error: 'تعذر إنشاء المتجر. حاول مرة أخرى، وإذا استمرت المشكلة تواصل مع الدعم.',
+      error:
+        'تعذر إنشاء طلب المتجر. حاول مرة أخرى، وإذا استمرت المشكلة تواصل مع الدعم.',
     }
   }
 
   if (!data) {
-    return { error: 'لم يتم تأكيد إنشاء المتجر. حاول مرة أخرى.' }
+    return {
+      error: 'لم يتم تأكيد إنشاء طلب المتجر. حاول مرة أخرى.',
+    }
   }
 
-  return { error: null, storeId: data as string }
+  return {
+    error: null,
+    storeId: data as string,
+  }
 }
