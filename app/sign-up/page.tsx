@@ -1,4 +1,3 @@
-
 'use client'
 
 import Link from 'next/link'
@@ -15,6 +14,10 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
+const ALLOWED_PLANS = ['basic', 'professional', 'enterprise'] as const
+
+type PaidPlan = (typeof ALLOWED_PLANS)[number]
+
 export default function SignUpPage() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -25,6 +28,35 @@ export default function SignUpPage() {
   const [busy, setBusy] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+
+  function getOnboardingPath() {
+    const params = new URLSearchParams(window.location.search)
+    const requestedPlan = params.get('plan')
+
+    const selectedPlan: PaidPlan | null =
+      requestedPlan &&
+      ALLOWED_PLANS.includes(requestedPlan as PaidPlan)
+        ? (requestedPlan as PaidPlan)
+        : null
+
+    return selectedPlan
+      ? `/onboarding/store?plan=${encodeURIComponent(selectedPlan)}`
+      : '/onboarding/store'
+  }
+
+  function getEmailRedirectUrl(onboardingPath: string) {
+    const configuredRedirect =
+      process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL
+
+    const redirectUrl = new URL(
+      configuredRedirect || '/auth/callback',
+      window.location.origin
+    )
+
+    redirectUrl.searchParams.set('next', onboardingPath)
+
+    return redirectUrl.toString()
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -47,6 +79,8 @@ export default function SignUpPage() {
     setBusy(true)
 
     try {
+      const onboardingPath = getOnboardingPath()
+
       const { data, error: signUpError } =
         await createClient().auth.signUp({
           email: email.trim(),
@@ -55,9 +89,7 @@ export default function SignUpPage() {
             data: {
               display_name: name.trim(),
             },
-            emailRedirectTo:
-              process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ||
-              `${window.location.origin}/auth/callback?next=/onboarding/store`,
+            emailRedirectTo: getEmailRedirectUrl(onboardingPath),
           },
         })
 
@@ -81,12 +113,12 @@ export default function SignUpPage() {
       }
 
       if (data.session) {
-        window.location.assign('/onboarding/store')
+        window.location.assign(onboardingPath)
         return
       }
 
       setMessage(
-        'تم إنشاء الحساب بنجاح. افتح رسالة التأكيد في بريدك الإلكتروني، ثم سننقلك لإنشاء متجرك.'
+        'تم إنشاء الحساب بنجاح. افتح رسالة التأكيد في بريدك الإلكتروني، وبعد تأكيد البريد ستنتقل لإنشاء متجرك واختيار باقة مدفوعة.'
       )
     } catch {
       setError('حدث خطأ أثناء إنشاء الحساب. حاول مرة أخرى بعد قليل.')
@@ -101,7 +133,6 @@ export default function SignUpPage() {
       className="flex min-h-screen items-center justify-center bg-[#F5F7FA] p-4 sm:p-6"
     >
       <div className="grid w-full max-w-5xl overflow-hidden rounded-[2rem] border border-[#E1E8EE] bg-white shadow-[0_20px_60px_rgba(20,43,69,0.10)] md:min-h-[700px] md:grid-cols-2">
-
         {/* Brand panel */}
         <section className="relative hidden overflow-hidden bg-[#142B45] p-10 text-white md:flex md:flex-col md:justify-between lg:p-14">
           <div className="pointer-events-none absolute -left-24 -top-24 size-80 rounded-full bg-[#159B9B]/20 blur-3xl" />
@@ -167,7 +198,9 @@ export default function SignUpPage() {
             </h1>
 
             <p className="mt-3 text-sm leading-7 text-[#647789]">
-              أدخل بياناتك لإنشاء حسابك والبدء في إعداد متجرك.
+              أدخل بياناتك لإنشاء حسابك، ثم أنشئ متجرك واختر الباقة
+              المدفوعة المناسبة لك. يتم تفعيل المتجر بعد إرسال إثبات
+              الدفع وموافقة إدارة دكان.
             </p>
           </div>
 
