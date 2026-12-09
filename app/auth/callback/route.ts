@@ -23,6 +23,7 @@ function getSafeNextUrl(next: string | null, origin: string) {
 export async function GET(request: Request) {
   const url = new URL(request.url)
   const code = url.searchParams.get('code')
+
   const safeNext = getSafeNextUrl(
     url.searchParams.get('next'),
     url.origin
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
   const supabase = await createClient()
 
   // Exchange the authorization code before redirecting
-  // to the password reset page.
+  // to the password reset page or onboarding flow.
   if (code) {
     const { error } =
       await supabase.auth.exchangeCodeForSession(code)
@@ -109,10 +110,21 @@ export async function GET(request: Request) {
     )
   }
 
+  // Preserve the selected paid plan after email confirmation.
   if (!membership) {
+    if (safeNext?.pathname === '/onboarding/store') {
+      return NextResponse.redirect(safeNext)
+    }
+
     return NextResponse.redirect(
       new URL('/onboarding/store', url.origin)
     )
+  }
+
+  // After creating a pending store, continue to its subscription page
+  // instead of sending the user to the dashboard.
+  if (safeNext?.pathname === '/subscription') {
+    return NextResponse.redirect(safeNext)
   }
 
   return NextResponse.redirect(
