@@ -34,17 +34,15 @@ export type LandingCatalog = {
   addons: Record<string, LandingAddon>;
 };
 
-const planOrder = ["free", "basic", "professional", "enterprise"];
+const planOrder = ["basic", "professional", "enterprise"];
 
 const descriptions: Record<string, string> = {
-  free: "ابدأ إدارة تجارتك دون رسوم اشتراك، مع الحدود الأساسية.",
   basic: "للمتاجر التي تحتاج إلى تنظيم المبيعات والمخزون والفروع.",
   professional: "للأنشطة التجارية المتنامية التي تحتاج إلى إمكانيات أوسع.",
   enterprise: "حلول مرنة للأنشطة والمؤسسات ذات الاحتياجات الخاصة.",
 };
 
 const planNames: Record<string, string> = {
-  free: "المجانية",
   basic: "الأساسية",
   professional: "الاحترافية",
   enterprise: "المؤسسات",
@@ -60,16 +58,12 @@ function formatLimit(value: number | string | undefined, unit: string) {
 
 function formatPrice(plan: LandingPlan, currencyLabel: string) {
   if (plan.billing === "custom") return "حسب الاتفاق";
-  if (plan.billing === "lifetime" || plan.monthlyPriceEgp === 0) {
-    return "مجانًا";
-  }
   if (plan.monthlyPriceEgp === null) return "تواصل معنا";
 
   return `${plan.monthlyPriceEgp.toLocaleString("en-US")} ${currencyLabel}`;
 }
 
 function getBillingLabel(plan: LandingPlan, monthlyLabel: string) {
-  if (plan.billing === "lifetime") return "مدى الحياة";
   if (plan.billing === "monthly") return `${monthlyLabel}ًا`;
   if (plan.billing === "custom") return "حسب الاتفاق";
   return "";
@@ -87,7 +81,7 @@ export function PlanGrid({
     .filter((plan): plan is LandingPlan => Boolean(plan));
 
   return (
-    <div className="grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3">
       {visiblePlans.map((plan) => {
         const isPopular = plan.code === "professional";
         const isCurrent = currentPlan === plan.code;
@@ -144,7 +138,11 @@ export function PlanGrid({
             </p>
 
             <Link
-              href={plan.code === "enterprise" ? "/sign-up" : `/sign-up?plan=${plan.code}`}
+              href={
+                plan.code === "enterprise"
+                  ? "/sign-up?plan=enterprise"
+                  : `/sign-up?plan=${plan.code}`
+              }
               className={`mt-5 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold transition ${
                 isPopular
                   ? "bg-[#159B9B] text-white hover:bg-[#117F82]"
@@ -155,9 +153,7 @@ export function PlanGrid({
                 ? "خطتك الحالية"
                 : plan.code === "enterprise"
                   ? "تواصل لطلب الباقة"
-                  : plan.code === "free"
-                    ? "ابدأ مجانًا"
-                    : "اختر الباقة"}
+                  : "اختر الباقة"}
               <ChevronLeft size={17} />
             </Link>
 
@@ -205,12 +201,6 @@ export function PlanGrid({
             ) : (
               <p className="text-sm text-slate-500">
                 تفاصيل المميزات متاحة عند اختيار الباقة.
-              </p>
-            )}
-
-            {plan.billing === "lifetime" && (
-              <p className="mt-5 rounded-xl bg-teal-50 p-3 text-xs leading-6 text-[#117F82]">
-                الباقة المجانية مستمرة مدى الحياة، وتُطبق عليها حدود الاستخدام الموضحة.
               </p>
             )}
           </article>
