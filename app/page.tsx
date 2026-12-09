@@ -1,4 +1,3 @@
-
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -10,7 +9,6 @@ import {
   ChevronLeft,
   ClipboardList,
   LayoutDashboard,
-  LockKeyhole,
   Package,
   Receipt,
   ShieldCheck,
@@ -59,11 +57,6 @@ const planPresentation: Record<
   string,
   { description: string; popular: boolean; cta: string }
 > = {
-  free: {
-    description: "ابدأ تنظيم تجارتك بدون تكلفة، مع الأدوات الأساسية لإدارة متجرك.",
-    popular: false,
-    cta: "ابدأ مجانًا",
-  },
   basic: {
     description: "للمتاجر التي تريد تنظيم المبيعات والمخزون وإدارة فروعها.",
     popular: false,
@@ -81,7 +74,7 @@ const planPresentation: Record<
   },
 };
 
-const planOrder = ["free", "basic", "professional", "enterprise"];
+const planOrder = ["basic", "professional", "enterprise"];
 
 const features = [
   {
@@ -128,9 +121,9 @@ const features = [
 
 const faqs = [
   {
-    question: "هل أستطيع تجربة Dokkan مجانًا؟",
+    question: "كيف أبدأ استخدام Dokkan؟",
     answer:
-      "نعم، توجد باقة مجانية مدى الحياة بحدود استخدام محددة، ويمكنك البدء بها ثم الترقية عندما تحتاج إلى مميزات إضافية.",
+      "أنشئ حسابك، واختر الباقة المدفوعة المناسبة لنشاطك التجاري، ثم أرسل إثبات الدفع وانتظر مراجعة الإدارة وتفعيل الاشتراك.",
   },
   {
     question: "هل النظام يعمل على الموبايل؟",
@@ -178,7 +171,6 @@ function formatPrice(
   billing: string,
 ) {
   if (billing === "custom") return "حسب الاتفاق";
-  if (billing === "lifetime" || price === 0) return "مجانًا";
   if (price === null || price === undefined) return "تواصل معنا";
 
   return `${price.toLocaleString("en-US")} ${currencyLabel}`;
@@ -186,7 +178,6 @@ function formatPrice(
 
 function getPlanName(code: string, name: string) {
   const names: Record<string, string> = {
-    free: "المجانية",
     basic: "الأساسية",
     professional: "الاحترافية",
     enterprise: "المؤسسات",
@@ -196,7 +187,6 @@ function getPlanName(code: string, name: string) {
 }
 
 function getBillingLabel(billing: string, monthlyLabel: string) {
-  if (billing === "lifetime") return "مدى الحياة";
   if (billing === "monthly") return `${monthlyLabel}ًا`;
   if (billing === "custom") return "حسب الاتفاق";
   return "راجع تفاصيل الباقة";
@@ -230,6 +220,7 @@ export default async function HomePage() {
 
   const currencyLabel = catalog?.currencyLabel || "جنيه";
   const monthlyLabel = catalog?.billingCycles?.monthly || "شهري";
+
   const visiblePlans = catalog
     ? planOrder
         .map((code) => catalog?.plans?.[code])
@@ -281,7 +272,7 @@ export default async function HomePage() {
               href="/sign-up"
               className="rounded-xl bg-[#159B9B] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-teal-700/20 transition hover:bg-[#117F82]"
             >
-              ابدأ مجانًا
+              اشترك الآن
             </Link>
           </div>
         </div>
@@ -312,7 +303,7 @@ export default async function HomePage() {
                 href="/sign-up"
                 className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#159B9B] px-7 py-4 font-extrabold text-white shadow-xl shadow-teal-700/20 transition hover:-translate-y-1 hover:bg-[#117F82]"
               >
-                ابدأ مجانًا الآن
+                اختر باقتك وابدأ الآن
                 <ArrowLeft size={19} />
               </Link>
               <a
@@ -326,7 +317,7 @@ export default async function HomePage() {
             <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3 text-sm font-semibold text-slate-500">
               <span className="flex items-center gap-2">
                 <Check size={17} className="text-[#159B9B]" />
-                باقة مجانية
+                باقات مدفوعة تناسب نشاطك
               </span>
               <span className="flex items-center gap-2">
                 <Check size={17} className="text-[#159B9B]" />
@@ -448,9 +439,7 @@ export default async function HomePage() {
             </div>
           </div>
         </div>
-      </section>
-
-      {/* Features */}
+      </section>      {/* Features */}
       <section
         id="features"
         className="scroll-mt-24 px-4 py-20 sm:px-6 lg:px-8"
@@ -519,14 +508,14 @@ export default async function HomePage() {
               {
                 number: "02",
                 icon: Store,
-                title: "أضف بيانات نشاطك",
-                desc: "أدخل اسم النشاط التجاري والبيانات الأساسية وابدأ الإعداد.",
+                title: "اختر باقتك وأضف بيانات نشاطك",
+                desc: "اختر الباقة المناسبة، ثم أدخل اسم النشاط التجاري والبيانات الأساسية.",
               },
               {
                 number: "03",
                 icon: Smartphone,
                 title: "ابدأ الإدارة",
-                desc: "تابع منتجاتك ومخزونك وعملياتك من أي جهاز.",
+                desc: "بعد مراجعة إثبات الدفع وتفعيل الاشتراك، تابع تجارتك من أي جهاز.",
               },
             ].map((step) => (
               <div
@@ -562,24 +551,23 @@ export default async function HomePage() {
               باقات تناسب احتياجك
             </span>
             <h2 className="mt-3 text-3xl font-extrabold text-[#142B45] sm:text-4xl">
-              ابدأ مجانًا وتوسّع وقت ما تحتاج
+              اختر الباقة المناسبة لتجارتك
             </h2>
             <p className="mt-4 leading-8 text-slate-500">
               اختار الباقة المناسبة لحجم تجارتك. الأسعار والحدود تُعرض من
               إعدادات الاشتراك الحالية.
             </p>
             <p className="mt-3 inline-flex rounded-full bg-teal-50 px-4 py-2 text-sm font-bold text-[#117F82]">
-              الباقات المدفوعة باشتراك شهري
+              جميع الباقات باشتراك مدفوع
             </p>
           </div>
 
           {catalog && visiblePlans.length > 0 ? (
-            <div className="mt-12 grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-12 grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {visiblePlans.map((plan) => {
                 const presentation =
                   planPresentation[plan.code] || planPresentation.basic;
                 const isEnterprise = plan.billing === "custom";
-                const isFree = plan.billing === "lifetime";
 
                 const limitItems = [
                   {
@@ -641,14 +629,16 @@ export default async function HomePage() {
                     </div>
 
                     <Link
-                      href="/sign-up"
+                      href={`/sign-up?plan=${plan.code}`}
                       className={`mt-6 flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold transition ${
                         presentation.popular
                           ? "bg-[#159B9B] text-white hover:bg-[#117F82]"
                           : "border border-slate-200 bg-white text-[#142B45] hover:border-teal-300 hover:text-[#117F82]"
                       }`}
                     >
-                      {isEnterprise ? "تواصل لطلب الباقة" : presentation.cta}
+                      {isEnterprise
+                        ? "تواصل لطلب الباقة"
+                        : presentation.cta}
                       <ChevronLeft size={17} />
                     </Link>
 
@@ -699,13 +689,6 @@ export default async function HomePage() {
                         تفاصيل المميزات متاحة عند اختيار الباقة.
                       </p>
                     )}
-
-                    {isFree && (
-                      <p className="mt-5 rounded-xl bg-slate-50 p-3 text-xs leading-6 text-slate-500">
-                        الباقة المجانية مستمرة مدى الحياة، وتُطبق عليها حدود
-                        الاستخدام الموضحة أعلاه.
-                      </p>
-                    )}
                   </div>
                 );
               })}
@@ -717,8 +700,8 @@ export default async function HomePage() {
                 تعذر تحميل أسعار الباقات حاليًا
               </h3>
               <p className="mt-2 text-sm leading-7 text-slate-500">
-                حاول مرة أخرى لاحقًا، أو أنشئ حسابًا مجانيًا للبدء في استخدام
-                Dokkan.
+                حاول مرة أخرى لاحقًا، أو تواصل مع إدارة Dokkan للاستفسار عن
+                الباقات المتاحة.
               </p>
               <Link
                 href="/sign-up"
@@ -766,9 +749,7 @@ export default async function HomePage() {
             المنصة، وقد تتغير وفق إعدادات مالك المنصة.
           </p>
         </div>
-      </section>
-
-      {/* CTA */}
+      </section>      {/* CTA */}
       <section className="px-4 pb-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl overflow-hidden rounded-[2rem] bg-gradient-to-l from-[#142B45] to-[#117F82] px-6 py-14 text-center text-white sm:px-12">
           <span className="inline-flex rounded-full bg-white/15 p-3">
@@ -778,14 +759,14 @@ export default async function HomePage() {
             جاهز تنقل تجارتك لمستوى جديد؟
           </h2>
           <p className="mx-auto mt-4 max-w-2xl leading-8 text-teal-50">
-            ابدأ بباقة Dokkan المجانية، ونظّم نشاطك التجاري وعملياتك خطوة
-            بخطوة.
+            اختر باقة Dokkan المناسبة لنشاطك التجاري، وابدأ تنظيم تجارتك
+            ومتابعة عملياتك من مكان واحد.
           </p>
           <Link
             href="/sign-up"
             className="mt-8 inline-flex items-center gap-2 rounded-xl bg-white px-7 py-4 font-extrabold text-[#117F82] transition hover:bg-teal-50"
           >
-            أنشئ حسابك مجانًا <ArrowLeft size={18} />
+            اختر باقتك وابدأ الآن <ArrowLeft size={18} />
           </Link>
         </div>
       </section>
