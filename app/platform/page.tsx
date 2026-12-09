@@ -14,7 +14,6 @@ import {
   ShieldCheck,
   Users,
   Wallet,
-  GitBranch,
   ArrowLeft,
   Mail,
 } from "lucide-react";
@@ -84,9 +83,10 @@ const modules: ModuleItem[] = [
   },
   {
     title: "المشتركون والاشتراكات",
-    description: "إدارة مدد الاشتراك والتجديد والإلغاء.",
+    description: "متابعة اشتراكات المتاجر والخطط والحالات وتواريخ البداية والنهاية مع البحث والتصفية.",
+    href: "/platform/subscriptions",
     icon: Users,
-    available: false,
+    available: true,
   },
   {
     title: "الإيرادات والمدفوعات",
