@@ -1,3 +1,4 @@
+
 import { redirect } from 'next/navigation'
 
 import SubscriptionRequestManager from './subscription-request-manager'
@@ -15,10 +16,11 @@ export const metadata = {
 }
 
 const planNames: Record<string, string> = {
-  free: 'Free المجانية الدائمة',
+  free: 'الفترة الانتقالية',
   basic: 'Basic',
   professional: 'Professional',
   enterprise: 'Enterprise',
+  pending: 'بانتظار اختيار الباقة',
 }
 
 function formatDate(value: string | null) {
@@ -47,7 +49,9 @@ export default async function SubscriptionPage() {
       plan_code,
       subscription_status,
       subscription_started_at,
-      subscription_ends_at
+      subscription_ends_at,
+      free_transition_started_at,
+      free_transition_ends_at
     `)
     .eq('id', context.storeId)
     .single()
@@ -56,7 +60,7 @@ export default async function SubscriptionPage() {
     throw new Error('تعذر تحميل بيانات اشتراك المتجر.')
   }
 
-  const planCode = store.plan_code?.toLowerCase() ?? 'free'
+  const planCode = store.plan_code?.toLowerCase() ?? 'pending'
   const planName = planNames[planCode] ?? 'خطة غير محددة'
 
   const statusLabels: Record<string, string> = {
@@ -72,12 +76,23 @@ export default async function SubscriptionPage() {
     statusLabels[store.subscription_status ?? ''] ??
     'غير محددة'
 
-  const isPermanentFree =
-    planCode === 'free' &&
-    store.subscription_status === 'active' &&
-    !store.subscription_ends_at
-
   const isOwner = context.membership.role === 'owner'
+
+  const transitionStartedAt =
+    store.free_transition_started_at ?? null
+
+  const transitionEndsAt =
+    store.free_transition_ends_at ?? null
+
+  const isFreeTransition =
+    planCode === 'free' &&
+    !!transitionEndsAt &&
+    new Date(transitionEndsAt).getTime() > Date.now()
+
+  const isExpiredFreeTransition =
+    planCode === 'free' &&
+    !!transitionEndsAt &&
+    new Date(transitionEndsAt).getTime() <= Date.now()
 
   const isEligibleForUpgrade =
     isOwner &&
@@ -140,14 +155,18 @@ export default async function SubscriptionPage() {
         <SubscriptionHero
           eyebrow="اشتراك متجرك"
           title={
-            isPermanentFree
-              ? 'أنت على الخطة المجانية الدائمة'
-              : `خطتك الحالية: ${planName}`
+            isExpiredFreeTransition
+              ? 'انتهت الفترة الانتقالية'
+              : isFreeTransition
+                ? 'متجرك في الفترة الانتقالية'
+                : `خطتك الحالية: ${planName}`
           }
           description={
-            isPermanentFree
-              ? 'تستفيد من خطة Dokkan Free دون رسوم اشتراك ودون تاريخ انتهاء. لن يتم تفعيل أي خطة مدفوعة تلقائيًا.'
-              : 'يمكنك متابعة حالة اشتراكك وتقديم طلب الاشتراك أو الترقية وفق الخطة المتاحة.'
+            isExpiredFreeTransition
+              ? 'انتهت مهلة الانتقال من النظام المجاني إلى الخطط المدفوعة. بيانات متجرك محفوظة، ويمكنك اختيار باقة مدفوعة وإرسال إثبات الدفع لاستعادة التفعيل بعد موافقة الإدارة.'
+              : isFreeTransition
+                ? 'متجرك الحالي مستمر خلال فترة انتقالية مدتها شهر من تاريخ تطبيق النظام الجديد. يمكنك اختيار باقة مدفوعة وإرسال إثبات الدفع في أي وقت.'
+                : 'يمكنك متابعة حالة اشتراكك وتقديم طلب الاشتراك أو الترقية وفق الخطة المتاحة.'
           }
         />
 
@@ -155,7 +174,7 @@ export default async function SubscriptionPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-sm text-slate-500">
-                الخطة الحالية
+                حالة الاشتراك
               </p>
 
               <h2 className="mt-2 text-2xl font-extrabold">
@@ -163,7 +182,13 @@ export default async function SubscriptionPage() {
               </h2>
             </div>
 
-            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+            <span
+              className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                store.subscription_status === 'active'
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-amber-50 text-amber-800'
+              }`}
+            >
               {status}
             </span>
           </div>
@@ -171,31 +196,43 @@ export default async function SubscriptionPage() {
           <div className="mt-6 grid gap-4 sm:grid-cols-2">
             <div className="rounded-2xl bg-slate-50 p-4">
               <p className="text-xs text-slate-500">
-                بداية الاشتراك
+                بداية الاشتراك أو الفترة الانتقالية
               </p>
 
               <p className="mt-2 font-bold">
-                {formatDate(store.subscription_started_at)}
+                {formatDate(
+                  transitionStartedAt ??
+                    store.subscription_started_at
+                )}
               </p>
             </div>
 
             <div className="rounded-2xl bg-slate-50 p-4">
               <p className="text-xs text-slate-500">
-                تاريخ انتهاء الاشتراك
+                تاريخ انتهاء الفترة الحالية
               </p>
 
               <p className="mt-2 font-bold">
-                {isPermanentFree
-                  ? 'لا يوجد تاريخ انتهاء'
+                {isFreeTransition || isExpiredFreeTransition
+                  ? formatDate(transitionEndsAt)
                   : formatDate(store.subscription_ends_at)}
               </p>
             </div>
           </div>
 
-          {isPermanentFree && (
-            <p className="mt-5 rounded-xl bg-emerald-50 p-4 text-sm font-semibold leading-7 text-emerald-800">
-              خطتك المجانية دائمة. لا يوجد تجديد شهري أو سنوي،
-              ولا يتم تحصيل أي مبالغ منك.
+          {isFreeTransition && (
+            <p className="mt-5 rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm font-semibold leading-7 text-teal-900">
+              متجرك مستمر في العمل خلال الفترة الانتقالية.
+              يمكنك اختيار باقة مدفوعة وإرسال إثبات التحويل قبل انتهاء المهلة.
+            </p>
+          )}
+
+          {isExpiredFreeTransition && (
+            <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold leading-7 text-amber-900">
+              انتهت الفترة الانتقالية وتوقف تشغيل المتجر مؤقتًا.
+              لم يتم حذف المنتجات أو الفروع أو الفواتير أو أي بيانات.
+              يمكنك تقديم طلب اشتراك مدفوع من أسفل الصفحة، وستتم استعادة
+              تشغيل المتجر بعد مراجعة إثبات الدفع وموافقة إدارة دكان.
             </p>
           )}
 
