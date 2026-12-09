@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
@@ -21,6 +20,22 @@ export async function requireAuthenticatedUser() {
 export async function getTenantContext() {
   const { supabase, user } = await requireAuthenticatedUser()
 
+  // نفّذ فحص انتهاء الفترة الانتقالية قبل تحميل عضويات المتجر.
+  // هذا يمنع استمرار تشغيل المتجر إذا انتهت المهلة
+  // حتى لو لم يحن موعد مهمة الجدولة اليومية بعد.
+  const { error: expiryError } = await supabase.rpc(
+    'dokkan_enforce_free_transition_expiry'
+  )
+
+  if (expiryError) {
+    console.error(
+      'Dokkan free transition expiry check failed:',
+      expiryError
+    )
+
+    throw new Error('STORE_EXPIRY_CHECK_FAILED')
+  }
+
   const { data: memberships, error } = await supabase
     .from('dokkan_members')
     .select(`
@@ -32,7 +47,11 @@ export async function getTenantContext() {
       dokkan_stores (
         id,
         name,
-        status
+        status,
+        subscription_status,
+        plan_code,
+        free_transition_started_at,
+        free_transition_ends_at
       )
     `)
     .eq('user_id', user.id)
@@ -58,9 +77,32 @@ function getRelatedStore(membership: any) {
     : related ?? null
 }
 
-export async function requireCurrentStoreContext(roles?: string[]) {
-  const context = await getTenantContext()
+/**
+ * يتحقق من انتهاء الفترة الانتقالية اعتمادًا على التاريخ نفسه،
+ * وليس على status فقط؛ لأن مهمة الجدولة قد تعمل بعد موعد الانتهاء.
+ */
+function hasFreeTransitionExpired(store: any) {
+  if (
+    !store ||
+    store.plan_code !== 'free' ||
+    !store.free_transition_ends_at
+  ) {
+    return false
+  }
 
+  const transitionEnd = new Date(
+    store.free_transition_ends_at
+  ).getTime()
+
+  return (
+    Number.isFinite(transitionEnd) &&
+    transitionEnd <= Date.now()
+  )
+}
+
+function getSingleMembership(
+  context: Awaited<ReturnType<typeof getTenantContext>>
+) {
   if (context.memberships.length === 0) {
     throw new Error('STORE_MEMBERSHIP_REQUIRED')
   }
@@ -69,10 +111,25 @@ export async function requireCurrentStoreContext(roles?: string[]) {
     throw new Error('MULTIPLE_ACTIVE_STORE_MEMBERSHIPS')
   }
 
-  const membership = context.memberships[0]
+  return context.memberships[0]
+}
+
+export async function requireCurrentStoreContext(roles?: string[]) {
+  const context = await getTenantContext()
+  const membership = getSingleMembership(context)
   const store = getRelatedStore(membership)
 
-  if (!store || store.status !== 'active') {
+  if (!store) {
+    throw new Error('STORE_NOT_FOUND')
+  }
+
+  // منع التشغيل فور انتهاء مهلة المتجر المجاني،
+  // حتى إذا كانت حالته في قاعدة البيانات ما زالت active.
+  if (hasFreeTransitionExpired(store)) {
+    throw new Error('FREE_TRANSITION_EXPIRED')
+  }
+
+  if (store.status !== 'active') {
     throw new Error('STORE_NOT_ACTIVE')
   }
 
@@ -86,6 +143,72 @@ export async function requireCurrentStoreContext(roles?: string[]) {
     store,
     storeId: membership.store_id,
     storeName: store.name,
+  }
+}
+
+/**
+ * سياق مخصص لصفحة وإجراءات الاشتراك فقط.
+ *
+ * يسمح للمتجر النشط بإدارة اشتراكه المعتاد.
+ * يسمح لمالك المتجر المعلّق بانتظار الدفع
+ * بإكمال طلب الاشتراك.
+ * يسمح لمالك المتجر القديم الذي انتهت فترته
+ * الانتقالية المجانية بالدخول لاستعادة الاشتراك.
+ *
+ * لا تستخدم هذه الدالة لحماية صفحات التشغيل
+ * أو المخزون أو المبيعات أو أي صفحات أخرى.
+ */
+export async function requireSubscriptionStoreContext(
+  roles?: string[]
+) {
+  const context = await getTenantContext()
+  const membership = getSingleMembership(context)
+  const store = getRelatedStore(membership)
+
+  if (!store) {
+    throw new Error('STORE_NOT_FOUND')
+  }
+
+  const isExpiredFreeTransition =
+    membership.role === 'owner' &&
+    hasFreeTransitionExpired(store)
+
+  const isActiveStore =
+    store.status === 'active' &&
+    !isExpiredFreeTransition
+
+  const isPendingPaymentOwner =
+    membership.role === 'owner' &&
+    store.status === 'inactive' &&
+    store.subscription_status === 'pending_payment'
+
+  if (
+    !isActiveStore &&
+    !isPendingPaymentOwner &&
+    !isExpiredFreeTransition
+  ) {
+    throw new Error('STORE_NOT_ACTIVE')
+  }
+
+  if (
+    (isPendingPaymentOwner || isExpiredFreeTransition) &&
+    membership.role !== 'owner'
+  ) {
+    throw new Error('STORE_ROLE_DENIED')
+  }
+
+  if (roles?.length && !roles.includes(membership.role)) {
+    throw new Error('STORE_ROLE_DENIED')
+  }
+
+  return {
+    ...context,
+    membership,
+    store,
+    storeId: membership.store_id,
+    storeName: store.name,
+    isPendingPayment: isPendingPaymentOwner,
+    isExpiredFreeTransition,
   }
 }
 
@@ -109,7 +232,15 @@ export async function requireStoreMembership(
 
   const store = getRelatedStore(membership)
 
-  if (!store || store.status !== 'active') {
+  if (!store) {
+    throw new Error('STORE_NOT_FOUND')
+  }
+
+  if (hasFreeTransitionExpired(store)) {
+    throw new Error('FREE_TRANSITION_EXPIRED')
+  }
+
+  if (store.status !== 'active') {
     throw new Error('STORE_NOT_ACTIVE')
   }
 

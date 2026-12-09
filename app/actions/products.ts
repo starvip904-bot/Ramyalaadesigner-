@@ -1,4 +1,3 @@
-
 'use server'
 
 import { randomInt, randomUUID } from 'node:crypto'
@@ -7,6 +6,7 @@ import {
   requireRedaBranch,
   requireRedaContext,
 } from '@/lib/reda-scope'
+import { requireStoreSectionPin } from '@/lib/store-section-pin'
 
 async function getAuthorizedStore(storeId: string) {
   const context = await requireRedaContext()
@@ -22,7 +22,6 @@ function generateVariantSku() {
   return `SKU-${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
 }
 
-// إنشاء باركود EAN-13 للاستخدام الداخلي
 function generateVariantBarcode() {
   const body = `20${randomInt(0, 10_000_000_000)
     .toString()
@@ -39,6 +38,57 @@ function generateVariantBarcode() {
   return `${body}${checkDigit}`
 }
 
+function validateQuantity(quantity: number) {
+  const value = Number(quantity)
+
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error('راجع الكمية المدخلة.')
+  }
+
+  return value
+}
+
+function validateVariantPrices(price: number, cost: number) {
+  const normalizedPrice = Number(price)
+  const normalizedCost = Number(cost)
+
+  if (
+    !Number.isFinite(normalizedPrice) ||
+    !Number.isFinite(normalizedCost) ||
+    normalizedPrice < 0 ||
+    normalizedCost < 0
+  ) {
+    throw new Error('راجع سعر البيع والتكلفة لكل متغير.')
+  }
+
+  return {
+    price: normalizedPrice,
+    cost: normalizedCost,
+  }
+}
+
+function normalizeVariant(variant: ProductVariantInput) {
+  const { price, cost } = validateVariantPrices(
+    variant.price,
+    variant.cost
+  )
+
+  return {
+    sku: variant.sku.trim() || generateVariantSku(),
+    barcode: variant.barcode?.trim() || generateVariantBarcode(),
+    size: variant.size?.trim() || null,
+    color: variant.color?.trim() || null,
+    price,
+    cost,
+  }
+}
+
+function revalidateProductPaths() {
+  revalidatePath('/products')
+  revalidatePath('/inventory')
+  revalidatePath('/suppliers')
+}
+
 export async function createProductAction(input: {
   storeId: string
   name: string
@@ -52,10 +102,10 @@ export async function createProductAction(input: {
   cost: number
 }) {
   const context = await getAuthorizedStore(input.storeId)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   const sku = input.sku.trim() || generateVariantSku()
-  const barcode =
-    input.barcode?.trim() || generateVariantBarcode()
+  const barcode = input.barcode?.trim() || generateVariantBarcode()
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_create_product',
@@ -70,6 +120,7 @@ export async function createProductAction(input: {
       variant_color: input.color?.trim() || null,
       variant_price: input.price,
       variant_cost: input.cost,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -81,8 +132,7 @@ export async function createProductAction(input: {
     throw new Error(error.message)
   }
 
-  revalidatePath('/products')
-  revalidatePath('/inventory')
+  revalidateProductPaths()
 
   return data as string
 }
@@ -96,6 +146,11 @@ export type ProductVariantInput = {
   cost: number
 }
 
+export type ProductVariantWithQuantityInput =
+  ProductVariantInput & {
+    quantity: number
+  }
+
 export async function createProductWithVariantsAction(input: {
   storeId: string
   name: string
@@ -104,6 +159,7 @@ export async function createProductWithVariantsAction(input: {
   variants: ProductVariantInput[]
 }) {
   const context = await getAuthorizedStore(input.storeId)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   if (
     !input.name.trim() ||
@@ -115,29 +171,7 @@ export async function createProductWithVariantsAction(input: {
     throw new Error('بيانات المنتج أو المتغيرات غير مكتملة.')
   }
 
-  const variants = input.variants.map((variant) => {
-    const price = Number(variant.price)
-    const cost = Number(variant.cost)
-
-    if (
-      !Number.isFinite(price) ||
-      !Number.isFinite(cost) ||
-      price < 0 ||
-      cost < 0
-    ) {
-      throw new Error('راجع سعر البيع والتكلفة لكل متغير.')
-    }
-
-    return {
-      sku: variant.sku.trim() || generateVariantSku(),
-      barcode:
-        variant.barcode?.trim() || generateVariantBarcode(),
-      size: variant.size?.trim() || null,
-      color: variant.color?.trim() || null,
-      price,
-      cost,
-    }
-  })
+  const variants = input.variants.map(normalizeVariant)
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_create_product_with_variants',
@@ -147,6 +181,7 @@ export async function createProductWithVariantsAction(input: {
       product_category: input.category.trim(),
       product_brand: input.brand?.trim() || null,
       variants,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -158,8 +193,72 @@ export async function createProductWithVariantsAction(input: {
     throw new Error(error.message)
   }
 
-  revalidatePath('/products')
-  revalidatePath('/inventory')
+  revalidateProductPaths()
+
+  return data as string
+}
+
+/**
+ * إنشاء منتج جديد مع المورد والفرع والكميات الأولية.
+ * الكميات تحفظ تلقائيًا في سجل المخزون.
+ */
+export async function createProductWithStockAction(input: {
+  storeId: string
+  branchId: string
+  supplierId: string
+  name: string
+  category: string
+  brand?: string
+  variants: ProductVariantWithQuantityInput[]
+}) {
+  const context = await getAuthorizedStore(input.storeId)
+  const pinTokenHash = await requireStoreSectionPin(context)
+
+  await requireRedaBranch(input.branchId)
+
+  if (
+    !input.name.trim() ||
+    !input.category.trim() ||
+    !input.supplierId ||
+    !Array.isArray(input.variants) ||
+    input.variants.length === 0 ||
+    input.variants.length > 200
+  ) {
+    throw new Error('راجع بيانات المنتج والمورد والمتغيرات.')
+  }
+
+  const variants = input.variants.map((variant) => {
+    const normalized = normalizeVariant(variant)
+
+    return {
+      ...normalized,
+      quantity: validateQuantity(variant.quantity),
+    }
+  })
+
+  const { data, error } = await context.supabase.rpc(
+    'dokkan_create_product_with_stock',
+    {
+      p_store_id: context.storeId,
+      p_branch_id: input.branchId,
+      p_supplier_id: input.supplierId,
+      p_product_name: input.name.trim(),
+      p_product_category: input.category.trim(),
+      p_product_brand: input.brand?.trim() || null,
+      p_variants: variants,
+      p_pin_token_hash: pinTokenHash,
+    }
+  )
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('يوجد SKU أو باركود مكرر. راجع بيانات المتغيرات.')
+    }
+
+    throw new Error(error.message)
+  }
+
+  revalidateProductPaths()
 
   return data as string
 }
@@ -168,18 +267,23 @@ export async function updateProductVariantAction(
   input: { id: string } & ProductVariantInput
 ) {
   const context = await requireRedaContext()
+  const pinTokenHash = await requireStoreSectionPin(context)
+  const { price, cost } = validateVariantPrices(
+    input.price,
+    input.cost
+  )
 
   const { error } = await context.supabase.rpc(
     'dokkan_update_product_variant',
     {
       target_variant_id: input.id,
       variant_sku: input.sku.trim() || generateVariantSku(),
-      variant_barcode:
-        input.barcode?.trim() || generateVariantBarcode(),
+      variant_barcode: input.barcode?.trim() || generateVariantBarcode(),
       variant_size: input.size?.trim() || null,
       variant_color: input.color?.trim() || null,
-      variant_price: input.price,
-      variant_cost: input.cost,
+      variant_price: price,
+      variant_cost: cost,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -191,8 +295,7 @@ export async function updateProductVariantAction(
     throw new Error(error.message)
   }
 
-  revalidatePath('/products')
-  revalidatePath('/inventory')
+  revalidateProductPaths()
 }
 
 export async function updateProductAction(input: {
@@ -203,6 +306,7 @@ export async function updateProductAction(input: {
   status: 'active' | 'inactive'
 }) {
   const context = await requireRedaContext()
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   const { error } = await context.supabase.rpc(
     'dokkan_update_product',
@@ -212,14 +316,151 @@ export async function updateProductAction(input: {
       product_category: input.category.trim(),
       product_brand: input.brand?.trim() || null,
       product_status: input.status,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
-  if (error) throw new Error('Unable to update product')
+  if (error) throw new Error(error.message)
 
-  revalidatePath('/products')
+  revalidateProductPaths()
 }
 
+/**
+ * تعديل بيانات المنتج وربطه بمورد.
+ */
+export async function updateProductWithSupplierAction(input: {
+  id: string
+  name: string
+  category: string
+  brand?: string
+  status: 'active' | 'inactive'
+  supplierId: string
+}) {
+  const context = await requireRedaContext()
+  const pinTokenHash = await requireStoreSectionPin(context)
+
+  if (
+    !input.id ||
+    !input.name.trim() ||
+    !input.category.trim() ||
+    !input.supplierId
+  ) {
+    throw new Error('راجع بيانات المنتج والمورد.')
+  }
+
+  const { error } = await context.supabase.rpc(
+    'dokkan_update_product_with_supplier',
+    {
+      p_product_id: input.id,
+      p_product_name: input.name.trim(),
+      p_product_category: input.category.trim(),
+      p_product_brand: input.brand?.trim() || null,
+      p_product_status: input.status,
+      p_supplier_id: input.supplierId,
+      p_pin_token_hash: pinTokenHash,
+    }
+  )
+
+  if (error) throw new Error(error.message)
+
+  revalidateProductPaths()
+}
+
+/**
+ * إضافة متغير جديد إلى منتج موجود مع تحديد كميته.
+ */
+export async function addProductVariantWithStockAction(input: {
+  productId: string
+  branchId: string
+  variant: ProductVariantWithQuantityInput
+}) {
+  const context = await requireRedaContext()
+  const pinTokenHash = await requireStoreSectionPin(context)
+
+  await requireRedaBranch(input.branchId)
+
+  if (!input.productId) {
+    throw new Error('المنتج غير محدد.')
+  }
+
+  const normalized = normalizeVariant(input.variant)
+  const quantity = validateQuantity(input.variant.quantity)
+
+  const { data, error } = await context.supabase.rpc(
+    'dokkan_add_product_variant_with_stock',
+    {
+      p_product_id: input.productId,
+      p_branch_id: input.branchId,
+      p_variant: {
+        ...normalized,
+        quantity,
+      },
+      p_pin_token_hash: pinTokenHash,
+    }
+  )
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('كود SKU أو الباركود مستخدم بالفعل.')
+    }
+
+    throw new Error(error.message)
+  }
+
+  revalidateProductPaths()
+
+  return data as string
+}
+
+/**
+ * تحديد الكمية النهائية لمتغير في فرع محدد.
+ * لا نطلب من المستخدم تسجيل حركة يدوية.
+ * قاعدة البيانات تسجل فرق الكمية تلقائيًا.
+ */
+export async function setVariantBranchStockAction(input: {
+  branchId: string
+  variantId: string
+  quantity: number
+  note?: string
+}) {
+  const context = await requireRedaContext()
+  const pinTokenHash = await requireStoreSectionPin(context)
+
+  await requireRedaBranch(input.branchId)
+
+  if (!input.variantId) {
+    throw new Error('المتغير غير محدد.')
+  }
+
+  const quantity = validateQuantity(input.quantity)
+
+  const { data, error } = await context.supabase.rpc(
+    'dokkan_set_variant_branch_stock',
+    {
+      p_branch_id: input.branchId,
+      p_variant_id: input.variantId,
+      p_target_quantity: quantity,
+      p_note: input.note?.trim() || null,
+      p_pin_token_hash: pinTokenHash,
+    }
+  )
+
+  if (error) {
+    throw new Error(
+      error.message.includes('insufficient')
+        ? 'لا يمكن تقليل الكمية إلى أقل من الرصيد المتاح.'
+        : error.message
+    )
+  }
+
+  revalidateProductPaths()
+
+  return data as number
+}
+
+/**
+ * الوظيفة القديمة محفوظة للتوافق مع أي شاشة ما زالت تستخدمها.
+ */
 export async function recordInventoryMovementAction(input: {
   storeId: string
   branchId: string
@@ -228,6 +469,7 @@ export async function recordInventoryMovementAction(input: {
   quantity: number
 }) {
   const context = await getAuthorizedStore(input.storeId)
+  const pinTokenHash = await requireStoreSectionPin(context)
 
   await requireRedaBranch(input.branchId)
 
@@ -248,6 +490,7 @@ export async function recordInventoryMovementAction(input: {
       movement: input.type,
       movement_quantity: input.quantity,
       target_reference_id: null,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -255,10 +498,9 @@ export async function recordInventoryMovementAction(input: {
     throw new Error(
       error.message.includes('insufficient')
         ? 'Insufficient stock'
-        : 'Unable to record inventory movement'
+        : error.message
     )
   }
 
-  revalidatePath('/inventory')
-  revalidatePath('/products')
+  revalidateProductPaths()
 }

@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
@@ -20,6 +19,94 @@ async function getScopedStore(storeId?: string) {
     supabase: context.supabase,
     storeId: context.storeId,
   }
+}
+
+async function filterAccessibleBranches<
+  T extends { id: string }
+>(
+  branches: T[],
+  context: Awaited<ReturnType<typeof requireRedaContext>>
+): Promise<T[]> {
+  const role = context.membership.role
+
+  if (role === 'owner' || role === 'admin') {
+    return branches
+  }
+
+  const { data: assignments, error } = await context.supabase
+    .from('dokkan_member_branches')
+    .select('branch_id')
+    .eq('store_id', context.storeId)
+    .eq('member_id', context.membership.id)
+
+  if (error) {
+    throw new Error('Unable to load branch assignments')
+  }
+
+  const allowedIds = new Set(
+    (assignments ?? []).map((item) => item.branch_id)
+  )
+
+  return branches.filter((branch) => allowedIds.has(branch.id))
+}
+
+/**
+ * حساب رصيد كل متغير داخل كل فرع من سجل الحركات.
+ * حركة التسوية adjustment تكون موجبة أو سالبة حسب فرق الكمية.
+ */
+function calculateBranchStock(
+  movements: Array<{
+    branch_id: string
+    product_variant_id: string
+    movement_type: string
+    quantity: number | string
+  }>
+) {
+  const balances = new Map<string, number>()
+
+  for (const movement of movements) {
+    const quantity = Number(movement.quantity)
+
+    if (!Number.isFinite(quantity)) continue
+
+    let signedQuantity = 0
+
+    switch (movement.movement_type) {
+      case 'opening':
+      case 'purchase':
+      case 'return':
+      case 'transfer_in':
+      case 'adjustment':
+        signedQuantity = quantity
+        break
+
+      case 'sale':
+      case 'transfer_out':
+      case 'damage':
+        signedQuantity = -quantity
+        break
+
+      default:
+        continue
+    }
+
+    const key = `${movement.branch_id}:${movement.product_variant_id}`
+
+    balances.set(
+      key,
+      (balances.get(key) ?? 0) + signedQuantity
+    )
+  }
+
+  return Array.from(balances.entries()).map(([key, quantity]) => {
+    const separatorIndex = key.indexOf(':')
+
+    return {
+      branch_id: key.slice(0, separatorIndex),
+      product_variant_id: key.slice(separatorIndex + 1),
+      quantity,
+    }
+  })
 }
 
 export async function getCurrentUser() {
@@ -78,6 +165,7 @@ export async function listDokkanProducts(storeId: string) {
     .select(`
       id,
       store_id,
+      supplier_id,
       name,
       category,
       brand,
@@ -94,21 +182,22 @@ export async function listDokkanProducts(storeId: string) {
 }
 
 export async function listDokkanProductInventory(storeId: string) {
-  const { supabase, storeId: scopedStoreId } =
+  const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
   const [
     { data: products, error: productsError },
-    { data: branches, error: branchesError },
-    { data: movements, error: movementsError },
+    { data: allBranches, error: branchesError },
+    { data: allMovements, error: movementsError },
+    { data: suppliers, error: suppliersError },
   ] = await Promise.all([
     supabase
       .from('dokkan_products')
       .select(`
         id,
         store_id,
-        name,
-        category,
+        supplier_id,
+        name,        category,
         brand,
         status,
         created_at,
@@ -128,16 +217,134 @@ export async function listDokkanProductInventory(storeId: string) {
       .select('id, store_id, branch_id, product_variant_id, movement_type, quantity, created_at')
       .eq('store_id', scopedStoreId)
       .order('created_at', { ascending: true }),
+
+    supabase
+      .from('dokkan_suppliers')
+      .select('id, store_id, name, phone, status')
+      .eq('store_id', scopedStoreId)
+      .order('name', { ascending: true }),
   ])
 
-  if (productsError || branchesError || movementsError) {
+  if (
+    productsError ||
+    branchesError ||
+    movementsError ||
+    suppliersError
+  ) {
     throw new Error('Unable to load product inventory')
+  }
+
+  const branches = await filterAccessibleBranches(
+    allBranches ?? [],
+    context
+  )
+
+  const allowedBranchIds = new Set(
+    branches.map((branch) => branch.id)
+  )
+
+  const movements = (allMovements ?? []).filter(
+    (movement) => allowedBranchIds.has(movement.branch_id)
+  )
+
+  const branchStock = calculateBranchStock(movements)
+
+  const supplierById = new Map(
+    (suppliers ?? []).map((supplier) => [
+      supplier.id,
+      supplier,
+    ])
+  )
+
+  const productsWithSuppliers = (products ?? []).map((product) => ({
+    ...product,
+    supplier: product.supplier_id
+      ? supplierById.get(product.supplier_id) ?? null
+      : null,
+  }))
+
+  return {
+    products: productsWithSuppliers,
+    branches,
+    movements,
+    suppliers: suppliers ?? [],
+    branchStock,
+  }
+}
+
+/**
+ * كتالوج نقطة البيع.
+ * لا يتطلب PIN لأن نقطة البيع مستثناة من حماية PIN.
+ * الفروع والحركات المعروضة تقتصر على الفروع المسموح بها للعضو.
+ */
+export async function listDokkanPosCatalog(storeId: string) {
+  const { context, supabase, storeId: scopedStoreId } =
+    await getScopedStore(storeId)
+
+  const [
+    { data: allBranches, error: branchesError },
+    { data: products, error: productsError },
+  ] = await Promise.all([
+    supabase
+      .from('dokkan_branches')
+      .select('id, store_id, name, status')
+      .eq('store_id', scopedStoreId)
+      .eq('status', 'active')
+      .order('created_at', { ascending: true }),
+
+    supabase
+      .from('dokkan_products')
+      .select(`
+        id,
+        store_id,
+        name,
+        category,
+        brand,
+        status,
+        created_at,
+        dokkan_product_variants(id, sku, barcode, size, color, price, cost)
+      `)
+      .eq('store_id', scopedStoreId)
+      .eq('status', 'active')
+      .order('created_at', { ascending: true }),
+  ])
+
+  if (branchesError || productsError) {
+    throw new Error('Unable to load POS catalog')
+  }
+
+  const branches = await filterAccessibleBranches(
+    allBranches ?? [],
+    context
+  )
+
+  const branchIds = branches.map((branch) => branch.id)
+
+  let movements: Array<{
+    branch_id: string
+    product_variant_id: string
+    movement_type: string
+    quantity: number
+  }> = []
+
+  if (branchIds.length > 0) {
+    const { data, error } = await supabase
+      .from('dokkan_inventory_movements')
+      .select('branch_id, product_variant_id, movement_type, quantity')
+      .eq('store_id', scopedStoreId)
+      .in('branch_id', branchIds)
+
+    if (error) {
+      throw new Error('Unable to load POS inventory')
+    }
+
+    movements = data ?? []
   }
 
   return {
     products: products ?? [],
-    branches: branches ?? [],
-    movements: movements ?? [],
+    branches,
+    movements,
   }
 }
 
@@ -191,9 +398,7 @@ export async function recordDokkanExpense(input: {
   if (error) throw new Error('Unable to record expense')
 
   return data as string
-}
-
-export async function getCurrentMemberContext() {
+}export async function getCurrentMemberContext() {
   const { context } = await getScopedStore()
 
   return {
@@ -330,13 +535,14 @@ export async function getDokkanPurchase(purchaseId: string) {
 }
 
 export async function listDokkanPurchaseCatalog(storeId: string) {
-  const { supabase, storeId: scopedStoreId } =
+  const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
   const [
     { data: products, error: productsError },
-    { data: branches, error: branchesError },
+    { data: allBranches, error: branchesError },
     { data: suppliers, error: suppliersError },
+    { data: variantSuppliers, error: variantSuppliersError },
   ] = await Promise.all([
     supabase
       .from('dokkan_products')
@@ -363,20 +569,43 @@ export async function listDokkanPurchaseCatalog(storeId: string) {
       .eq('store_id', scopedStoreId)
       .eq('status', 'active')
       .order('name'),
+
+    supabase.rpc('dokkan_list_store_variant_suppliers', {
+      p_store_id: scopedStoreId,
+    }),
   ])
 
-  if (productsError || branchesError || suppliersError) {
+  if (
+    productsError ||
+    branchesError ||
+    suppliersError ||
+    variantSuppliersError
+  ) {
     throw new Error('Unable to load purchase catalog')
   }
 
+  const branches = await filterAccessibleBranches(
+    allBranches ?? [],
+    context
+  )
+
   return {
     products: products ?? [],
-    branches: branches ?? [],
+    branches,
     suppliers: suppliers ?? [],
+    variantSuppliers: (variantSuppliers ?? []).map((link: {
+      product_variant_id: string
+      supplier_id: string
+      unit_cost: number | string
+      is_default: boolean
+    }) => ({
+      product_variant_id: link.product_variant_id,
+      supplier_id: link.supplier_id,
+      unit_cost: Number(link.unit_cost),
+      is_default: Boolean(link.is_default),
+    })),
   }
-}
-
-export async function listDokkanAuditEvents(storeId: string) {
+}export async function listDokkanAuditEvents(storeId: string) {
   const { supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
