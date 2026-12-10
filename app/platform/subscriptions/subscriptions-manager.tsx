@@ -2,6 +2,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
   Search,
@@ -12,7 +13,17 @@ import {
   CreditCard,
   ArrowUpLeft,
   RefreshCw,
+  X,
+  Clock,
+  Ban,
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react'
+import {
+  extendPlatformSubscriptionAction,
+  cancelPlatformPaidSubscriptionAction,
+} from '@/app/actions/platform-subscription-controls'
 
 export type PlatformSubscription = {
   id: string
@@ -37,6 +48,8 @@ type FilterType =
   | 'cancelled'
   | 'pending_payment'
   | 'none'
+
+type OperationType = 'extend' | 'cancel'
 
 const FILTERS: { value: FilterType; label: string }[] = [
   { value: 'all', label: 'كل الاشتراكات' },
@@ -103,11 +116,61 @@ function formatDate(value: string | null) {
   })
 }
 
+function toLocalDateInput(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
+function getMinimumExtensionDate(store: PlatformSubscription) {
+  const minimum = new Date()
+  minimum.setHours(0, 0, 0, 0)
+  minimum.setDate(minimum.getDate() + 1)
+
+  if (store.subscription_ends_at) {
+    const currentEnd = new Date(store.subscription_ends_at)
+
+    if (!Number.isNaN(currentEnd.getTime())) {
+      currentEnd.setHours(0, 0, 0, 0)
+
+      if (currentEnd >= minimum) {
+        currentEnd.setDate(currentEnd.getDate() + 1)
+        return toLocalDateInput(currentEnd)
+      }
+    }
+  }
+
+  return toLocalDateInput(minimum)
+}
+
+function dateInputToIso(value: string) {
+  const [year, month, day] = value.split('-').map(Number)
+
+  const date = new Date(
+    year,
+    month - 1,
+    day,
+    23,
+    59,
+    59,
+    999,
+  )
+
+  return date.toISOString()
+}
+
 function isPaidSubscription(store: PlatformSubscription) {
   return (
     store.subscription_status === 'active' &&
+    Boolean(store.plan_code) &&
     store.plan_code !== 'free'
   )
+}
+
+function isPaidPlan(store: PlatformSubscription) {
+  return Boolean(store.plan_code) && store.plan_code !== 'free'
 }
 
 export default function SubscriptionsManager({
@@ -115,8 +178,22 @@ export default function SubscriptionsManager({
 }: {
   stores: PlatformSubscription[]
 }) {
+  const router = useRouter()
+
   const [filter, setFilter] = useState<FilterType>('all')
   const [search, setSearch] = useState('')
+
+  const [selectedStore, setSelectedStore] =
+    useState<PlatformSubscription | null>(null)
+
+  const [operation, setOperation] =
+    useState<OperationType | null>(null)
+
+  const [reason, setReason] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [operationError, setOperationError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
 
   const counts = useMemo(() => {
     return {
@@ -169,8 +246,137 @@ export default function SubscriptionsManager({
     })
   }, [stores, filter, search])
 
+  function openOperation(
+    store: PlatformSubscription,
+    type: OperationType,
+  ) {
+    setSelectedStore(store)
+    setOperation(type)
+    setReason('')
+    setOperationError('')
+    setSuccessMessage('')
+
+    if (type === 'extend') {
+      setEndDate(getMinimumExtensionDate(store))
+    } else {
+      setEndDate('')
+    }
+  }
+
+  function closeOperation() {
+    if (busy) return
+
+    setSelectedStore(null)
+    setOperation(null)
+    setReason('')
+    setEndDate('')
+    setOperationError('')
+  }
+
+  async function submitOperation() {
+    if (!selectedStore || !operation || busy) return
+
+    const cleanReason = reason.trim()
+
+    if (cleanReason.length < 5 || cleanReason.length > 500) {
+      setOperationError('اكتب سببًا واضحًا من 5 إلى 500 حرف.')
+      return
+    }
+
+    if (operation === 'extend') {
+      if (!endDate) {
+        setOperationError('اختر تاريخ انتهاء الاشتراك الجديد.')
+        return
+      }
+
+      const selectedDate = new Date(`${endDate}T23:59:59`)
+
+      if (Number.isNaN(selectedDate.getTime())) {
+        setOperationError('تاريخ الانتهاء غير صحيح.')
+        return
+      }
+
+      if (selectedDate.getTime() <= Date.now()) {
+        setOperationError('يجب اختيار تاريخ في المستقبل.')
+        return
+      }
+
+      if (selectedStore.subscription_ends_at) {
+        const currentEnd = new Date(
+          selectedStore.subscription_ends_at,
+        )
+
+        if (
+          !Number.isNaN(currentEnd.getTime()) &&
+          selectedDate.getTime() <= currentEnd.getTime()
+        ) {
+          setOperationError(
+            'يجب أن يكون التاريخ الجديد بعد تاريخ الانتهاء الحالي.',
+          )
+          return
+        }
+      }
+    }
+
+    setBusy(true)
+    setOperationError('')
+
+    try {
+      if (operation === 'extend') {
+        await extendPlatformSubscriptionAction({
+          storeId: selectedStore.id,
+          subscriptionEndsAt: dateInputToIso(endDate),
+          reason: cleanReason,
+        })
+
+        setSuccessMessage(
+          `تم تمديد اشتراك متجر "${selectedStore.name}" بنجاح.`,
+        )
+      } else {
+        await cancelPlatformPaidSubscriptionAction({
+          storeId: selectedStore.id,
+          reason: cleanReason,
+        })
+
+        setSuccessMessage(
+          `تم تحويل متجر "${selectedStore.name}" إلى الخطة المجانية.`,
+        )
+      }
+
+      setSelectedStore(null)
+      setOperation(null)
+      setReason('')
+      setEndDate('')
+      router.refresh()
+    } catch (error) {
+      setOperationError(
+        error instanceof Error
+          ? error.message
+          : 'حدث خطأ غير متوقع أثناء تنفيذ العملية.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
+      {successMessage && (
+        <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
+          <CheckCircle2 size={21} className="mt-0.5 shrink-0" />
+          <div className="flex-1 text-sm font-bold">
+            {successMessage}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSuccessMessage('')}
+            aria-label="إغلاق رسالة النجاح"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
+
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           title="إجمالي المتاجر"
@@ -358,15 +564,238 @@ export default function SubscriptionsManager({
                       : 'متوقف'}
                   </div>
                 )}
+
+              {isPaidPlan(store) && (
+                <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 bg-white p-5">
+                  {isPaidSubscription(store) && (
+                    <button
+                      type="button"
+                      onClick={() => openOperation(store, 'extend')}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#E7F7F5] px-4 py-3 text-sm font-extrabold text-[#117D7D] transition hover:bg-[#D5F0ED]"
+                    >
+                      <Clock size={17} />
+                      تمديد الاشتراك
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => openOperation(store, 'cancel')}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-extrabold text-red-700 transition hover:bg-red-100"
+                  >
+                    <Ban size={17} />
+                    إلغاء المدفوع والتحويل إلى Free
+                  </button>
+                </div>
+              )}
             </article>
           ))
         )}
       </section>
 
       <p className="text-xs leading-6 text-slate-500">
-        هذه الشاشة للعرض والمتابعة فقط في هذه المرحلة.
-        لا يتم تعديل أو إلغاء أي اشتراك من خلالها.
+        التمديد والإلغاء يسجلان في سجل تدقيق المنصة. تغيير الخطة المدفوعة
+        يتم من خلال طلب ترقية وإثبات دفع وموافقة مالك المنصة.
       </p>
+
+      {selectedStore && operation && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="subscription-operation-title"
+        >
+          <div className="my-auto w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 p-5">
+              <div>
+                <h2
+                  id="subscription-operation-title"
+                  className="text-lg font-black text-[#142B45]"
+                >
+                  {operation === 'extend'
+                    ? 'تمديد الاشتراك'
+                    : 'إلغاء الاشتراك المدفوع'}
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-500">
+                  {selectedStore.name}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeOperation}
+                disabled={busy}
+                className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 disabled:opacity-40"
+                aria-label="إغلاق"
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            <div className="space-y-5 p-5">
+              {operation === 'extend' ? (
+                <>
+                  <div className="rounded-2xl border border-[#BCE8E2] bg-[#F0FAF8] p-4">
+                    <div className="flex items-start gap-3">
+                      <Clock
+                        size={21}
+                        className="mt-0.5 shrink-0 text-[#117D7D]"
+                      />
+
+                      <div>
+                        <p className="font-extrabold text-[#142B45]">
+                          تمديد مدة الاشتراك
+                        </p>
+
+                        <p className="mt-1 text-sm leading-6 text-slate-600">
+                          سيتم تحديث تاريخ انتهاء الاشتراك فقط،
+                          مع الاحتفاظ بالخطة الحالية وتسجيل سبب التمديد.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="subscription-end-date"
+                      className="mb-2 block text-sm font-bold text-slate-700"
+                    >
+                      تاريخ الانتهاء الجديد
+                    </label>
+
+                    <input
+                      id="subscription-end-date"
+                      type="date"
+                      min={getMinimumExtensionDate(selectedStore)}
+                      value={endDate}
+                      onChange={(event) => setEndDate(event.target.value)}
+                      disabled={busy}
+                      className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-[#159B9B] focus:ring-2 focus:ring-[#159B9B]/10"
+                    />
+
+                    <p className="mt-2 text-xs text-slate-500">
+                      يجب أن يكون التاريخ بعد تاريخ الانتهاء الحالي.
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                  <div className="flex items-start gap-3">
+                    <AlertTriangle
+                      size={22}
+                      className="mt-0.5 shrink-0 text-amber-700"
+                    />
+
+                    <div className="space-y-2">
+                      <p className="font-extrabold text-amber-900">
+                        تأكيد التحويل إلى الخطة المجانية
+                      </p>
+
+                      <p className="text-sm leading-6 text-amber-900">
+                        سيتم إلغاء الاشتراك المدفوع فورًا وتحويل المتجر
+                        إلى Free الدائمة.
+                      </p>
+
+                      <ul className="list-disc space-y-1 pr-5 text-sm leading-6 text-amber-900">
+                        <li>لن يتم حذف المنتجات أو الفواتير أو المخزون.</li>
+                        <li>لن تتغير حالة تشغيل المتجر.</li>
+                        <li>
+                          العناصر التي تتجاوز حدود Free لن تحذف تلقائيًا.
+                        </li>
+                        <li>
+                          ستطبق حدود الخطة المجانية على الاستخدام.
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="subscription-operation-reason"
+                  className="mb-2 block text-sm font-bold text-slate-700"
+                >
+                  سبب العملية <span className="text-red-600">*</span>
+                </label>
+
+                <textarea
+                  id="subscription-operation-reason"
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  disabled={busy}
+                  rows={3}
+                  maxLength={500}
+                  placeholder={
+                    operation === 'extend'
+                      ? 'اكتب سبب تمديد الاشتراك...'
+                      : 'اكتب سبب إلغاء الاشتراك والتحويل إلى Free...'
+                  }
+                  className="w-full resize-y rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-[#159B9B] focus:ring-2 focus:ring-[#159B9B]/10"
+                />
+
+                <p className="mt-1 text-left text-xs text-slate-400">
+                  {reason.trim().length} / 500
+                </p>
+              </div>
+
+              {operationError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-bold leading-6 text-red-700">
+                  {operationError}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-3 pt-1 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={closeOperation}
+                  disabled={busy}
+                  className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm font-extrabold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                >
+                  رجوع
+                </button>
+
+                <button
+                  type="button"
+                  onClick={submitOperation}
+                  disabled={
+                    busy ||
+                    reason.trim().length < 5 ||
+                    (operation === 'extend' && !endDate)
+                  }
+                  className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold text-white transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    operation === 'extend'
+                      ? 'bg-[#117D7D] hover:bg-[#0D6B6B]'
+                      : 'bg-red-600 hover:bg-red-700'
+                  }`}
+                >
+                  {busy ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" />
+                      جارٍ التنفيذ...
+                    </>
+                  ) : operation === 'extend' ? (
+                    <>
+                      <Clock size={18} />
+                      تأكيد التمديد
+                    </>
+                  ) : (
+                    <>
+                      <Ban size={18} />
+                      تأكيد الإلغاء والتحويل
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <p className="text-center text-xs leading-5 text-slate-400">
+                سيتم تسجيل العملية وسببها في سجل تدقيق المنصة.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
