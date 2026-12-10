@@ -114,9 +114,10 @@ const modules: ModuleItem[] = [
   },
   {
     title: "سجل عمليات المنصة",
-    description: "مراجعة التغييرات والإجراءات الإدارية.",
+    description: "مراجعة التغييرات والإجراءات الإدارية مع البحث والتصفية وعرض تفاصيل كل عملية.",
+    href: "/platform/audit",
     icon: Activity,
-    available: false,
+    available: true,
   },
   {
     title: "إعدادات المنصة",
