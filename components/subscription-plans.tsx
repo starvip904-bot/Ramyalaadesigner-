@@ -1,4 +1,3 @@
-
 import Link from "next/link";
 import { Check, ChevronLeft, Crown, Sparkles } from "lucide-react";
 
@@ -10,7 +9,7 @@ export type LandingPlan = {
   limits: {
     stores: number | string;
     branches: number | string;
-    users: number | string;
+    users?: number | string;
     products: number | string;
     storageGb: number | string;
   };
@@ -89,7 +88,6 @@ export function PlanGrid({
         const limits = [
           ["المتاجر", formatLimit(plan.limits?.stores, "متجر")],
           ["الفروع", formatLimit(plan.limits?.branches, "فرع")],
-          ["المستخدمون", formatLimit(plan.limits?.users, "مستخدم")],
           ["المنتجات النشطة", formatLimit(plan.limits?.products, "منتج")],
           ["التخزين", formatLimit(plan.limits?.storageGb, "GB")],
         ];
