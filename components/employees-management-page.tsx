@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -14,6 +13,7 @@ import {
   UsersRound,
   Building2,
   Check,
+  Clock3,
 } from 'lucide-react'
 import {
   createEmployee,
@@ -21,9 +21,10 @@ import {
   setEmployeeStatus,
 } from '@/app/actions/employees'
 import EmployeeMonthlyAttendancePanel from '@/components/employee-monthly-attendance-panel'
+import EmployeeWeeklySchedule from '@/components/employee-weekly-schedule'
 
 type EmployeeStatus = 'active' | 'inactive'
-type PageTab = 'employees' | 'attendance'
+type PageTab = 'employees' | 'attendance' | 'schedule'
 
 type Employee = {
   id: string
@@ -152,7 +153,9 @@ export default function EmployeesManagementPage({
     })
   }
 
-  async function saveEmployee(event: React.FormEvent<HTMLFormElement>) {
+  async function saveEmployee(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault()
     setError('')
 
@@ -253,7 +256,7 @@ export default function EmployeesManagementPage({
             الموظفون والحضور والانصراف
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            إدارة بيانات العاملين وتسجيل الحضور والانصراف ومتابعة التقارير
+            إدارة بيانات العاملين والحضور والانصراف وتنظيم الورديات
           </p>
         </div>
 
@@ -269,21 +272,21 @@ export default function EmployeesManagementPage({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 rounded-2xl border bg-white p-2">
+      <div className="grid grid-cols-3 gap-2 rounded-2xl border bg-white p-2">
         <button
           type="button"
           onClick={() => {
             setActiveTab('employees')
             setError('')
           }}
-          className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-bold transition ${
+          className={`flex items-center justify-center gap-2 rounded-xl px-2 py-3 text-xs font-bold transition sm:px-3 sm:text-sm ${
             activeTab === 'employees'
               ? 'bg-teal-700 text-white shadow-sm'
               : 'text-slate-600 hover:bg-slate-50'
           }`}
         >
           <UsersRound size={18} />
-          قائمة الموظفين
+          الموظفون
         </button>
 
         <button
@@ -292,19 +295,40 @@ export default function EmployeesManagementPage({
             setActiveTab('attendance')
             setError('')
           }}
-          className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-bold transition ${
+          className={`flex items-center justify-center gap-2 rounded-xl px-2 py-3 text-xs font-bold transition sm:px-3 sm:text-sm ${
             activeTab === 'attendance'
               ? 'bg-teal-700 text-white shadow-sm'
               : 'text-slate-600 hover:bg-slate-50'
           }`}
         >
           <CalendarDays size={18} />
-          الحضور والانصراف
+          الحضور
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('schedule')
+            setError('')
+          }}
+          className={`flex items-center justify-center gap-2 rounded-xl px-2 py-3 text-xs font-bold transition sm:px-3 sm:text-sm ${
+            activeTab === 'schedule'
+              ? 'bg-teal-700 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Clock3 size={18} />
+          الورديات
         </button>
       </div>
 
       {activeTab === 'attendance' ? (
         <EmployeeMonthlyAttendancePanel
+          employees={employees}
+          branches={branches}
+        />
+      ) : activeTab === 'schedule' ? (
+        <EmployeeWeeklySchedule
           employees={employees}
           branches={branches}
         />
@@ -367,7 +391,8 @@ export default function EmployeesManagementPage({
 
             <div className="mt-5 space-y-3">
               {filteredEmployees.map((employee) => {
-                const employeeBranches = getEmployeeBranchNames(employee)
+                const employeeBranches =
+                  getEmployeeBranchNames(employee)
 
                 return (
                   <div
@@ -502,8 +527,9 @@ export default function EmployeesManagementPage({
                         فروع عمل الموظف
                       </p>
                       <p className="mt-1 text-xs leading-6 text-slate-500">
-                        اختر الفرع أو الفروع التي يعمل بها الموظف. سيتم تسجيل
-                        الحضور والانصراف على أحد الفروع المعيّنة له.
+                        اختر الفرع أو الفروع التي يعمل بها الموظف.
+                        سيتم تسجيل الحضور والانصراف على أحد الفروع
+                        المعيّنة له.
                       </p>
                     </div>
 
@@ -514,7 +540,8 @@ export default function EmployeesManagementPage({
                     ) : (
                       <div className="max-h-52 space-y-2 overflow-y-auto rounded-xl border p-3">
                         {activeBranches.map((branch) => {
-                          const checked = form.branchIds.includes(branch.id)
+                          const checked =
+                            form.branchIds.includes(branch.id)
 
                           return (
                             <label
@@ -567,8 +594,8 @@ export default function EmployeesManagementPage({
 
                 {isManager && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-600">
-                    يمكنك تعديل الاسم ورقم الهاتف فقط من خلال نطاق الفروع
-                    المسموح لك بإدارته.
+                    يمكنك تعديل الاسم ورقم الهاتف فقط من خلال نطاق
+                    الفروع المسموح لك بإدارته.
                   </div>
                 )}
 
