@@ -1,4 +1,3 @@
-
 import Link from "next/link";
 import { ArrowLeft, Store } from "lucide-react";
 
@@ -36,7 +35,6 @@ export default async function PricingPage() {
 
   const addonOrder = [
     "extra_branch",
-    "extra_user",
     "extra_storage_10gb",
   ];
 
@@ -82,7 +80,7 @@ export default async function PricingPage() {
         <SubscriptionHero
           eyebrow="خطط مرنة لنمو تجارتك"
           title="اختر الباقة التي تناسب نشاطك"
-          description="اختر الباقة المدفوعة المناسبة لنشاطك التجاري، ووسّع إمكانياتك مع نمو فريقك وفروعك. الأسعار والحدود يتم جلبها مباشرة من كتالوج المنصة المعتمد."
+          description="اختر الباقة المدفوعة المناسبة لنشاطك التجاري، ووسّع إمكانياتك مع نمو تجارتك وفروعك. الأسعار والحدود يتم جلبها مباشرة من كتالوج المنصة المعتمد."
         />
 
         <section>
@@ -131,7 +129,7 @@ export default async function PricingPage() {
               </p>
             </div>
 
-            <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
               {addons.map((addon) => (
                 <div
                   key={addon.code}
