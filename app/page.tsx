@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ClipboardList,
+  Clock3,
   LayoutDashboard,
   Package,
   Receipt,
@@ -29,7 +30,7 @@ type PublicPlan = {
   limits: {
     stores: number | string;
     branches: number | string;
-    users: number | string;
+    users?: number | string;
     products: number | string;
     storageGb: number | string;
   };
@@ -108,9 +109,9 @@ const features = [
     description: "افهم أداء تجارتك واتخذ قراراتك بناءً على الأرقام.",
   },
   {
-    icon: ShieldCheck,
-    title: "صلاحيات المستخدمين",
-    description: "حدد لكل موظف الأقسام والعمليات المسموح له باستخدامها.",
+    icon: Clock3,
+    title: "إدارة الموظفين والورديات",
+    description: "تابع بيانات الموظفين والحضور والانصراف ونظّم جداول الورديات الأسبوعية.",
   },
   {
     icon: Receipt,
@@ -146,9 +147,9 @@ const faqs = [
       "يمكنك الترقية إلى باقة أعلى عندما تحتاج إلى حدود أو مميزات إضافية.",
   },
   {
-    question: "هل يمكن إضافة فروع أو مستخدمين أو مساحة تخزين؟",
+    question: "هل يمكن إضافة فروع أو مساحة تخزين؟",
     answer:
-      "تتوفر إضافات اختيارية للفروع والمستخدمين ومساحة التخزين، وتظهر أسعارها الحالية في قسم الباقات.",
+      "تتوفر إضافات اختيارية للفروع ومساحة التخزين، وتظهر أسعارها الحالية في قسم الباقات.",
   },
   {
     question: "هل بيانات متجري منفصلة عن المتاجر الأخرى؟",
@@ -160,6 +161,10 @@ const faqs = [
 function formatLimit(value: number | string | undefined, unit: string) {
   if (value === undefined || value === null || value === "custom") {
     return "حسب الاتفاق";
+  }
+
+  if (value === "unlimited") {
+    return "غير محدود";
   }
 
   return `${value} ${unit}`;
@@ -193,7 +198,7 @@ function getBillingLabel(billing: string, monthlyLabel: string) {
 }
 
 function getAddonOrder(addons: Record<string, PublicAddon>) {
-  const order = ["extra_branch", "extra_user", "extra_storage_10gb"];
+  const order = ["extra_branch", "extra_storage_10gb"];
 
   return order
     .map((code) => addons[code])
@@ -439,7 +444,9 @@ export default async function HomePage() {
             </div>
           </div>
         </div>
-      </section>      {/* Features */}
+      </section>
+
+      {/* Features */}
       <section
         id="features"
         className="scroll-mt-24 px-4 py-20 sm:px-6 lg:px-8"
@@ -579,10 +586,6 @@ export default async function HomePage() {
                     value: formatLimit(plan.limits?.branches, "فرع"),
                   },
                   {
-                    label: "المستخدمون",
-                    value: formatLimit(plan.limits?.users, "مستخدم"),
-                  },
-                  {
                     label: "المنتجات النشطة",
                     value: formatLimit(plan.limits?.products, "منتج"),
                   },
@@ -671,9 +674,9 @@ export default async function HomePage() {
                     {Array.isArray(plan.features) &&
                     plan.features.length > 0 ? (
                       <ul className="space-y-3">
-                        {plan.features.map((item) => (
+                        {plan.features.map((item, index) => (
                           <li
-                            key={item}
+                            key={`${plan.code}-${index}`}
                             className="flex items-start gap-2 text-sm leading-6 text-slate-600"
                           >
                             <Check
@@ -721,7 +724,7 @@ export default async function HomePage() {
                 يمكنك إضافة موارد إضافية حسب احتياج نشاطك التجاري.
               </p>
 
-              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 {addons.map((addon) => (
                   <div
                     key={addon.code}
@@ -749,7 +752,9 @@ export default async function HomePage() {
             المنصة، وقد تتغير وفق إعدادات مالك المنصة.
           </p>
         </div>
-      </section>      {/* CTA */}
+      </section>
+
+      {/* CTA */}
       <section className="px-4 pb-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl overflow-hidden rounded-[2rem] bg-gradient-to-l from-[#142B45] to-[#117F82] px-6 py-14 text-center text-white sm:px-12">
           <span className="inline-flex rounded-full bg-white/15 p-3">
