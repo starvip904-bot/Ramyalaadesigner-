@@ -3,6 +3,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import type { LucideIcon } from 'lucide-react'
 import {
   LayoutDashboard,
   Store,
@@ -25,7 +26,19 @@ import {
   X,
 } from 'lucide-react'
 
-const navGroups = [
+type NavItem = {
+  label: string
+  href: string
+  icon: LucideIcon
+  section?: string
+}
+
+type NavGroup = {
+  title: string
+  items: NavItem[]
+}
+
+const navGroups: NavGroup[] = [
   {
     title: 'الرئيسية',
     items: [
@@ -35,36 +48,11 @@ const navGroups = [
   {
     title: 'إدارة البضاعة',
     items: [
-      {
-        label: 'قائمة المنتجات',
-        href: '/inventory',
-        icon: Package,
-        section: 'المنتجات والمخزون',
-      },
-      {
-        label: 'الجرد',
-        href: '/inventory-counts',
-        icon: ClipboardList,
-        section: 'المنتجات والمخزون',
-      },
-      {
-        label: 'التحويلات بين الفروع',
-        href: '/transfers',
-        icon: ArrowLeftRight,
-        section: 'المنتجات والمخزون',
-      },
-      {
-        label: 'الموردون',
-        href: '/suppliers',
-        icon: Boxes,
-        section: 'الموردون والمشتريات',
-      },
-      {
-        label: 'فواتير المشتريات',
-        href: '/purchases',
-        icon: Truck,
-        section: 'الموردون والمشتريات',
-      },
+      { label: 'قائمة المنتجات', href: '/inventory', icon: Package, section: 'المنتجات والمخزون' },
+      { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList, section: 'المنتجات والمخزون' },
+      { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight, section: 'المنتجات والمخزون' },
+      { label: 'الموردون', href: '/suppliers', icon: Boxes, section: 'الموردون والمشتريات' },
+      { label: 'فواتير المشتريات', href: '/purchases', icon: Truck, section: 'الموردون والمشتريات' },
     ],
   },
   {
@@ -254,10 +242,7 @@ export default function DokkanSidebar({
                                 : 'bg-transparent text-[var(--muted)] group-hover:bg-[var(--surface)] group-hover:text-[var(--brand)]'
                             }`}
                           >
-                            <Icon
-                              size={19}
-                              strokeWidth={active ? 2.4 : 2}
-                            />
+                            <Icon size={19} strokeWidth={active ? 2.4 : 2} />
                           </span>
 
                           <span className="min-w-0 flex-1 leading-5">
