@@ -1,3 +1,4 @@
+
 'use client'
 
 import {
@@ -26,6 +27,7 @@ import {
   updateProductVariantAction,
   addProductVariantWithStockAction,
   setVariantBranchStockAction,
+  recordOpeningStockWithCostAction,
   type ProductVariantInput,
 } from '@/app/actions/products'
 import { listVariantSuppliersAction } from '@/app/actions/variant-suppliers'
@@ -112,6 +114,15 @@ type ProductForm = {
   category: string
   brand: string
   branchId: string
+}
+
+type StockEditor = {
+  branchId: string
+  variantId: string
+  productName: string
+  variantName: string
+  currentQuantity: number
+  isOpening: boolean
 }
 
 const emptyVariant = (): VariantDraft => ({
@@ -352,6 +363,13 @@ function SelectField({
   )
 }
 
+function money(value: number) {
+  return `${Number(value || 0).toLocaleString('ar-EG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ج.م`
+}
+
 export default function ProductInventoryPage({
   mode,
   initialData,
@@ -378,15 +396,9 @@ export default function ProductInventoryPage({
     emptyVariant(),
   ])
 
-  const [stockEditor, setStockEditor] = useState<{
-    branchId: string
-    variantId: string
-    productName: string
-    variantName: string
-    currentQuantity: number
-  } | null>(null)
-
+  const [stockEditor, setStockEditor] = useState<StockEditor | null>(null)
   const [targetQuantity, setTargetQuantity] = useState('0')
+  const [openingUnitCost, setOpeningUnitCost] = useState('0')
   const [stockNote, setStockNote] = useState('')
   const [selectedSupplier, setSelectedSupplier] = useState('all')
 
@@ -404,7 +416,6 @@ export default function ProductInventoryPage({
     [data.products]
   )
 
-  // تحميل روابط الموردين لكل المتغيرات حتى يعمل الفلتر على البيانات الفعلية.
   useEffect(() => {
     if (activeTab !== 'suppliers') return
 
@@ -570,7 +581,7 @@ export default function ProductInventoryPage({
           size: variant.size,
           color: variant.color,
           price: Number(variant.price),
-          cost: Number(variant.cost),
+          cost: 0,
         }))
 
         if (editing) {
@@ -607,7 +618,7 @@ export default function ProductInventoryPage({
                   size: variant.size,
                   color: variant.color,
                   price: Number(variant.price),
-                  cost: Number(variant.cost),
+                  cost: 0,
                   quantity: 0,
                 },
               })
@@ -647,15 +658,34 @@ export default function ProductInventoryPage({
   ) => {
     const quantity = getStock(branch.id, variant.id)
 
+    const hasOperationalMovements = data.movements.some(
+      (movement) =>
+        movement.product_variant_id === variant.id &&
+        movement.movement_type !== 'opening'
+    )
+
+    const hasOpeningInThisBranch = data.movements.some(
+      (movement) =>
+        movement.product_variant_id === variant.id &&
+        movement.branch_id === branch.id &&
+        movement.movement_type === 'opening'
+    )
+
+    const isOpening =
+      !hasOperationalMovements &&
+      !hasOpeningInThisBranch
+
     setStockEditor({
       branchId: branch.id,
       variantId: variant.id,
       productName: product.name,
       variantName: variant.sku,
       currentQuantity: quantity,
+      isOpening,
     })
 
-    setTargetQuantity(String(quantity))
+    setTargetQuantity(isOpening ? '0' : String(quantity))
+    setOpeningUnitCost('0')
     setStockNote('')
     setError('')
   }
@@ -670,20 +700,49 @@ export default function ProductInventoryPage({
       return
     }
 
+    if (stockEditor.isOpening && quantity <= 0) {
+      setError('أدخل كمية افتتاحية أكبر من صفر.')
+      return
+    }
+
+    const unitCost = Number(openingUnitCost)
+
+    if (
+      stockEditor.isOpening &&
+      (!Number.isFinite(unitCost) || unitCost < 0)
+    ) {
+      setError('أدخل تكلفة وحدة صحيحة لا تقل عن صفر.')
+      return
+    }
+
     setError('')
     setNotice('')
 
     startTransition(async () => {
       try {
-        await setVariantBranchStockAction({
-          branchId: stockEditor.branchId,
-          variantId: stockEditor.variantId,
-          quantity,
-          note: stockNote,
-        })
+        if (stockEditor.isOpening) {
+          await recordOpeningStockWithCostAction({
+            branchId: stockEditor.branchId,
+            variantId: stockEditor.variantId,
+            quantity,
+            unitCost,
+            note: stockNote,
+          })
+        } else {
+          await setVariantBranchStockAction({
+            branchId: stockEditor.branchId,
+            variantId: stockEditor.variantId,
+            quantity,
+            note: stockNote,
+          })
+        }
 
         setStockEditor(null)
-        setNotice('تم تحديث رصيد المتغير في الفرع المحدد.')
+        setNotice(
+          stockEditor.isOpening
+            ? 'تم تسجيل الرصيد الافتتاحي وتحديث متوسط التكلفة.'
+            : 'تم تحديث رصيد الفرع كتسوية دون تغيير متوسط التكلفة.'
+        )
         reload()
       } catch (reason) {
         setError(
@@ -746,86 +805,114 @@ export default function ProductInventoryPage({
       </div>
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {product.dokkan_product_variants.map((variant) => (
-          <div
-            key={variant.id}
-            className="rounded-xl border border-[#edf0f3] bg-[#f8fafb] p-3"
-          >
-            <div className="flex flex-wrap justify-between gap-2 text-sm font-bold">
-              <span>{variant.sku}</span>
-              <span>{Number(variant.price).toLocaleString('ar-EG')} ج.م</span>
-            </div>
+        {product.dokkan_product_variants.map((variant) => {
+          const averageCost = Number(variant.cost || 0)
+          const salePrice = Number(variant.price || 0)
+          const profit = salePrice - averageCost
 
-            <p className="mt-1 text-xs text-[#64748b]">
-              {variant.size || 'مقاس عام'} · {variant.color || 'لون عام'}
-            </p>
-
-            <p className="mt-1 text-xs text-[#64748b]">
-              الباركود: {variant.barcode || 'غير متوفر'}
-            </p>
-
-            {activeTab === 'suppliers' && supplierLinksReady && (
-              <div className="mt-3">
-                <VariantSupplierManager
-                  variantId={variant.id}
-                  suppliers={data.suppliers}
-                />
+          return (
+            <div
+              key={variant.id}
+              className="rounded-xl border border-[#edf0f3] bg-[#f8fafb] p-3"
+            >
+              <div className="flex flex-wrap justify-between gap-2 text-sm font-bold">
+                <span>{variant.sku}</span>
+                <span>{money(salePrice)}</span>
               </div>
-            )}
 
-            {mode === 'inventory' && activeTab === 'products' && (
-              <div className="mt-3 space-y-2">
-                {data.branches
-                  .filter((branch) => branch.store_id === product.store_id)
-                  .map((branch) => {
-                    const quantity = getStock(branch.id, variant.id)
+              <p className="mt-1 text-xs text-[#64748b]">
+                {variant.size || 'مقاس عام'} · {variant.color || 'لون عام'}
+              </p>
 
-                    return (
-                      <div
-                        key={branch.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-3"
-                      >
-                        <div>
-                          <p className="text-xs font-bold">{branch.name}</p>
-                          <p className={`mt-1 text-sm font-extrabold ${
-                            quantity <= 0
-                              ? 'text-[#c43e3e]'
-                              : quantity < 5
-                                ? 'text-[#b7791f]'
-                                : 'text-[#087f70]'
-                          }`}>
-                            {quantity.toLocaleString('ar-EG')} قطعة
-                          </p>
-                        </div>
+              <p className="mt-1 text-xs text-[#64748b]">
+                الباركود: {variant.barcode || 'غير متوفر'}
+              </p>
 
-                        <button
-                          type="button"
-                          onClick={() => openStockEditor(product, variant, branch)}
-                          className="rounded-lg bg-[#0d9488] px-3 py-2 text-xs font-bold text-white"
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <div className="rounded-lg bg-white p-2">
+                  <p className="text-[11px] text-[#64748b]">
+                    متوسط تكلفة الوحدة
+                  </p>
+                  <p className="mt-1 text-sm font-extrabold text-[#172b3a]">
+                    {money(averageCost)}
+                  </p>
+                </div>
+
+                <div className="rounded-lg bg-white p-2">
+                  <p className="text-[11px] text-[#64748b]">
+                    هامش الربح للوحدة
+                  </p>
+                  <p className={`mt-1 text-sm font-extrabold ${
+                    profit >= 0 ? 'text-[#087f70]' : 'text-[#c43e3e]'
+                  }`}>
+                    {money(profit)}
+                  </p>
+                </div>
+              </div>
+
+              {activeTab === 'suppliers' && supplierLinksReady && (
+                <div className="mt-3">
+                  <VariantSupplierManager
+                    variantId={variant.id}
+                    suppliers={data.suppliers}
+                  />
+                </div>
+              )}
+
+              {mode === 'inventory' && activeTab === 'products' && (
+                <div className="mt-3 space-y-2">
+                  {data.branches
+                    .filter((branch) => branch.store_id === product.store_id)
+                    .map((branch) => {
+                      const quantity = getStock(branch.id, variant.id)
+
+                      return (
+                        <div
+                          key={branch.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-3"
                         >
-                          تعديل الكمية
-                        </button>
-                      </div>
-                    )
-                  })}
-              </div>
-            )}
+                          <div>
+                            <p className="text-xs font-bold">{branch.name}</p>
+                            <p className={`mt-1 text-sm font-extrabold ${
+                              quantity <= 0
+                                ? 'text-[#c43e3e]'
+                                : quantity < 5
+                                  ? 'text-[#b7791f]'
+                                  : 'text-[#087f70]'
+                            }`}>
+                              {quantity.toLocaleString('ar-EG')} قطعة
+                            </p>
+                          </div>
 
-            {mode === 'products' && activeTab === 'products' && variant.barcode && (
-              <button
-                type="button"
-                onClick={() => printProductBarcodes({
-                  ...product,
-                  dokkan_product_variants: [variant],
-                })}
-                className="mt-3 flex items-center gap-2 rounded-lg bg-[#edf2ff] px-3 py-2 text-xs font-bold text-[#3156a5]"
-              >
-                <Printer size={14} />
-                طباعة باركود المتغير
-              </button>
-            )}
-          </div>
-        ))}
+                          <button
+                            type="button"
+                            onClick={() => openStockEditor(product, variant, branch)}
+                            className="rounded-lg bg-[#0d9488] px-3 py-2 text-xs font-bold text-white"
+                          >
+                            {quantity <= 0 ? 'تسجيل الرصيد' : 'تعديل الكمية'}
+                          </button>
+                        </div>
+                      )
+                    })}
+                </div>
+              )}
+
+              {mode === 'products' && activeTab === 'products' && variant.barcode && (
+                <button
+                  type="button"
+                  onClick={() => printProductBarcodes({
+                    ...product,
+                    dokkan_product_variants: [variant],
+                  })}
+                  className="mt-3 flex items-center gap-2 rounded-lg bg-[#edf2ff] px-3 py-2 text-xs font-bold text-[#3156a5]"
+                >
+                  <Printer size={14} />
+                  طباعة باركود المتغير
+                </button>
+              )}
+            </div>
+          )
+        })}
       </div>
     </article>
   )
@@ -1090,8 +1177,8 @@ export default function ProductInventoryPage({
               </h3>
               <p className="mt-1 text-sm text-[#64748b]">
                 {editing
-                  ? 'عدّل بيانات المنتج ومتغيراته وأسعاره. لا يتم تغيير الأرصدة الحالية.'
-                  : 'أدخل تعريف المنتج ومتغيراته وأسعارها. الكميات والمورد الفعلي يُسجلان من فاتورة المشتريات والاستلام.'}
+                  ? 'عدّل بيانات المنتج ومتغيراته وأسعار البيع. متوسط التكلفة لا يتم تعديله يدويًا.'
+                  : 'أدخل تعريف المنتج ومتغيراته وأسعار البيع. يبدأ متوسط التكلفة بصفر ويتحدد عند تسجيل الرصيد الافتتاحي أو استلام المشتريات.'}
               </p>
             </div>
 
@@ -1148,7 +1235,7 @@ export default function ProductInventoryPage({
                 <div>
                   <h4 className="font-extrabold">متغيرات المنتج</h4>
                   <p className="mt-1 text-xs text-[#64748b]">
-                    كل مقاس أو لون أو تركيبة لها SKU وباركود وسعر وتكلفة مستقلة.
+                    كل مقاس أو لون أو تركيبة لها SKU وباركود وسعر بيع مستقل. متوسط التكلفة يُحسب تلقائيًا.
                   </p>
                 </div>
 
@@ -1203,21 +1290,19 @@ export default function ProductInventoryPage({
                     onChange={(event) => updateVariant(index, { price: Number(event.target.value) })}
                   />
 
-                  <Field
-                    label="التكلفة المرجعية بالجنيه"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    required
-                    value={variant.cost}
-                    onChange={(event) => updateVariant(index, { cost: Number(event.target.value) })}
-                  />
-
-                  {variant.id && (
-                    <p className="self-end pb-2 text-xs text-[#64748b]">
-                      تعديل بيانات المتغير لا يغير أرصدته الحالية.
+                  <div className="rounded-xl bg-[#f1f5f9] p-3">
+                    <p className="text-xs font-semibold text-[#64748b]">
+                      متوسط التكلفة الحالي
                     </p>
-                  )}
+                    <p className="mt-2 text-sm font-extrabold text-[#172b3a]">
+                      {variant.id
+                        ? money(variant.cost)
+                        : money(0)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#64748b]">
+                      للقراءة فقط — يتغير من الرصيد الافتتاحي والمشتريات المستلمة.
+                    </p>
+                  </div>
 
                   {variants.length > 1 && (
                     <button
@@ -1234,7 +1319,7 @@ export default function ProductInventoryPage({
             </div>
 
             <div className="rounded-xl bg-[#edf4f4] p-3 text-xs leading-6 text-[#475569]">
-              <strong>ملاحظة مهمة:</strong> حفظ المنتج لا ينشئ فاتورة شراء ولا يضيف كمية للمخزون. يتم تحديد المورد الفعلي وتكلفة التوريد والكمية عند إنشاء فاتورة المشتريات واستلامها. ربط المورد الافتراضي يتم لكل متغير بعد تفعيل وظيفة ربط الموردين.
+              <strong>ملاحظة مهمة:</strong> حفظ المنتج لا ينشئ فاتورة شراء ولا يضيف كمية للمخزون. يتم تحديد المورد الفعلي وتكلفة التوريد والكمية عند إنشاء فاتورة المشتريات واستلامها. ربط المورد يتم لكل متغير من تبويب الموردين. لا يمكن تعديل متوسط التكلفة يدويًا.
             </div>
 
             <div className="flex flex-wrap justify-end gap-3">
@@ -1262,7 +1347,11 @@ export default function ProductInventoryPage({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
           <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5">
             <div>
-              <h3 className="text-xl font-extrabold">تعديل كمية المخزون</h3>
+              <h3 className="text-xl font-extrabold text-[#172b3a]">
+                {stockEditor.isOpening
+                  ? 'تسجيل الرصيد الافتتاحي'
+                  : 'تسوية المخزون'}
+              </h3>
               <p className="mt-1 text-sm text-[#64748b]">
                 {stockEditor.productName} · {stockEditor.variantName}
               </p>
@@ -1271,25 +1360,53 @@ export default function ProductInventoryPage({
               </p>
             </div>
 
-            <Field
-              label="الكمية الجديدة النهائية"
-              type="number"
-              min="0"
-              step="0.01"
-              value={targetQuantity}
-              onChange={(event) => setTargetQuantity(event.target.value)}
-            />
+            {stockEditor.isOpening ? (
+              <>
+                <p className="rounded-lg bg-[#eaf7f5] p-3 text-xs leading-6 text-[#087f70]">
+                  لم تظهر حركات تشغيلية لهذا المتغير في هذا الفرع. سجّل الكمية الموجودة فعليًا وتكلفة الوحدة الاختيارية. سيُحسب متوسط التكلفة داخل قاعدة البيانات.
+                </p>
+
+                <Field
+                  label="كمية الرصيد الافتتاحي"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={targetQuantity}
+                  onChange={(event) => setTargetQuantity(event.target.value)}
+                />
+
+                <Field
+                  label="تكلفة الوحدة بالجنيه"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={openingUnitCost}
+                  onChange={(event) => setOpeningUnitCost(event.target.value)}
+                />
+              </>
+            ) : (
+              <>
+                <p className="rounded-lg bg-[#fff8e8] p-3 text-xs leading-6 text-[#946200]">
+                  هذا المتغير لديه حركات سابقة. التعديل هنا تسوية للكمية فقط، ولن يغيّر متوسط التكلفة.
+                </p>
+
+                <Field
+                  label="الكمية النهائية بعد التسوية"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={targetQuantity}
+                  onChange={(event) => setTargetQuantity(event.target.value)}
+                />
+              </>
+            )}
 
             <Field
               label="ملاحظة (اختياري)"
               value={stockNote}
               onChange={(event) => setStockNote(event.target.value)}
-              placeholder="سبب تعديل الكمية"
+              placeholder="سبب التسجيل أو التسوية"
             />
-
-            <p className="rounded-lg bg-[#edf4f4] p-3 text-xs leading-6 text-[#475569]">
-              سيتم تسجيل فرق الكمية تلقائيًا في سجل حركات المخزون، ولن يتم حذف أي حركة سابقة.
-            </p>
 
             <div className="flex justify-end gap-3">
               <button
@@ -1306,7 +1423,11 @@ export default function ProductInventoryPage({
                 onClick={saveStock}
                 className="rounded-xl bg-[#0d9488] px-5 py-2.5 font-bold text-white disabled:opacity-50"
               >
-                {busy ? 'جارٍ التحديث...' : 'حفظ الكمية'}
+                {busy
+                  ? 'جارٍ الحفظ...'
+                  : stockEditor.isOpening
+                    ? 'تسجيل الرصيد الافتتاحي'
+                    : 'حفظ التسوية'}
               </button>
             </div>
           </div>
