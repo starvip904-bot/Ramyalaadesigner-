@@ -1,3 +1,4 @@
+
 'use client'
 
 import { useEffect, useState } from 'react'
@@ -30,23 +31,44 @@ const ORDER_STORAGE_KEY = 'dokkan-sidebar-group-order'
 
 const primaryItems = [
   { label: 'الرئيسية', href: '/dashboard', icon: LayoutDashboard },
-  { label: 'المنتجات', href: '/inventory', icon: Package },
+  { label: 'البضاعة', href: '/inventory', icon: Package },
   { label: 'نقطة البيع', href: '/pos', icon: ShoppingCart },
   { label: 'المبيعات', href: '/sales', icon: ReceiptText },
 ]
 
 const menuGroups = [
   {
-    title: 'إدارة المنتجات والتوريد',
+    title: 'إدارة البضاعة',
     items: [
-      { label: 'المنتجات والمخزون', href: '/inventory', icon: Package },
-      { label: 'الموردون', href: '/suppliers', icon: Boxes },
-      { label: 'مشتريات الموردين', href: '/purchases', icon: Truck },
-      { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList },
+      {
+        label: 'قائمة المنتجات',
+        href: '/inventory',
+        icon: Package,
+        section: 'المنتجات والمخزون',
+      },
+      {
+        label: 'الجرد',
+        href: '/inventory-counts',
+        icon: ClipboardList,
+        section: 'المنتجات والمخزون',
+      },
       {
         label: 'التحويلات بين الفروع',
         href: '/transfers',
         icon: ArrowLeftRight,
+        section: 'المنتجات والمخزون',
+      },
+      {
+        label: 'الموردون',
+        href: '/suppliers',
+        icon: Boxes,
+        section: 'الموردون والمشتريات',
+      },
+      {
+        label: 'فواتير المشتريات',
+        href: '/purchases',
+        icon: Truck,
+        section: 'الموردون والمشتريات',
       },
     ],
   },
@@ -206,37 +228,48 @@ export default function MobileBottomNav() {
                     {group.title}
                   </h3>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    {group.items.map(({ label, href, icon: Icon }) => {
+                  <div className="space-y-3">
+                    {group.items.map(({ label, href, icon: Icon, section }, itemIndex) => {
                       const active = isActivePath(pathname, href)
+                      const previousSection =
+                        itemIndex > 0
+                          ? group.items[itemIndex - 1].section
+                          : undefined
 
                       return (
-                        <Link
-                          key={href}
-                          href={href}
-                          onClick={() => setShowMore(false)}
-                          aria-current={active ? 'page' : undefined}
-                          className={`flex min-h-16 min-w-0 items-center gap-2 rounded-xl border p-3 transition ${
-                            active
-                              ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                              : 'border-[var(--line)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--brand)]'
-                          }`}
-                        >
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand)]">
-                            <Icon size={18} />
-                          </span>
+                        <div key={href}>
+                          {section && section !== previousSection && (
+                            <h4 className="mb-2 px-1 pt-2 text-[11px] font-extrabold text-[var(--brand)]">
+                              {section}
+                            </h4>
+                          )}
 
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-xs font-bold leading-5">
-                              {label}
+                          <Link
+                            href={href}
+                            onClick={() => setShowMore(false)}
+                            aria-current={active ? 'page' : undefined}
+                            className={`flex min-h-16 min-w-0 items-center gap-2 rounded-xl border p-3 transition ${
+                              active
+                                ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                                : 'border-[var(--line)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--brand)]'
+                            }`}
+                          >
+                            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand)]">
+                              <Icon size={18} />
                             </span>
-                          </span>
 
-                          <ChevronLeft
-                            size={15}
-                            className="shrink-0 text-[var(--muted)]"
-                          />
-                        </Link>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-xs font-bold leading-5">
+                                {label}
+                              </span>
+                            </span>
+
+                            <ChevronLeft
+                              size={15}
+                              className="shrink-0 text-[var(--muted)]"
+                            />
+                          </Link>
+                        </div>
                       )
                     })}
                   </div>
