@@ -1,23 +1,13 @@
 
 BEGIN;
 
--- =========================================================
--- Dokkan: Weighted Average Cost Per Store
--- Version: 20261215220000
---
--- The product variant cost is the store-wide weighted
--- average cost. Branch inventory remains branch-specific.
---
--- Existing variant.cost is preserved as the opening
--- weighted-cost baseline for existing stock.
--- =========================================================
+-- Dokkan: store-wide weighted average cost.
+-- Existing variant.cost is retained as the baseline cost for
+-- the stock already on hand. Quantities remain branch-specific.
 
--- 1. Store the actual received unit cost on each movement.
 ALTER TABLE public.dokkan_inventory_movements
-ADD COLUMN IF NOT EXISTS unit_cost numeric(14,2);
+  ADD COLUMN IF NOT EXISTS unit_cost numeric(14,4);
 
--- 2. Update the store-wide average cost after a purchase
--- movement is inserted.
 CREATE OR REPLACE FUNCTION private.dokkan_update_variant_average_cost_from_purchase()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -38,14 +28,14 @@ BEGIN
      OR NEW.unit_cost::text IN ('NaN', 'Infinity', '-Infinity')
      OR NEW.quantity IS NULL
      OR NEW.quantity <= 0
+     OR NEW.quantity::text IN ('NaN', 'Infinity', '-Infinity')
   THEN
     RAISE EXCEPTION 'invalid purchase movement cost';
   END IF;
 
-  -- Lock the variant. This serializes average-cost updates
-  -- across every branch belonging to the same store.
+  -- Serialize all cost updates for this variant across the store.
   SELECT v.cost
-  INTO v_current_cost
+    INTO v_current_cost
   FROM public.dokkan_product_variants v
   WHERE v.id = NEW.product_variant_id
     AND v.store_id = NEW.store_id
@@ -55,33 +45,18 @@ BEGIN
     RAISE EXCEPTION 'invalid purchase movement variant';
   END IF;
 
-  -- Calculate stock across the entire store, excluding
-  -- the movement currently being inserted.
-  SELECT COALESCE(
-    SUM(
-      CASE
-        WHEN m.movement_type IN (
-          'opening',
-          'purchase',
-          'return',
-          'transfer_in'
-        ) THEN m.quantity
-
-        WHEN m.movement_type IN (
-          'sale',
-          'transfer_out',
-          'damage',
-          'return_damaged'
-        ) THEN -m.quantity
-
-        WHEN m.movement_type = 'adjustment'
-          THEN m.quantity
-
-        ELSE 0
-      END
-    ),
-    0
-  )
+  -- Store-wide stock before this incoming purchase movement.
+  SELECT COALESCE(SUM(
+    CASE
+      WHEN m.movement_type IN ('opening', 'purchase', 'return', 'transfer_in')
+        THEN m.quantity
+      WHEN m.movement_type IN ('sale', 'transfer_out', 'damage', 'return_damaged')
+        THEN -m.quantity
+      WHEN m.movement_type = 'adjustment'
+        THEN m.quantity
+      ELSE 0
+    END
+  ), 0)
   INTO v_previous_stock
   FROM public.dokkan_inventory_movements m
   WHERE m.store_id = NEW.store_id
@@ -92,27 +67,21 @@ BEGIN
     RAISE EXCEPTION 'negative store inventory before purchase receipt';
   END IF;
 
-  -- If there is no previous stock, the received cost
-  -- becomes the new average cost.
   IF v_previous_stock = 0 THEN
-    v_new_average := NEW.unit_cost;
+    v_new_average := ROUND(NEW.unit_cost, 2);
   ELSE
     v_new_average := ROUND(
       (
-        (v_previous_stock * COALESCE(v_current_cost, 0))
-        +
-        (NEW.quantity * NEW.unit_cost)
-      )
-      /
-      (v_previous_stock + NEW.quantity),
+        v_previous_stock * COALESCE(v_current_cost, 0)
+        + NEW.quantity * NEW.unit_cost
+      ) / (v_previous_stock + NEW.quantity),
       2
     );
   END IF;
 
   UPDATE public.dokkan_product_variants
-  SET
-    cost = v_new_average,
-    updated_at = now()
+  SET cost = v_new_average,
+      updated_at = now()
   WHERE id = NEW.product_variant_id
     AND store_id = NEW.store_id;
 
@@ -120,9 +89,8 @@ BEGIN
 END;
 $function$;
 
-DROP TRIGGER IF EXISTS
-  dokkan_purchase_weighted_average_cost
-ON public.dokkan_inventory_movements;
+DROP TRIGGER IF EXISTS dokkan_purchase_weighted_average_cost
+  ON public.dokkan_inventory_movements;
 
 CREATE TRIGGER dokkan_purchase_weighted_average_cost
 AFTER INSERT ON public.dokkan_inventory_movements
@@ -131,13 +99,8 @@ WHEN (NEW.movement_type = 'purchase')
 EXECUTE FUNCTION private.dokkan_update_variant_average_cost_from_purchase();
 
 
--- 3. Update the existing partial receipt function.
--- This keeps its existing validation, permissions,
--- idempotency, supplier balance and audit behavior.
---
--- Only the purchase movement insertion is extended
--- to save the discounted effective unit cost.
-
+-- Extend the current partial receipt implementation without replacing
+-- its validation, access checks, idempotency, supplier balance, or audit logic.
 DO $migration$
 DECLARE
   v_definition text;
@@ -150,7 +113,7 @@ BEGIN
     'public.dokkan_receive_purchase_partial(uuid,jsonb,text)'::regprocedure
   );
 
-  v_old_columns := $old$
+  v_old_columns := $oldcols$
     INSERT INTO public.dokkan_inventory_movements (
       store_id,
       branch_id,
@@ -161,9 +124,9 @@ BEGIN
       note,
       created_by
     )
-$old$;
+$oldcols$;
 
-  v_new_columns := $new$
+  v_new_columns := $newcols$
     INSERT INTO public.dokkan_inventory_movements (
       store_id,
       branch_id,
@@ -175,9 +138,9 @@ $old$;
       note,
       created_by
     )
-$new$;
+$newcols$;
 
-  v_old_values := $old$
+  v_old_values := $oldvals$
     VALUES (
       purchase_row.store_id,
       purchase_row.branch_id,
@@ -185,9 +148,9 @@ $new$;
       'purchase',
       v_requested_quantity,
       p_purchase_id,
-$new$;
+$oldvals$;
 
-  v_new_values := $new$
+  v_new_values := $newvals$
     VALUES (
       purchase_row.store_id,
       purchase_row.branch_id,
@@ -195,38 +158,27 @@ $new$;
       'purchase',
       v_requested_quantity,
       ROUND(
-        v_line.unit_cost -
-        (v_line.discount / v_line.quantity),
-        2
+        v_line.unit_cost - (v_line.discount / v_line.quantity),
+        4
       ),
       p_purchase_id,
-$new$;
+$newvals$;
 
   IF POSITION(v_old_columns IN v_definition) = 0 THEN
-    RAISE EXCEPTION
-      'Could not safely locate purchase movement columns in partial receipt function';
+    RAISE EXCEPTION 'Could not locate purchase movement column block; migration aborted';
   END IF;
 
   IF POSITION(v_old_values IN v_definition) = 0 THEN
-    RAISE EXCEPTION
-      'Could not safely locate purchase movement values in partial receipt function';
+    RAISE EXCEPTION 'Could not locate purchase movement values block; migration aborted';
   END IF;
 
-  v_definition := REPLACE(
-    v_definition,
-    v_old_columns,
-    v_new_columns
-  );
+  v_definition := REPLACE(v_definition, v_old_columns, v_new_columns);
+  v_definition := REPLACE(v_definition, v_old_values, v_new_values);
 
-  v_definition := REPLACE(
-    v_definition,
-    v_old_values,
-    v_new_values
-  );
-
-  IF POSITION('unit_cost,' IN v_definition) = 0 THEN
-    RAISE EXCEPTION
-      'Partial receipt function patch verification failed';
+  IF POSITION('unit_cost,' IN v_definition) = 0
+     OR POSITION('v_line.discount / v_line.quantity' IN v_definition) = 0
+  THEN
+    RAISE EXCEPTION 'Partial receipt patch verification failed; migration aborted';
   END IF;
 
   EXECUTE v_definition;
@@ -234,13 +186,8 @@ END;
 $migration$;
 
 
--- 4. Route full receipt through the same partial-receipt
--- implementation so both paths update average cost
--- consistently and preserve idempotency and audit history.
-
-CREATE OR REPLACE FUNCTION public.dokkan_receive_purchase(
-  p_purchase_id uuid
-)
+-- Make full receipt use the same validated, idempotent partial-receipt path.
+CREATE OR REPLACE FUNCTION public.dokkan_receive_purchase(p_purchase_id uuid)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -256,7 +203,7 @@ BEGIN
   END IF;
 
   SELECT *
-  INTO purchase_row
+    INTO purchase_row
   FROM public.dokkan_purchases
   WHERE id = p_purchase_id
   FOR UPDATE;
@@ -264,7 +211,7 @@ BEGIN
   IF NOT FOUND
      OR NOT private.dokkan_has_role(
        purchase_row.store_id,
-       ARRAY['owner','admin','manager','stock_manager']
+       ARRAY['owner', 'admin', 'manager', 'stock_manager']
      )
      OR NOT private.dokkan_can_branch(purchase_row.branch_id)
      OR NOT EXISTS (
@@ -302,8 +249,7 @@ BEGIN
     RAISE EXCEPTION 'no remaining purchase items';
   END IF;
 
-  v_receipt_key :=
-    'full-receipt-' || gen_random_uuid()::text;
+  v_receipt_key := 'full-receipt-' || gen_random_uuid()::text;
 
   PERFORM public.dokkan_receive_purchase_partial(
     p_purchase_id,
