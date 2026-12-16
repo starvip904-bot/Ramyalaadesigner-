@@ -56,7 +56,8 @@ type Purchase = {
   status: string
   total: number
   amount_paid: number
-  notes: string | null  created_at: string
+  notes: string | null
+created_at: string
   supplier_id: string | null
   supplier?: { id: string; name: string } | null
 }
