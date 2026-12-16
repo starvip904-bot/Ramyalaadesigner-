@@ -1,3 +1,4 @@
+
 'use server'
 
 import { randomInt, randomUUID } from 'node:crypto'
@@ -410,6 +411,74 @@ export async function addProductVariantWithStockAction(input: {
   revalidateProductPaths()
 
   return data as string
+}
+
+/**
+ * تسجيل رصيد افتتاحي لمتغير مع تكلفة وحدة اختيارية.
+ * متوسط التكلفة يُحسب داخل قاعدة البيانات فقط.
+ */
+export async function recordOpeningStockWithCostAction(input: {
+  branchId: string
+  variantId: string
+  quantity: number
+  unitCost?: number
+  note?: string
+}) {
+  const context = await requireRedaContext()
+  const pinTokenHash = await requireStoreSectionPin(context)
+
+  await requireRedaBranch(input.branchId)
+
+  if (!input.variantId) {
+    throw new Error('المتغير غير محدد.')
+  }
+
+  const quantity = Number(input.quantity)
+  const unitCost = input.unitCost === undefined
+    ? 0
+    : Number(input.unitCost)
+
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new Error('أدخل كمية افتتاحية صحيحة أكبر من صفر.')
+  }
+
+  if (!Number.isFinite(unitCost) || unitCost < 0) {
+    throw new Error('أدخل تكلفة وحدة صحيحة لا تقل عن صفر.')
+  }
+
+  const { data, error } = await context.supabase.rpc(
+    'dokkan_record_opening_stock_with_cost',
+    {
+      p_branch_id: input.branchId,
+      p_variant_id: input.variantId,
+      p_quantity: quantity,
+      p_unit_cost: unitCost,
+      p_note: input.note?.trim() || null,
+      p_pin_token_hash: pinTokenHash,
+    }
+  )
+
+  if (error) {
+    const message = error.message || ''
+
+    if (message.includes('opening stock already recorded')) {
+      throw new Error('تم تسجيل الرصيد الافتتاحي لهذا المتغير في هذا الفرع من قبل.')
+    }
+
+    if (message.includes('opening stock cannot be added')) {
+      throw new Error('لا يمكن إضافة رصيد افتتاحي بعد بدء الحركات التشغيلية لهذا المتغير.')
+    }
+
+    if (message.includes('not authorized')) {
+      throw new Error('ليس لديك صلاحية تسجيل رصيد افتتاحي لهذا الفرع.')
+    }
+
+    throw new Error(message)
+  }
+
+  revalidateProductPaths()
+
+  return Number(data)
 }
 
 /**
