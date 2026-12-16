@@ -1,3 +1,4 @@
+
 'use client'
 
 import Link from 'next/link'
@@ -32,13 +33,38 @@ const navGroups = [
     ],
   },
   {
-    title: 'إدارة المنتجات والتوريد',
+    title: 'إدارة البضاعة',
     items: [
-      { label: 'المنتجات والمخزون', href: '/inventory', icon: Package },
-      { label: 'الموردون', href: '/suppliers', icon: Boxes },
-      { label: 'مشتريات الموردين', href: '/purchases', icon: Truck },
-      { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList },
-      { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight },
+      {
+        label: 'قائمة المنتجات',
+        href: '/inventory',
+        icon: Package,
+        section: 'المنتجات والمخزون',
+      },
+      {
+        label: 'الجرد',
+        href: '/inventory-counts',
+        icon: ClipboardList,
+        section: 'المنتجات والمخزون',
+      },
+      {
+        label: 'التحويلات بين الفروع',
+        href: '/transfers',
+        icon: ArrowLeftRight,
+        section: 'المنتجات والمخزون',
+      },
+      {
+        label: 'الموردون',
+        href: '/suppliers',
+        icon: Boxes,
+        section: 'الموردون والمشتريات',
+      },
+      {
+        label: 'فواتير المشتريات',
+        href: '/purchases',
+        icon: Truck,
+        section: 'الموردون والمشتريات',
+      },
     ],
   },
   {
@@ -191,45 +217,54 @@ export default function DokkanSidebar({
                 </div>
 
                 <div className="space-y-1">
-                  {group.items.map(({ label, href, icon: Icon }) => {
+                  {group.items.map(({ label, href, icon: Icon, section }, itemIndex) => {
                     const active = isActivePath(pathname, href)
+                    const previousSection =
+                      itemIndex > 0 ? group.items[itemIndex - 1].section : undefined
 
                     return (
-                      <Link
-                        key={href}
-                        href={href}
-                        onClick={onClose}
-                        aria-current={active ? 'page' : undefined}
-                        className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-150 ${
-                          active
-                            ? 'bg-[var(--brand-soft)] font-extrabold text-[var(--brand)] shadow-sm'
-                            : 'font-semibold text-[var(--muted-strong)] hover:bg-[var(--surface-secondary)] hover:text-[var(--brand)]'
-                        }`}
-                      >
-                        {active && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-[var(--brand)]"
-                          />
+                      <div key={href} className="contents">
+                        {section && section !== previousSection && (
+                          <h3 className="px-3 pb-1 pt-3 text-[11px] font-extrabold text-[var(--brand)]">
+                            {section}
+                          </h3>
                         )}
 
-                        <span
-                          className={`flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                        <Link
+                          href={href}
+                          onClick={onClose}
+                          aria-current={active ? 'page' : undefined}
+                          className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-150 ${
                             active
-                              ? 'bg-[var(--surface)] text-[var(--brand)]'
-                              : 'bg-transparent text-[var(--muted)] group-hover:bg-[var(--surface)] group-hover:text-[var(--brand)]'
+                              ? 'bg-[var(--brand-soft)] font-extrabold text-[var(--brand)] shadow-sm'
+                              : 'font-semibold text-[var(--muted-strong)] hover:bg-[var(--surface-secondary)] hover:text-[var(--brand)]'
                           }`}
                         >
-                          <Icon
-                            size={19}
-                            strokeWidth={active ? 2.4 : 2}
-                          />
-                        </span>
+                          {active && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-[var(--brand)]"
+                            />
+                          )}
 
-                        <span className="min-w-0 flex-1 leading-5">
-                          {label}
-                        </span>
-                      </Link>
+                          <span
+                            className={`flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                              active
+                                ? 'bg-[var(--surface)] text-[var(--brand)]'
+                                : 'bg-transparent text-[var(--muted)] group-hover:bg-[var(--surface)] group-hover:text-[var(--brand)]'
+                            }`}
+                          >
+                            <Icon
+                              size={19}
+                              strokeWidth={active ? 2.4 : 2}
+                            />
+                          </span>
+
+                          <span className="min-w-0 flex-1 leading-5">
+                            {label}
+                          </span>
+                        </Link>
+                      </div>
                     )
                   })}
                 </div>
