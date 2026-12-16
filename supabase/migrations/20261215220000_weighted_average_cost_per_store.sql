@@ -33,7 +33,6 @@ BEGIN
     RAISE EXCEPTION 'invalid purchase movement cost';
   END IF;
 
-  -- Serialize all cost updates for this variant across the store.
   SELECT v.cost
     INTO v_current_cost
   FROM public.dokkan_product_variants v
@@ -45,7 +44,6 @@ BEGIN
     RAISE EXCEPTION 'invalid purchase movement variant';
   END IF;
 
-  -- Store-wide stock before this incoming purchase movement.
   SELECT COALESCE(SUM(
     CASE
       WHEN m.movement_type IN ('opening', 'purchase', 'return', 'transfer_in')
@@ -99,8 +97,7 @@ WHEN (NEW.movement_type = 'purchase')
 EXECUTE FUNCTION private.dokkan_update_variant_average_cost_from_purchase();
 
 
--- Extend the current partial receipt implementation without replacing
--- its validation, access checks, idempotency, supplier balance, or audit logic.
+-- Patch partial receipt to store the effective unit cost after discount.
 DO $migration$
 DECLARE
   v_definition text;
@@ -165,11 +162,11 @@ $oldvals$;
 $newvals$;
 
   IF POSITION(v_old_columns IN v_definition) = 0 THEN
-    RAISE EXCEPTION 'Could not locate purchase movement column block; migration aborted';
+    RAISE EXCEPTION 'Could not locate partial receipt movement columns; migration aborted';
   END IF;
 
   IF POSITION(v_old_values IN v_definition) = 0 THEN
-    RAISE EXCEPTION 'Could not locate purchase movement values block; migration aborted';
+    RAISE EXCEPTION 'Could not locate partial receipt movement values; migration aborted';
   END IF;
 
   v_definition := REPLACE(v_definition, v_old_columns, v_new_columns);
@@ -186,77 +183,118 @@ END;
 $migration$;
 
 
--- Make full receipt use the same validated, idempotent partial-receipt path.
-CREATE OR REPLACE FUNCTION public.dokkan_receive_purchase(p_purchase_id uuid)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path TO ''
-AS $function$
+-- Patch full receipt in place and preserve its original accounting behavior.
+DO $migration$
 DECLARE
-  purchase_row public.dokkan_purchases%ROWTYPE;
-  v_items jsonb;
-  v_receipt_key text;
+  v_definition text;
+  v_old_select text;
+  v_new_select text;
+  v_old_columns text;
+  v_new_columns text;
+  v_old_values text;
+  v_new_values text;
 BEGIN
-  IF auth.uid() IS NULL OR p_purchase_id IS NULL THEN
-    RAISE EXCEPTION 'not authorized';
-  END IF;
-
-  SELECT *
-    INTO purchase_row
-  FROM public.dokkan_purchases
-  WHERE id = p_purchase_id
-  FOR UPDATE;
-
-  IF NOT FOUND
-     OR NOT private.dokkan_has_role(
-       purchase_row.store_id,
-       ARRAY['owner', 'admin', 'manager', 'stock_manager']
-     )
-     OR NOT private.dokkan_can_branch(purchase_row.branch_id)
-     OR NOT EXISTS (
-       SELECT 1
-       FROM public.dokkan_branches b
-       WHERE b.id = purchase_row.branch_id
-         AND b.store_id = purchase_row.store_id
-         AND b.status = 'active'
-     )
-  THEN
-    RAISE EXCEPTION 'not authorized';
-  END IF;
-
-  IF purchase_row.status = 'received' THEN
-    RETURN;
-  END IF;
-
-  IF purchase_row.status = 'cancelled' THEN
-    RAISE EXCEPTION 'invalid purchase status';
-  END IF;
-
-  SELECT jsonb_agg(
-    jsonb_build_object(
-      'purchase_item_id', pi.id,
-      'quantity', pi.quantity - pi.received_quantity
-    )
-    ORDER BY pi.product_variant_id, pi.id
-  )
-  INTO v_items
-  FROM public.dokkan_purchase_items pi
-  WHERE pi.purchase_id = p_purchase_id
-    AND pi.quantity > pi.received_quantity;
-
-  IF v_items IS NULL THEN
-    RAISE EXCEPTION 'no remaining purchase items';
-  END IF;
-
-  v_receipt_key := 'full-receipt-' || gen_random_uuid()::text;
-
-  PERFORM public.dokkan_receive_purchase_partial(
-    p_purchase_id,
-    v_items,
-    v_receipt_key
+  v_definition := pg_get_functiondef(
+    'public.dokkan_receive_purchase(uuid)'::regprocedure
   );
+
+  v_old_select := $oldselect$
+    SELECT
+      pi.id,
+      pi.product_variant_id,
+      (pi.quantity - pi.received_quantity) AS remaining
+    FROM public.dokkan_purchase_items pi
+$oldselect$;
+
+  v_new_select := $newselect$
+    SELECT
+      pi.id,
+      pi.product_variant_id,
+      pi.quantity,
+      pi.unit_cost,
+      pi.discount,
+      (pi.quantity - pi.received_quantity) AS remaining
+    FROM public.dokkan_purchase_items pi
+$newselect$;
+
+  v_old_columns := $oldcols$
+    INSERT INTO public.dokkan_inventory_movements (
+      store_id,
+      branch_id,
+      product_variant_id,
+      movement_type,
+      quantity,
+      reference_id,
+      created_by
+    )
+$oldcols$;
+
+  v_new_columns := $newcols$
+    INSERT INTO public.dokkan_inventory_movements (
+      store_id,
+      branch_id,
+      product_variant_id,
+      movement_type,
+      quantity,
+      unit_cost,
+      reference_id,
+      created_by
+    )
+$newcols$;
+
+  v_old_values := $oldvals$
+    VALUES (
+      purchase_row.store_id,
+      purchase_row.branch_id,
+      line.product_variant_id,
+      'purchase',
+      line.remaining,
+      p_purchase_id,
+      auth.uid()
+    );
+$oldvals$;
+
+  v_new_values := $newvals$
+    VALUES (
+      purchase_row.store_id,
+      purchase_row.branch_id,
+      line.product_variant_id,
+      'purchase',
+      line.remaining,
+      ROUND(
+        line.unit_cost - (line.discount / line.quantity),
+        4
+      ),
+      p_purchase_id,
+      auth.uid()
+    );
+$newvals$;
+
+  IF POSITION(v_old_select IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'Could not locate full receipt item query; migration aborted';
+  END IF;
+
+  IF POSITION(v_old_columns IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'Could not locate full receipt movement columns; migration aborted';
+  END IF;
+
+  IF POSITION(v_old_values IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'Could not locate full receipt movement values; migration aborted';
+  END IF;
+
+  v_definition := REPLACE(v_definition, v_old_select, v_new_select);
+  v_definition := REPLACE(v_definition, v_old_columns, v_new_columns);
+  v_definition := REPLACE(v_definition, v_old_values, v_new_values);
+
+  IF POSITION('line.unit_cost' IN v_definition) = 0
+     OR POSITION('line.discount / line.quantity' IN v_definition) = 0
+     OR POSITION('balance = balance + purchase_row.total' IN v_definition) = 0
+  THEN
+    RAISE EXCEPTION 'Full receipt patch verification failed; migration aborted';
+  END IF;
+
+  EXECUTE v_definition;
 END;
-$function$;
+$migration$;
 
 COMMIT;
