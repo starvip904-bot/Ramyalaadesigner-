@@ -387,6 +387,7 @@ export default function PurchasesPage({
   useEffect(() => {
     setPurchases(initialPurchases.map(normalizePurchase))
   }, [initialPurchases])
+
   const [branchId, setBranchId] = useState(
     catalog.branches[0]?.id ?? ''
   )
