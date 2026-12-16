@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import type { LucideIcon } from 'lucide-react'
 import {
   LayoutDashboard,
   Package,
@@ -29,6 +30,18 @@ import {
 
 const ORDER_STORAGE_KEY = 'dokkan-sidebar-group-order'
 
+type MenuItem = {
+  label: string
+  href: string
+  icon: LucideIcon
+  section?: string
+}
+
+type MenuGroup = {
+  title: string
+  items: MenuItem[]
+}
+
 const primaryItems = [
   { label: 'الرئيسية', href: '/dashboard', icon: LayoutDashboard },
   { label: 'البضاعة', href: '/inventory', icon: Package },
@@ -36,40 +49,15 @@ const primaryItems = [
   { label: 'المبيعات', href: '/sales', icon: ReceiptText },
 ]
 
-const menuGroups = [
+const menuGroups: MenuGroup[] = [
   {
     title: 'إدارة البضاعة',
     items: [
-      {
-        label: 'قائمة المنتجات',
-        href: '/inventory',
-        icon: Package,
-        section: 'المنتجات والمخزون',
-      },
-      {
-        label: 'الجرد',
-        href: '/inventory-counts',
-        icon: ClipboardList,
-        section: 'المنتجات والمخزون',
-      },
-      {
-        label: 'التحويلات بين الفروع',
-        href: '/transfers',
-        icon: ArrowLeftRight,
-        section: 'المنتجات والمخزون',
-      },
-      {
-        label: 'الموردون',
-        href: '/suppliers',
-        icon: Boxes,
-        section: 'الموردون والمشتريات',
-      },
-      {
-        label: 'فواتير المشتريات',
-        href: '/purchases',
-        icon: Truck,
-        section: 'الموردون والمشتريات',
-      },
+      { label: 'قائمة المنتجات', href: '/inventory', icon: Package, section: 'المنتجات والمخزون' },
+      { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList, section: 'المنتجات والمخزون' },
+      { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight, section: 'المنتجات والمخزون' },
+      { label: 'الموردون', href: '/suppliers', icon: Boxes, section: 'الموردون والمشتريات' },
+      { label: 'فواتير المشتريات', href: '/purchases', icon: Truck, section: 'الموردون والمشتريات' },
     ],
   },
   {
@@ -99,16 +87,10 @@ const menuGroups = [
     items: [
       { label: 'اشتراكي وخطتي', href: '/subscription', icon: CreditCard },
       { label: 'الخطط والأسعار', href: '/pricing', icon: Sparkles },
-      {
-        label: 'إعدادات المتجر والفواتير',
-        href: '/settings',
-        icon: Settings,
-      },
+      { label: 'إعدادات المتجر والفواتير', href: '/settings', icon: Settings },
     ],
   },
 ]
-
-type MenuGroup = (typeof menuGroups)[number]
 
 function getSavedGroupOrder(): MenuGroup[] {
   try {
@@ -319,9 +301,7 @@ export default function MobileBottomNav() {
             }`}
           >
             {showMore ? <X size={20} /> : <MoreHorizontal size={20} />}
-            <span className="text-[10px] font-bold">
-              المزيد
-            </span>
+            <span className="text-[10px] font-bold">المزيد</span>
           </button>
         </div>
       </nav>
