@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
@@ -57,8 +56,7 @@ type Purchase = {
   status: string
   total: number
   amount_paid: number
-  notes: string | null
-  created_at: string
+  notes: string | null  created_at: string
   supplier_id: string | null
   supplier?: { id: string; name: string } | null
 }
@@ -117,8 +115,7 @@ type PurchaseDetails = {
     supplier?: {
       id: string
       name: string
-      phone?: string | null
-    } | null
+      phone?: string | null    } | null
     branch?: {
       id: string
       name: string
@@ -147,14 +144,14 @@ function money(value: number) {
   return `${Number(value || 0).toLocaleString('ar-EG', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })} ط¬.ظ…`
+  })} ج.م`
 }
 
 function paymentMethodLabel(method: string) {
   const labels: Record<string, string> = {
-    cash: 'ظ†ظ‚ط¯ظٹ',
-    card: 'ط¨ط·ط§ظ‚ط©',
-    transfer: 'طھط­ظˆظٹظ„ ط¨ظ†ظƒظٹ',
+    cash: 'نقدي',
+    card: 'بطاقة',
+    transfer: 'تحويل بنكي',
   }
 
   return labels[method] || method
@@ -162,11 +159,11 @@ function paymentMethodLabel(method: string) {
 
 function purchaseStatus(status: string) {
   const labels: Record<string, string> = {
-    pending: 'ط¨ط§ظ†طھط¸ط§ط± ط§ظ„ط§ط³طھظ„ط§ظ…',
-    paid: 'ظ…ط¯ظپظˆط¹ط©',
-    received: 'طھظ… ط§ظ„ط§ط³طھظ„ط§ظ… ط¨ط§ظ„ظƒط§ظ…ظ„',
-    partially_received: 'ط§ط³طھظ„ط§ظ… ط¬ط²ط¦ظٹ',
-    cancelled: 'ظ…ظ„ط؛ط§ط©',
+    pending: 'بانتظار الاستلام',
+    paid: 'مدفوعة',
+    received: 'تم الاستلام بالكامل',
+    partially_received: 'استلام جزئي',
+    cancelled: 'ملغاة',
   }
 
   return labels[status] || status
@@ -178,7 +175,7 @@ function statusStyle(status: string) {
   if (status === 'cancelled') return 'bg-red-50 text-red-700'
   if (status === 'partially_received') {
     return 'bg-amber-50 text-amber-700'
-  }
+  }  }
 
   return 'bg-orange-50 text-orange-700'
 }
@@ -237,8 +234,7 @@ function isValidPaymentAttempts(
   value: unknown
 ): value is Record<string, PaymentAttempt> {
   if (
-    !value ||
-    typeof value !== 'object' ||
+    !value ||    typeof value !== 'object' ||
     Array.isArray(value)
   ) {
     return false
@@ -297,8 +293,7 @@ function isValidReceiptAttempts(
           item.purchase_item_id.length > 0 &&
           typeof item.quantity === 'number' &&
           Number.isFinite(item.quantity) &&
-          item.quantity > 0
-      )
+          item.quantity > 0      )
     )
   })
 }
@@ -357,8 +352,7 @@ function normalizePurchaseDetails(value: any): PurchaseDetails {
         ]
           .filter(Boolean)
           .join(' / ') ??
-        null,
-    })),
+        null,    })),
     payments: payments.map((payment: any) => ({
       ...payment,
       amount: Number(payment.amount ?? 0),
@@ -417,9 +411,7 @@ export default function PurchasesPage({
   const [paymentAmount, setPaymentAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [paymentNotes, setPaymentNotes] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const variants = useMemo(
+  const [busy, setBusy] = useState(false)  const variants = useMemo(
     () =>
       catalog.products.flatMap((product) =>
         (product.dokkan_product_variants ?? []).map(
@@ -477,8 +469,7 @@ export default function PurchasesPage({
       lines.reduce(
         (sum, line) =>
           sum +
-          Math.max(
-            0,
+          Math.max(            0,
             line.quantity * line.unit_cost - line.discount
           ),
         0
@@ -535,10 +526,9 @@ export default function PurchasesPage({
     catalog.suppliers.find(
       (supplier) => supplier.id === purchase.supplier_id
     )?.name ||
-    'ظ…ظˆط±ط¯ ط؛ظٹط± ظ…ط­ط¯ط¯'
+    'مورد غير محدد'
 
-  const currentPurchase = details
-    ? purchases.find((purchase) => purchase.id === details.purchase.id)
+  const currentPurchase = details    ? purchases.find((purchase) => purchase.id === details.purchase.id)
     : null
 
   const receiptAttempt = details
@@ -567,7 +557,7 @@ export default function PurchasesPage({
         if (isValidPurchaseAttempt(parsed)) {
           setPurchaseAttempt(parsed)
           setMessage(
-            'طھظˆط¬ط¯ ظ…ط­ط§ظˆظ„ط© ظپط§طھظˆط±ط© ط³ط§ط¨ظ‚ط© ظ„ظ… ظٹطھظ… طھط£ظƒظٹط¯ ظ†طھظٹط¬طھظ‡ط§. ظٹظ…ظƒظ†ظƒ ط¥ط¹ط§ط¯ط© ط§ظ„ظ…ط­ط§ظˆظ„ط© ط¨ط£ظ…ط§ظ†.'
+            'توجد محاولة إنشاء فاتورة سابقة لم يتم تأكيد نتيجتها. يمكنك إعادة المحاولة بأمان.'
           )
         }
       }
@@ -597,8 +587,8 @@ export default function PurchasesPage({
       }
     } catch {
       setError(
-        'طھط¹ط°ط± ط§ط³طھط¹ط§ط¯ط© ط¨ط¹ط¶ ط§ظ„ط¹ظ…ظ„ظٹط§طھ ط§ظ„ط³ط§ط¨ظ‚ط© ظ…ظ† ط§ظ„ط¬ظ„ط³ط© ط§ظ„ط­ط§ظ„ظٹط©.'
-      )
+        'تعذر استعادة بعض العمليات السابقة من الجلسة الحالية.'
+      )      )
     }
   }, [storeId])
 
@@ -657,8 +647,7 @@ export default function PurchasesPage({
           supplierCostMap.has(
             `${variant.id}:${nextSupplierId}`
           )
-        )
-        .map((variant) => variant.id)
+        )        .map((variant) => variant.id)
     )
 
     setLines((current) =>
@@ -678,13 +667,13 @@ export default function PurchasesPage({
     if (purchaseFormLocked) return
 
     if (!supplierId) {
-      setError('ط§ط®طھط± ط§ظ„ظ…ظˆط±ط¯ ط£ظˆظ„ظ‹ط§.')
+      setError('اختر المورد أولاً.')
       return
     }
 
     if (supplierVariants.length === 0) {
       setError(
-        'ظ„ط§ طھظˆط¬ط¯ ظ…ظ†طھط¬ط§طھ ظ…ط±طھط¨ط·ط© ط¨ظ‡ط°ط§ ط§ظ„ظ…ظˆط±ط¯. ط§ط±ط¨ط· ط§ظ„ظ…ظ†طھط¬ط§طھ ط¨ظ‡ ظ…ظ† ظ‚ط³ظ… ط§ظ„ظ…ظ†طھط¬ط§طھ ط«ظ… ط§ظ„ظ…ظˆط±ط¯ظٹظ†.'
+        'لا توجد منتجات مرتبطة بهذا المورد. اربط المنتجات به من قسم المنتجات ثم الموردين.'
       )
       return
     }
@@ -717,15 +706,14 @@ export default function PurchasesPage({
   const changeVariant = (
     index: number,
     variantId: string
-  ) => {
-    if (purchaseFormLocked) return
+  ) => {    if (purchaseFormLocked) return
 
     const variant = supplierVariants.find(
       (item) => item.id === variantId
     )
 
     if (!variant) {
-      setError('ط§ظ„طµظ†ظپ ط§ظ„ظ…ط­ط¯ط¯ ط؛ظٹط± ظ…ط±طھط¨ط· ط¨ط§ظ„ظ…ظˆط±ط¯ ط§ظ„ظ…ط®طھط§ط±.')
+      setError('الصنف المحدد غير مرتبط بالمورد المختار.')
       return
     }
 
@@ -772,17 +760,16 @@ export default function PurchasesPage({
 
     if (!attempt) {
       if (!branchId) {
-        setError('ط§ط®طھط± ط§ظ„ظپط±ط¹ ط£ظˆظ„ظ‹ط§.')
+        setError('اختر الفرع أولاً.')
         return
       }
 
       if (!supplierId) {
-        setError('ط§ط®طھط± ط§ظ„ظ…ظˆط±ط¯ ط£ظˆظ„ظ‹ط§.')
-        return
+        setError('اختر المورد أولاً.')        return
       }
 
       if (lines.length === 0) {
-        setError('ط£ط¶ظپ طµظ†ظپظ‹ط§ ظˆط§ط­ط¯ظ‹ط§ ط¹ظ„ظ‰ ط§ظ„ط£ظ‚ظ„.')
+        setError('أضف صنفًا واحدًا على الأقل.')
         return
       }
 
@@ -793,7 +780,7 @@ export default function PurchasesPage({
       for (const line of lines) {
         if (!allowedIds.has(line.variant_id)) {
           setError(
-            'طھظˆط¬ط¯ ط£طµظ†ط§ظپ ط؛ظٹط± ظ…ط±طھط¨ط·ط© ط¨ط§ظ„ظ…ظˆط±ط¯ ط§ظ„ظ…ط®طھط§ط±. ط±ط§ط¬ط¹ ط£طµظ†ط§ظپ ط§ظ„ظپط§طھظˆط±ط©.'
+            'توجد أصناف غير مرتبطة بالمورد المختار. راجع أصناف الفاتورة.'
           )
           return
         }
@@ -802,7 +789,7 @@ export default function PurchasesPage({
           !Number.isFinite(line.quantity) ||
           line.quantity <= 0
         ) {
-          setError('ظٹط¬ط¨ ط£ظ† طھظƒظˆظ† ظƒظ…ظٹط© ظƒظ„ طµظ†ظپ ط£ظƒط¨ط± ظ…ظ† طµظپط±.')
+          setError('يجب أن تكون كمية كل صنف أكبر من صفر.')
           return
         }
 
@@ -810,7 +797,7 @@ export default function PurchasesPage({
           !Number.isFinite(line.unit_cost) ||
           line.unit_cost < 0
         ) {
-          setError('ط±ط§ط¬ط¹ طھظƒظ„ظپط© ط§ظ„ظˆط­ط¯ط© ظپظٹ ط¬ظ…ظٹط¹ ط§ظ„ط£طµظ†ط§ظپ.')
+          setError('راجع تكلفة الوحدة في جميع الأصناف.')
           return
         }
 
@@ -820,7 +807,7 @@ export default function PurchasesPage({
           line.discount > line.quantity * line.unit_cost
         ) {
           setError(
-            'ط§ظ„ط®طµظ… ط؛ظٹط± طµط­ظٹط­. ظٹط¬ط¨ ط£ظ„ط§ ظٹطھط¬ط§ظˆط² ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„طµظ†ظپ.'
+            'الخصم غير صحيح. يجب ألا يتجاوز إجمالي الصنف.'
           )
           return
         }
@@ -836,9 +823,7 @@ export default function PurchasesPage({
           unit_cost: line.unit_cost,
           discount: line.discount,
         })),
-      }
-
-      const calculatedTotal = input.items.reduce(
+      }      const calculatedTotal = input.items.reduce(
         (sum, line) =>
           sum +
           line.quantity * line.unit_cost -
@@ -865,7 +850,7 @@ export default function PurchasesPage({
       )
 
       if (!purchaseId) {
-        throw new Error('ظ„ظ… ظٹطھظ… ط¥ط±ط¬ط§ط¹ ط±ظ‚ظ… ط§ظ„ظپط§طھظˆط±ط©.')
+        throw new Error('لم يتم إرجاع رقم الفاتورة.')
       }
 
       setPurchases((current) => [
@@ -889,16 +874,15 @@ export default function PurchasesPage({
       setLines([])
       setSupplierId('')
       setNotes('')
-      setMessage('طھظ… ط¥ظ†ط´ط§ط، ظپط§طھظˆط±ط© ط§ظ„ظ…ط´طھط±ظٹط§طھ ط¨ظ†ط¬ط§ط­.')
+      setMessage('تم إنشاء فاتورة المشتريات بنجاح.')
       router.refresh()
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'طھط¹ط°ط± ط¥ظ†ط´ط§ط، ظپط§طھظˆط±ط© ط§ظ„ظ…ط´طھط±ظٹط§طھ.'
+          : 'تعذر إنشاء فاتورة المشتريات.'
       )
-    } finally {
-      setLoading(false)
+    } finally {      setLoading(false)
     }
   }
 
@@ -913,13 +897,13 @@ export default function PurchasesPage({
       const result = await getPurchaseDetailsAction(purchaseId)
 
       if (!result) {
-        throw new Error('ظ„ظ… ظٹطھظ… ط§ظ„ط¹ط«ظˆط± ط¹ظ„ظ‰ طھظپط§طµظٹظ„ ط§ظ„ظپط§طھظˆط±ط©.')
+        throw new Error('لم يتم العثور على تفاصيل الفاتورة.')
       }
 
       const normalized = normalizePurchaseDetails(result)
 
       if (!normalized.purchase.id) {
-        throw new Error('ط¨ظٹط§ظ†ط§طھ ط§ظ„ظپط§طھظˆط±ط© ط§ظ„ظ…ط³طھط±ط¬ط¹ط© ط؛ظٹط± ظ…ظƒطھظ…ظ„ط©.')
+        throw new Error('بيانات الفاتورة المسترجعة غير مكتملة.')
       }
 
       setDetails(normalized)
@@ -938,7 +922,7 @@ export default function PurchasesPage({
       setDetailsError(
         err instanceof Error
           ? err.message
-          : 'طھط¹ط°ط± طھط­ظ…ظٹظ„ طھظپط§طµظٹظ„ ط§ظ„ظپط§طھظˆط±ط©.'
+          : 'تعذر تحميل تفاصيل الفاتورة.'
       )
     } finally {
       setDetailsLoading(false)
@@ -957,8 +941,7 @@ export default function PurchasesPage({
   }
 
   const updateReceiptQuantity = (
-    itemId: string,
-    value: number
+    itemId: string,    value: number
   ) => {
     if (!Number.isFinite(value) || value < 0) return
 
@@ -981,7 +964,7 @@ export default function PurchasesPage({
       .filter((item) => item.quantity > 0)
 
     if (items.length === 0) {
-      setError('ط£ط¯ط®ظ„ ظƒظ…ظٹط© ط§ط³طھظ„ط§ظ… ظˆط§ط­ط¯ط© ط¹ظ„ظ‰ ط§ظ„ط£ظ‚ظ„.')
+      setError('أدخل كمية استلام واحدة على الأقل.')
       return
     }
 
@@ -991,7 +974,7 @@ export default function PurchasesPage({
       )
 
       if (!sourceItem) {
-        setError('طھط¹ط°ط± ط§ظ„طھط­ظ‚ظ‚ ظ…ظ† ط£ط­ط¯ ط£طµظ†ط§ظپ ط§ظ„ظپط§طھظˆط±ط©.')
+        setError('تعذر التحقق من أحد أصناف الفاتورة.')
         return
       }
 
@@ -1003,7 +986,7 @@ export default function PurchasesPage({
 
       if (receiptItem.quantity > remaining) {
         setError(
-          'ظƒظ…ظٹط© ط§ظ„ط§ط³طھظ„ط§ظ… ظ„ط§ ظٹظ…ظƒظ† ط£ظ† طھطھط¬ط§ظˆط² ط§ظ„ظƒظ…ظٹط© ط§ظ„ظ…طھط¨ظ‚ظٹط©.'
+          'كمية الاستلام لا يمكن أن تتجاوز الكمية المتبقية.'
         )
         return
       }
@@ -1017,8 +1000,7 @@ export default function PurchasesPage({
         items,
       }
 
-      saveReceiptAttempts({
-        ...receiptAttempts,
+      saveReceiptAttempts({        ...receiptAttempts,
         [purchaseId]: attempt,
       })
     }
@@ -1039,7 +1021,7 @@ export default function PurchasesPage({
       delete next[purchaseId]
       saveReceiptAttempts(next)
 
-      setMessage('طھظ… طھط³ط¬ظٹظ„ ط§ط³طھظ„ط§ظ… ط§ظ„ظƒظ…ظٹط§طھ ط¨ظ†ط¬ط§ط­.')
+      setMessage('تم تسجيل استلام الكميات بنجاح.')
 
       await openDetails(purchaseId)
       router.refresh()
@@ -1047,7 +1029,7 @@ export default function PurchasesPage({
       setError(
         err instanceof Error
           ? err.message
-          : 'طھط¹ط°ط± طھط³ط¬ظٹظ„ ط§ط³طھظ„ط§ظ… ط§ظ„ظ…ط´طھط±ظٹط§طھ.'
+          : 'تعذر تسجيل استلام المشتريات.'
       )
     } finally {
       setBusy(false)
@@ -1066,7 +1048,7 @@ export default function PurchasesPage({
     const notesForAttempt = attempt?.notes ?? paymentNotes.trim()
 
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError('ط£ط¯ط®ظ„ ظ…ط¨ظ„ط؛ ط¯ظپط¹ط© طµط­ظٹط­ظ‹ط§ ط£ظƒط¨ط± ظ…ظ† طµظپط±.')
+      setError('أدخل مبلغ دفعة صحيحًا أكبر من صفر.')
       return
     }
 
@@ -1077,15 +1059,14 @@ export default function PurchasesPage({
       )
 
       if (amount > remaining) {
-        setError(
-          'ظ‚ظٹظ…ط© ط§ظ„ط¯ظپط¹ط© ط£ظƒط¨ط± ظ…ظ† ط§ظ„ظ…ط¨ظ„ط؛ ط§ظ„ظ…طھط¨ظ‚ظٹ ط¹ظ„ظ‰ ط§ظ„ظپط§طھظˆط±ط©.'
+        setError(          'قيمة الدفعة أكبر من المبلغ المتبقي على الفاتورة.'
         )
         return
       }
     }
 
     if (!['cash', 'card', 'transfer'].includes(method)) {
-      setError('ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹ ط§ظ„ظ…ط­ط¯ط¯ط© ط؛ظٹط± طµط­ظٹط­ط©.')
+      setError('طريقة الدفع المحددة غير صحيحة.')
       return
     }
 
@@ -1119,7 +1100,7 @@ export default function PurchasesPage({
 
       if (result && result.ok === false) {
         throw new Error(
-          result.message || 'طھط¹ط°ط± طھط³ط¬ظٹظ„ ط¯ظپط¹ط© ط§ظ„ظ…ظˆط±ط¯.'
+          result.message || 'تعذر تسجيل دفعة المورد.'
         )
       }
 
@@ -1131,18 +1112,17 @@ export default function PurchasesPage({
       setPaymentMethod('cash')
       setPaymentNotes('')
 
-      setMessage('طھظ… طھط³ط¬ظٹظ„ ط¯ظپط¹ط© ط§ظ„ظ…ظˆط±ط¯ ط¨ظ†ط¬ط§ط­.')
+      setMessage('تم تسجيل دفعة المورد بنجاح.')
 
       if (details?.purchase.id === purchase.id) {
         await openDetails(purchase.id)
       }
 
-      router.refresh()
-    } catch (err) {
+      router.refresh()    } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'طھط¹ط°ط± طھط³ط¬ظٹظ„ ط¯ظپط¹ط© ط§ظ„ظ…ظˆط±ط¯.'
+          : 'تعذر تسجيل دفعة المورد.'
       )
     } finally {
       setBusy(false)
@@ -1156,7 +1136,7 @@ export default function PurchasesPage({
         onClick={() => void openDetails(purchase.id)}
         className="rounded-lg border border-teal-700 px-3 py-2 text-sm font-medium text-teal-800 transition hover:bg-teal-50"
       >
-        ط¹ط±ط¶ ط§ظ„طھظپط§طµظٹظ„ ظˆط§ظ„ط§ط³طھظ„ط§ظ…
+        عرض التفاصيل والاستلام
       </button>
     </div>
   )
@@ -1170,7 +1150,7 @@ export default function PurchasesPage({
     if (remaining <= 0) {
       return (
         <p className="text-sm font-medium text-green-700">
-          طھظ… ط³ط¯ط§ط¯ ظ‚ظٹظ…ط© ط§ظ„ظپط§طھظˆط±ط© ط¨ط§ظ„ظƒط§ظ…ظ„.
+          تم سداد قيمة الفاتورة بالكامل.
         </p>
       )
     }
@@ -1181,7 +1161,7 @@ export default function PurchasesPage({
       <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm text-slate-600">
-            ط§ظ„ظ…ط¨ظ„ط؛ ط§ظ„ظ…طھط¨ظ‚ظٹ
+            المبلغ المتبقي
           </span>
           <strong className="text-slate-900">
             {money(remaining)}
@@ -1190,15 +1170,14 @@ export default function PurchasesPage({
 
         {existingAttempt && (
           <p className="text-xs text-amber-700">
-            طھظˆط¬ط¯ ظ…ط­ط§ظˆظ„ط© ط¯ظپط¹ ط³ط§ط¨ظ‚ط© ظ„ظ… ظٹطھظ… طھط£ظƒظٹط¯ ظ†طھظٹط¬طھظ‡ط§. ط³طھطھظ… ط¥ط¹ط§ط¯ط© ظ†ظپط³ ط§ظ„ط¹ظ…ظ„ظٹط©.
+            توجد محاولة دفع سابقة لم يتم تأكيد نتيجتها. ستتم إعادة نفس العملية.
           </p>
         )}
 
         <label className="block space-y-1">
           <span className="text-sm text-slate-700">
-            ظ…ط¨ظ„ط؛ ط§ظ„ط¯ظپط¹ط©
-          </span>
-          <input
+            مبلغ الدفعة
+          </span>          <input
             type="number"
             min="0.01"
             step="0.01"
@@ -1213,13 +1192,13 @@ export default function PurchasesPage({
               setPaymentAmount(event.target.value)
             }
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 outline-none focus:border-teal-600"
-            placeholder="ط£ط¯ط®ظ„ ظ…ط¨ظ„ط؛ ط§ظ„ط¯ظپط¹ط©"
+            placeholder="أدخل مبلغ الدفعة"
           />
         </label>
 
         <label className="block space-y-1">
           <span className="text-sm text-slate-700">
-            ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹
+            طريقة الدفع
           </span>
           <select
             value={
@@ -1233,15 +1212,15 @@ export default function PurchasesPage({
             }
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 outline-none focus:border-teal-600"
           >
-            <option value="cash">ظ†ظ‚ط¯ظٹ</option>
-            <option value="card">ط¨ط·ط§ظ‚ط©</option>
-            <option value="transfer">طھط­ظˆظٹظ„ ط¨ظ†ظƒظٹ</option>
+            <option value="cash">نقدي</option>
+            <option value="card">بطاقة</option>
+            <option value="transfer">تحويل بنكي</option>
           </select>
         </label>
 
         <label className="block space-y-1">
           <span className="text-sm text-slate-700">
-            ظ…ظ„ط§ط­ط¸ط§طھ ط§ظ„ط¯ظپط¹ط©
+            ملاحظات الدفعة
           </span>
           <input
             type="text"
@@ -1251,21 +1230,20 @@ export default function PurchasesPage({
               setPaymentNotes(event.target.value)
             }
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 outline-none focus:border-teal-600"
-            placeholder="ط§ط®طھظٹط§ط±ظٹ"
+            placeholder="اختياري"
           />
         </label>
 
         <button
           type="button"
-          onClick={() => void pay(purchase)}
-          disabled={busy}
+          onClick={() => void pay(purchase)}          disabled={busy}
           className="w-full rounded-lg bg-teal-700 px-4 py-2.5 font-medium text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy
-            ? 'ط¬ط§ط±ظچ طھط³ط¬ظٹظ„ ط§ظ„ط¯ظپط¹ط©...'
+            ? 'جارٍ تسجيل الدفعة...'
             : existingAttempt
-              ? 'ط¥ط¹ط§ط¯ط© ظ…ط­ط§ظˆظ„ط© طھط³ط¬ظٹظ„ ط§ظ„ط¯ظپط¹ط©'
-              : 'طھط³ط¬ظٹظ„ ط¯ظپط¹ط© ط§ظ„ظ…ظˆط±ط¯'}
+              ? 'إعادة محاولة تسجيل الدفعة'
+              : 'تسجيل دفعة المورد'}
         </button>
       </div>
     )
@@ -1279,10 +1257,10 @@ export default function PurchasesPage({
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
-            ظ…ط´طھط±ظٹط§طھ ط§ظ„ظ…ظˆط±ط¯ظٹظ†
+            مشتريات الموردين
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            ط¥ط¯ط§ط±ط© ظپظˆط§طھظٹط± ط§ظ„طھظˆط±ظٹط¯ ظˆط§ظ„ط§ط³طھظ„ط§ظ… ظˆظ…ط¯ظپظˆط¹ط§طھ ط§ظ„ظ…ظˆط±ط¯ظٹظ†.
+            إدارة فواتير التوريد والاستلام ومدفوعات الموردين.
           </p>
         </div>
 
@@ -1291,7 +1269,7 @@ export default function PurchasesPage({
           onClick={() => router.refresh()}
           className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-100"
         >
-          طھط­ط¯ظٹط« ط§ظ„ط¨ظٹط§ظ†ط§طھ
+          تحديث البيانات
         </button>
       </header>
 
@@ -1311,16 +1289,14 @@ export default function PurchasesPage({
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-sm text-slate-500">
-            ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ…ط´طھط±ظٹط§طھ
+            إجمالي المشتريات
           </p>
           <p className="mt-2 text-xl font-bold text-slate-900">
             {money(purchasesTotal)}
           </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        </div>        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-sm text-slate-500">
-            ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ…ط¯ظپظˆط¹
+            إجمالي المدفوع
           </p>
           <p className="mt-2 text-xl font-bold text-green-700">
             {money(paidTotal)}
@@ -1329,7 +1305,7 @@ export default function PurchasesPage({
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-sm text-slate-500">
-            ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ…طھط¨ظ‚ظٹ
+            إجمالي المتبقي
           </p>
           <p className="mt-2 text-xl font-bold text-orange-700">
             {money(remainingTotal)}
@@ -1340,10 +1316,10 @@ export default function PurchasesPage({
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6">
         <div className="mb-5">
           <h2 className="text-lg font-bold text-slate-900">
-            ط¥ظ†ط´ط§ط، ظپط§طھظˆط±ط© ظ…ط´طھط±ظٹط§طھ
+            إنشاء فاتورة مشتريات
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            ط§ط®طھط± ط§ظ„ظ…ظˆط±ط¯ ظ„ط¹ط±ط¶ ط§ظ„ط£طµظ†ط§ظپ ط§ظ„ظ…ط±طھط¨ط·ط© ط¨ظ‡ ظˆطھظƒظ„ظپط© ط§ظ„طھظˆط±ظٹط¯ ط§ظ„ط®ط§طµط© ط¨ظ‡.
+            اختر المورد لعرض الأصناف المرتبطة به وتكلفة التوريد الخاصة به.
           </p>
         </div>
 
@@ -1351,7 +1327,7 @@ export default function PurchasesPage({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="block space-y-1">
               <span className="text-sm font-medium text-slate-700">
-                ط§ظ„ظپط±ط¹
+                الفرع
               </span>
               <select
                 value={branchId}
@@ -1362,7 +1338,7 @@ export default function PurchasesPage({
                 required
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-teal-600 disabled:bg-slate-100"
               >
-                <option value="">ط§ط®طھط± ط§ظ„ظپط±ط¹</option>
+                <option value="">اختر الفرع</option>
                 {catalog.branches.map((branch) => (
                   <option key={branch.id} value={branch.id}>
                     {branch.name}
@@ -1373,18 +1349,17 @@ export default function PurchasesPage({
 
             <label className="block space-y-1">
               <span className="text-sm font-medium text-slate-700">
-                ط§ظ„ظ…ظˆط±ط¯
+                المورد
               </span>
               <select
                 value={supplierId}
-                onChange={(event) =>
-                  changeSupplier(event.target.value)
+                onChange={(event) =>                  changeSupplier(event.target.value)
                 }
                 disabled={purchaseFormLocked}
                 required
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-teal-600 disabled:bg-slate-100"
               >
-                <option value="">ط§ط®طھط± ط§ظ„ظ…ظˆط±ط¯</option>
+                <option value="">اختر المورد</option>
                 {catalog.suppliers.map((supplier) => (
                   <option
                     key={supplier.id}
@@ -1399,17 +1374,17 @@ export default function PurchasesPage({
 
           {!supplierId ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">
-              ط§ط®طھط± ط§ظ„ظ…ظˆط±ط¯ ط£ظˆظ„ظ‹ط§ ظ„ط¹ط±ط¶ ط§ظ„ظ…ظ†طھط¬ط§طھ ط§ظ„ظ…ط±طھط¨ط·ط© ط¨ظ‡.
+              اختر المورد أولاً لعرض المنتجات المرتبطة به.
             </div>
           ) : supplierVariants.length === 0 ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-              ظ„ط§ طھظˆط¬ط¯ ظ…ظ†طھط¬ط§طھ ظ…ط±طھط¨ط·ط© ط¨ظ‡ط°ط§ ط§ظ„ظ…ظˆط±ط¯. ط§ط±ط¨ط· ط§ظ„ظ…ظ†طھط¬ط§طھ ط¨ظ‡ ظ…ظ† ظ‚ط³ظ… ط§ظ„ظ…ظ†طھط¬ط§طھ ط«ظ… ط§ظ„ظ…ظˆط±ط¯ظٹظ†.
+              لا توجد منتجات مرتبطة بهذا المورد. اربط المنتجات به من قسم المنتجات ثم الموردين.
             </div>
           ) : (
             <div className="rounded-xl border border-teal-100 bg-teal-50 p-3 text-sm text-teal-800">
-              ط§ظ„ط£طµظ†ط§ظپ ط§ظ„ظ…طھط§ط­ط© ظ„ظ‡ط°ط§ ط§ظ„ظ…ظˆط±ط¯: {supplierVariants.length}
+              الأصناف المتاحة لهذا المورد: {supplierVariants.length}
               <p className="mt-1 text-xs text-teal-700">
-                طھظƒظ„ظپط© ط§ظ„ظˆط­ط¯ط© طھظڈط­ظ…ظ‘ظ„ ظ…ظ† ط³ط¬ظ„ ط§ظ„ظ…ظˆط±ط¯طŒ ظˆظٹظ…ظƒظ† طھط¹ط¯ظٹظ„ظ‡ط§ ظ„طھط³ط¬ظٹظ„ طھظƒظ„ظپط© ط§ظ„ظپط§طھظˆط±ط© ط§ظ„ظپط¹ظ„ظٹط©.
+                تُحمّل تكلفة الوحدة من سجل المورد، ويمكن تعديلها لتسجيل تكلفة الفاتورة الفعلية.
               </p>
             </div>
           )}
@@ -1417,7 +1392,7 @@ export default function PurchasesPage({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-bold text-slate-900">
-                ط£طµظ†ط§ظپ ط§ظ„ظپط§طھظˆط±ط©
+                أصناف الفاتورة
               </h3>
 
               <button
@@ -1430,15 +1405,14 @@ export default function PurchasesPage({
                 }
                 className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                + ط¥ط¶ط§ظپط© طµظ†ظپ
+                + إضافة صنف
               </button>
             </div>
 
             {lines.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
                 {supplierId && supplierVariants.length > 0
-                  ? 'ظ„ط§ طھظˆط¬ط¯ ط£طµظ†ط§ظپ ظ…ط¶ط§ظپط© ط¨ط¹ط¯. ط§ط¶ط؛ط· ط¥ط¶ط§ظپط© طµظ†ظپ.'
-                  : 'ط§ط®طھط± ظ…ظˆط±ط¯ظ‹ط§ ظ…ط±طھط¨ط·ظ‹ط§ ط¨ظ…ظ†طھط¬ط§طھ ط£ظˆظ„ظ‹ط§.'}
+                  ? 'لا توجد أصناف مضافة بعد. اضغط إضافة صنف.'                  : 'اختر موردًا مرتبطًا بمنتجات أولاً.'}
               </div>
             ) : (
               <div className="space-y-3">
@@ -1456,7 +1430,7 @@ export default function PurchasesPage({
                     >
                       <div className="mb-3 flex items-center justify-between gap-2">
                         <span className="font-semibold text-slate-800">
-                          ط§ظ„طµظ†ظپ {index + 1}
+                          الصنف {index + 1}
                         </span>
 
                         <button
@@ -1465,14 +1439,14 @@ export default function PurchasesPage({
                           disabled={purchaseFormLocked}
                           className="rounded-lg px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 disabled:opacity-40"
                         >
-                          ط­ط°ظپ
+                          حذف
                         </button>
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                         <label className="block space-y-1 md:col-span-2">
                           <span className="text-sm text-slate-600">
-                            ط§ظ„ظ…ظ†طھط¬ ظˆط§ظ„ظ…طھط؛ظٹط±
+                            المنتج والمتغير
                           </span>
 
                           <select
@@ -1492,15 +1466,14 @@ export default function PurchasesPage({
                                 value={variant.id}
                               >
                                 {variant.productName}
-                                {' â€” '}
+                                {' — '}
                                 {[
                                   variant.size,
                                   variant.color,
                                   variant.sku,
-                                ]
-                                  .filter(Boolean)
+                                ]}                                  .filter(Boolean)
                                   .join(' / ') ||
-                                  'ظ…طھط؛ظٹط± ط¨ط¯ظˆظ† ظˆطµظپ'}
+                                  'متغير بدون وصف'}
                               </option>
                             ))}
                           </select>
@@ -1510,13 +1483,13 @@ export default function PurchasesPage({
                           <div className="text-xs text-slate-500 md:col-span-2">
                             {selectedVariant.sku
                               ? `SKU: ${selectedVariant.sku}`
-                              : 'ظ„ط§ ظٹظˆط¬ط¯ SKU'}
+                              : 'لا يوجد رمز SKU'}
                           </div>
                         )}
 
                         <label className="block space-y-1">
                           <span className="text-sm text-slate-600">
-                            ط§ظ„ظƒظ…ظٹط©
+                            الكمية
                           </span>
                           <input
                             type="number"
@@ -1537,7 +1510,7 @@ export default function PurchasesPage({
 
                         <label className="block space-y-1">
                           <span className="text-sm text-slate-600">
-                            طھظƒظ„ظپط© ط§ظ„ظˆط­ط¯ط© (ط¬.ظ…)
+                            تكلفة الوحدة (ج.م)
                           </span>
                           <input
                             type="number"
@@ -1557,8 +1530,7 @@ export default function PurchasesPage({
                         </label>
 
                         <label className="block space-y-1">
-                          <span className="text-sm text-slate-600">
-                            ط§ظ„ط®طµظ… (ط¬.ظ…)
+                          <span className="text-sm text-slate-600">                            الخصم (ج.م)
                           </span>
                           <input
                             type="number"
@@ -1579,7 +1551,7 @@ export default function PurchasesPage({
 
                         <div className="flex items-end justify-between rounded-lg bg-white p-3 md:col-span-2">
                           <span className="text-sm text-slate-600">
-                            ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„طµظ†ظپ
+                            إجمالي الصنف
                           </span>
                           <strong className="text-slate-900">
                             {money(
@@ -1601,7 +1573,7 @@ export default function PurchasesPage({
 
           <label className="block space-y-1">
             <span className="text-sm font-medium text-slate-700">
-              ظ…ظ„ط§ط­ط¸ط§طھ ط§ظ„ظپط§طھظˆط±ط©
+              ملاحظات الفاتورة
             </span>
             <textarea
               value={notes}
@@ -1609,22 +1581,21 @@ export default function PurchasesPage({
               disabled={purchaseFormLocked}
               rows={3}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 outline-none focus:border-teal-600 disabled:bg-slate-100"
-              placeholder="ظ…ظ„ط§ط­ط¸ط§طھ ط§ط®طھظٹط§ط±ظٹط©..."
+              placeholder="ملاحظات اختيارية..."
             />
           </label>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-100 bg-teal-50 p-4">
             <span className="font-semibold text-teal-900">
-              ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظپط§طھظˆط±ط©
+              إجمالي الفاتورة
             </span>
-            <strong className="text-xl text-teal-900">
-              {money(total)}
+            <strong className="text-xl text-teal-900">              {money(total)}
             </strong>
           </div>
 
           {purchaseAttempt && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-              طھظˆط¬ط¯ ظپط§طھظˆط±ط© ظ‚ظٹط¯ ط¥ط¹ط§ط¯ط© ط§ظ„ظ…ط­ط§ظˆظ„ط©. ط³ظٹطھظ… ط¥ط±ط³ط§ظ„ ظ†ظپط³ ط§ظ„ط¨ظٹط§ظ†ط§طھ ط¨ظ†ظپط³ ظ…ظپطھط§ط­ ط§ظ„ط¹ظ…ظ„ظٹط© ظ„ظ…ظ†ط¹ طھظƒط±ط§ط± ط§ظ„ظپط§طھظˆط±ط©.
+              توجد فاتورة قيد إعادة المحاولة. سيتم إرسال نفس البيانات بنفس مفتاح العملية لمنع تكرار الفاتورة.
             </div>
           )}
 
@@ -1637,10 +1608,10 @@ export default function PurchasesPage({
             className="w-full rounded-xl bg-teal-700 px-5 py-3 font-bold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading
-              ? 'ط¬ط§ط±ظچ ط­ظپط¸ ط§ظ„ظپط§طھظˆط±ط©...'
+              ? 'جارٍ حفظ الفاتورة...'
               : purchaseAttempt
-                ? 'ط¥ط¹ط§ط¯ط© ظ…ط­ط§ظˆظ„ط© ط¥ظ†ط´ط§ط، ط§ظ„ظپط§طھظˆط±ط©'
-                : 'ط­ظپط¸ ظپط§طھظˆط±ط© ط§ظ„ظ…ط´طھط±ظٹط§طھ'}
+                ? 'إعادة محاولة إنشاء الفاتورة'
+                : 'حفظ فاتورة المشتريات'}
           </button>
         </form>
       </section>
@@ -1649,14 +1620,14 @@ export default function PurchasesPage({
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              ظپظˆط§طھظٹط± ط§ظ„ظ…ط´طھط±ظٹط§طھ
+              فواتير المشتريات
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              ظ…طھط§ط¨ط¹ط© ط§ظ„ظپظˆط§طھظٹط± ظˆط§ظ„ظ…ط¯ظپظˆط¹ط§طھ ظˆط­ط§ظ„ط© ط§ظ„ط§ط³طھظ„ط§ظ….
+              متابعة الفواتير والمدفوعات وحالة الاستلام.
             </p>
           </div>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-600">
-            {filteredPurchases.length} ظپط§طھظˆط±ط©
+            {filteredPurchases.length} فاتورة
           </span>
         </div>
 
@@ -1665,7 +1636,7 @@ export default function PurchasesPage({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="ط§ط¨ط­ط« ط¨ط±ظ‚ظ… ط§ظ„ظپط§طھظˆط±ط© ط£ظˆ ط§ط³ظ… ط§ظ„ظ…ظˆط±ط¯..."
+            placeholder="ابحث برقم الفاتورة أو اسم المورد..."
             className="w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-teal-600"
           />
 
@@ -1676,12 +1647,11 @@ export default function PurchasesPage({
             }
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-teal-600"
           >
-            <option value="all">ظƒظ„ ط§ظ„ط­ط§ظ„ط§طھ</option>
-            <option value="pending">ط¨ط§ظ†طھط¸ط§ط± ط§ظ„ط§ط³طھظ„ط§ظ…</option>
-            <option value="partially_received">ط§ط³طھظ„ط§ظ… ط¬ط²ط¦ظٹ</option>
-            <option value="received">طھظ… ط§ظ„ط§ط³طھظ„ط§ظ… ط¨ط§ظ„ظƒط§ظ…ظ„</option>
-            <option value="paid">ظ…ط¯ظپظˆط¹ط©</option>
-            <option value="cancelled">ظ…ظ„ط؛ط§ط©</option>
+            <option value="all">كل الحالات</option>
+            <option value="pending">بانتظار الاستلام</option>            <option value="partially_received">استلام جزئي</option>
+            <option value="received">تم الاستلام بالكامل</option>
+            <option value="paid">مدفوعة</option>
+            <option value="cancelled">ملغاة</option>
           </select>
         </div>
 
@@ -1689,14 +1659,14 @@ export default function PurchasesPage({
           <table className="w-full min-w-[850px] text-right text-sm">
             <thead className="bg-slate-50 text-slate-600">
               <tr>
-                <th className="px-4 py-3">ط±ظ‚ظ… ط§ظ„ظپط§طھظˆط±ط©</th>
-                <th className="px-4 py-3">ط§ظ„ظ…ظˆط±ط¯</th>
-                <th className="px-4 py-3">ط§ظ„طھط§ط±ظٹط®</th>
-                <th className="px-4 py-3">ط§ظ„ط¥ط¬ظ…ط§ظ„ظٹ</th>
-                <th className="px-4 py-3">ط§ظ„ظ…ط¯ظپظˆط¹</th>
-                <th className="px-4 py-3">ط§ظ„ظ…طھط¨ظ‚ظٹ</th>
-                <th className="px-4 py-3">ط§ظ„ط­ط§ظ„ط©</th>
-                <th className="px-4 py-3">ط§ظ„ط¥ط¬ط±ط§ط،ط§طھ</th>
+                <th className="px-4 py-3">رقم الفاتورة</th>
+                <th className="px-4 py-3">المورد</th>
+                <th className="px-4 py-3">التاريخ</th>
+                <th className="px-4 py-3">الإجمالي</th>
+                <th className="px-4 py-3">المدفوع</th>
+                <th className="px-4 py-3">المتبقي</th>
+                <th className="px-4 py-3">الحالة</th>
+                <th className="px-4 py-3">الإجراءات</th>
               </tr>
             </thead>
 
@@ -1725,7 +1695,7 @@ export default function PurchasesPage({
                         ? new Date(
                             purchase.created_at
                           ).toLocaleDateString('ar-EG')
-                        : 'â€”'}
+                        : '—'}
                     </td>
                     <td className="px-4 py-3 font-bold text-slate-900">
                       {money(purchase.total)}
@@ -1737,8 +1707,7 @@ export default function PurchasesPage({
                       {money(remaining)}
                     </td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${statusStyle(
+                      <span                        className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${statusStyle(
                           purchase.status
                         )}`}
                       >
@@ -1759,8 +1728,8 @@ export default function PurchasesPage({
                     className="px-4 py-10 text-center text-slate-500"
                   >
                     {purchases.length === 0
-                      ? 'ظ„ط§ طھظˆط¬ط¯ ظپظˆط§طھظٹط± ظ…ط´طھط±ظٹط§طھ ط­طھظ‰ ط§ظ„ط¢ظ†.'
-                      : 'ظ„ط§ طھظˆط¬ط¯ ظپظˆط§طھظٹط± طھط·ط§ط¨ظ‚ ط§ظ„ط¨ط­ط« ط£ظˆ ط§ظ„ظپظ„طھط± ط§ظ„ظ…ط­ط¯ط¯.'}
+                      ? 'لا توجد فواتير مشتريات حتى الآن.'
+                      : 'لا توجد فواتير تطابق البحث أو الفلتر المحدد.'}
                   </td>
                 </tr>
               )}
@@ -1783,7 +1752,7 @@ export default function PurchasesPage({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs text-slate-500">
-                      ط±ظ‚ظ… ط§ظ„ظپط§طھظˆط±ط©
+                      رقم الفاتورة
                     </p>
                     <p className="mt-1 break-all text-sm font-extrabold text-slate-900">
                       {purchase.id}
@@ -1796,10 +1765,8 @@ export default function PurchasesPage({
                   >
                     {purchaseStatus(purchase.status)}
                   </span>
-                </div>
-
-                <div className="mt-4">
-                  <p className="text-xs text-slate-500">ط§ظ„ظ…ظˆط±ط¯</p>
+                </div>                <div className="mt-4">
+                  <p className="text-xs text-slate-500">المورد</p>
                   <p className="mt-1 font-bold text-slate-800">
                     {getSupplierName(purchase)}
                   </p>
@@ -1807,29 +1774,29 @@ export default function PurchasesPage({
 
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   <div>
-                    <p className="text-xs text-slate-500">ط§ظ„ط¥ط¬ظ…ط§ظ„ظٹ</p>
+                    <p className="text-xs text-slate-500">الإجمالي</p>
                     <p className="mt-1 font-bold text-slate-900">
                       {money(purchase.total)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-slate-500">ط§ظ„طھط§ط±ظٹط®</p>
+                    <p className="text-xs text-slate-500">التاريخ</p>
                     <p className="mt-1 font-semibold text-slate-700">
                       {purchase.created_at
                         ? new Date(
                             purchase.created_at
                           ).toLocaleDateString('ar-EG')
-                        : 'â€”'}
+                        : '—'}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-slate-500">ط§ظ„ظ…ط¯ظپظˆط¹</p>
+                    <p className="text-xs text-slate-500">المدفوع</p>
                     <p className="mt-1 font-semibold text-teal-700">
                       {money(purchase.amount_paid)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-slate-500">ط§ظ„ظ…طھط¨ظ‚ظٹ</p>
+                    <p className="text-xs text-slate-500">المتبقي</p>
                     <p className="mt-1 font-semibold text-amber-700">
                       {money(remaining)}
                     </p>
@@ -1846,8 +1813,8 @@ export default function PurchasesPage({
           {filteredPurchases.length === 0 && (
             <div className="rounded-xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">
               {purchases.length === 0
-                ? 'ظ„ط§ طھظˆط¬ط¯ ظپظˆط§طھظٹط± ظ…ط´طھط±ظٹط§طھ ط­طھظ‰ ط§ظ„ط¢ظ†.'
-                : 'ظ„ط§ طھظˆط¬ط¯ ظپظˆط§طھظٹط± طھط·ط§ط¨ظ‚ ط§ظ„ط¨ط­ط« ط£ظˆ ط§ظ„ظپظ„طھط± ط§ظ„ظ…ط­ط¯ط¯.'}
+                ? 'لا توجد فواتير مشتريات حتى الآن.'
+                : 'لا توجد فواتير تطابق البحث أو الفلتر المحدد.'}
             </div>
           )}
         </div>
@@ -1857,8 +1824,7 @@ export default function PurchasesPage({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6"
           onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              closeDetails()
+            if (event.target === event.currentTarget) {              closeDetails()
             }
           }}
         >
@@ -1866,10 +1832,10 @@ export default function PurchasesPage({
             <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-4 py-4 sm:px-6">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">
-                  طھظپط§طµظٹظ„ ظپط§طھظˆط±ط© ط§ظ„ط´ط±ط§ط،
+                  تفاصيل فاتورة الشراء
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  ظ…ط±ط§ط¬ط¹ط© ط§ظ„ط£طµظ†ط§ظپ ظˆط§ظ„ط§ط³طھظ„ط§ظ… ظˆط§ظ„ظ…ط¯ظپظˆط¹ط§طھ
+                  مراجعة الأصناف والاستلام والمدفوعات
                 </p>
               </div>
 
@@ -1878,14 +1844,14 @@ export default function PurchasesPage({
                 onClick={closeDetails}
                 className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
               >
-                ط¥ط؛ظ„ط§ظ‚
+                إغلاق
               </button>
             </div>
 
             <div className="space-y-5 p-4 sm:p-6">
               {detailsLoading && (
                 <div className="py-12 text-center text-sm font-semibold text-slate-500">
-                  ط¬ط§ط±ظچ طھط­ظ…ظٹظ„ طھظپط§طµظٹظ„ ط§ظ„ظپط§طھظˆط±ط©...
+                  جارٍ تحميل تفاصيل الفاتورة...
                 </div>
               )}
 
@@ -1903,28 +1869,27 @@ export default function PurchasesPage({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <div className="rounded-xl bg-slate-50 p-4">
                       <p className="text-xs font-medium text-slate-500">
-                        ط§ظ„ظ…ظˆط±ط¯
+                        المورد
                       </p>
                       <p className="mt-2 font-bold text-slate-900">
                         {details.purchase.supplier?.name ||
                           (currentPurchase
                             ? getSupplierName(currentPurchase)
-                            : 'â€”')}
+                            : '—')}
                       </p>
                     </div>
 
                     <div className="rounded-xl bg-slate-50 p-4">
                       <p className="text-xs font-medium text-slate-500">
-                        ط±ظ‚ظ… ط§ظ„ظپط§طھظˆط±ط©
+                        رقم الفاتورة
                       </p>
-                      <p className="mt-2 break-all text-sm font-bold text-slate-900">
-                        {details.purchase.id}
+                      <p className="mt-2 break-all text-sm font-bold text-slate-900">                        {details.purchase.id}
                       </p>
                     </div>
 
                     <div className="rounded-xl bg-slate-50 p-4">
                       <p className="text-xs font-medium text-slate-500">
-                        ط­ط§ظ„ط© ط§ظ„ظپط§طھظˆط±ط©
+                        حالة الفاتورة
                       </p>
                       <span
                         className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-bold ${statusStyle(
@@ -1939,7 +1904,7 @@ export default function PurchasesPage({
                   {details.purchase.branch && (
                     <div className="rounded-xl bg-slate-50 p-4">
                       <p className="text-xs font-medium text-slate-500">
-                        ط§ظ„ظپط±ط¹
+                        الفرع
                       </p>
                       <p className="mt-2 font-bold text-slate-900">
                         {details.purchase.branch.name}
@@ -1949,18 +1914,18 @@ export default function PurchasesPage({
 
                   <div>
                     <h3 className="mb-3 font-extrabold text-slate-900">
-                      ط£طµظ†ط§ظپ ط§ظ„ظپط§طھظˆط±ط©
+                      أصناف الفاتورة
                     </h3>
 
                     <div className="overflow-x-auto rounded-xl border border-slate-200">
                       <table className="w-full min-w-[650px] text-right text-sm">
                         <thead className="bg-slate-50 text-slate-600">
                           <tr>
-                            <th className="px-4 py-3">ط§ظ„طµظ†ظپ</th>
-                            <th className="px-4 py-3">ط§ظ„ظƒظ…ظٹط©</th>
-                            <th className="px-4 py-3">ط§ظ„ظ…ط³طھظ„ظ…</th>
-                            <th className="px-4 py-3">طھظƒظ„ظپط© ط§ظ„ظˆط­ط¯ط©</th>
-                            <th className="px-4 py-3">ط§ظ„ط¥ط¬ظ…ط§ظ„ظٹ</th>
+                            <th className="px-4 py-3">الصنف</th>
+                            <th className="px-4 py-3">الكمية</th>
+                            <th className="px-4 py-3">المستلم</th>
+                            <th className="px-4 py-3">تكلفة الوحدة</th>
+                            <th className="px-4 py-3">الإجمالي</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1973,12 +1938,11 @@ export default function PurchasesPage({
                                 {item.product_name ||
                                   item.variant_name ||
                                   item.variant?.sku ||
-                                  'â€”'}
+                                  '—'}
                               </td>
                               <td className="px-4 py-3 text-slate-700">
                                 {item.quantity}
-                              </td>
-                              <td className="px-4 py-3 font-semibold text-teal-700">
+                              </td>                              <td className="px-4 py-3 font-semibold text-teal-700">
                                 {item.received_quantity ?? 0}
                               </td>
                               <td className="px-4 py-3 text-slate-700">
@@ -1999,7 +1963,7 @@ export default function PurchasesPage({
                                 colSpan={5}
                                 className="px-4 py-8 text-center text-slate-500"
                               >
-                                ظ„ط§ طھظˆط¬ط¯ ط£طµظ†ط§ظپ ظ…ط³ط¬ظ„ط© ظپظٹ ظ‡ط°ظ‡ ط§ظ„ظپط§طھظˆط±ط©.
+                                لا توجد أصناف مسجلة في هذه الفاتورة.
                               </td>
                             </tr>
                           )}
@@ -2011,10 +1975,10 @@ export default function PurchasesPage({
                   {canReceiveDetails && (
                     <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-4">
                       <h3 className="mb-3 font-extrabold text-slate-900">
-                        طھط³ط¬ظٹظ„ ط§ط³طھظ„ط§ظ… ط§ظ„ط£طµظ†ط§ظپ
+                        تسجيل استلام الأصناف
                       </h3>
                       <p className="mb-4 text-sm text-slate-600">
-                        ط£ط¯ط®ظ„ ط§ظ„ظƒظ…ظٹط© ط§ظ„طھظٹ طھظ… ط§ط³طھظ„ط§ظ…ظ‡ط§ ظ„ظƒظ„ طµظ†ظپ. ظٹظ…ظƒظ†ظƒ طھط³ط¬ظٹظ„ ط§ظ„ط§ط³طھظ„ط§ظ… ط¹ظ„ظ‰ ظ…ط±ط§ط­ظ„.
+                        أدخل الكمية التي تم استلامها لكل صنف. يمكنك تسجيل الاستلام على مراحل.
                       </p>
 
                       <div className="space-y-3">
@@ -2035,10 +1999,9 @@ export default function PurchasesPage({
                                   {item.product_name ||
                                     item.variant_name ||
                                     item.variant?.sku ||
-                                    'ط§ظ„طµظ†ظپ'}
+                                    'الصنف'}
                                 </p>
-                                <p className="mt-1 text-xs text-slate-500">
-                                  ط§ظ„ظ…طھط¨ظ‚ظٹ ظ„ظ„ط§ط³طھظ„ط§ظ…: {remaining}
+                                <p className="mt-1 text-xs text-slate-500">                                  المتبقي للاستلام: {remaining}
                                 </p>
                               </div>
 
@@ -2070,7 +2033,7 @@ export default function PurchasesPage({
 
                       {receiptAttempt && (
                         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                          طھظˆط¬ط¯ ظ…ط­ط§ظˆظ„ط© ط§ط³طھظ„ط§ظ… ط³ط§ط¨ظ‚ط© ظ„ظ… ظٹطھظ… ط§ظ„طھط£ظƒط¯ ظ…ظ† ظ†طھظٹط¬طھظ‡ط§. ط£ط¹ط¯ ط§ظ„ظ…ط­ط§ظˆظ„ط© ط¨ظ†ظپط³ ط§ظ„ظƒظ…ظٹط§طھ.
+                          توجد محاولة استلام سابقة لم يتم التأكد من نتيجتها. أعد المحاولة بنفس الكميات.
                         </div>
                       )}
 
@@ -2081,30 +2044,29 @@ export default function PurchasesPage({
                         className="mt-4 w-full rounded-xl bg-teal-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {busy
-                          ? 'ط¬ط§ط±ظچ طھط³ط¬ظٹظ„ ط§ظ„ط§ط³طھظ„ط§ظ…...'
+                          ? 'جارٍ تسجيل الاستلام...'
                           : receiptAttempt
-                            ? 'ط¥ط¹ط§ط¯ط© ظ…ط­ط§ظˆظ„ط© ط§ظ„ط§ط³طھظ„ط§ظ…'
-                            : 'طھط³ط¬ظٹظ„ ط§ط³طھظ„ط§ظ… ط§ظ„ظƒظ…ظٹط§طھ'}
+                            ? 'إعادة محاولة الاستلام'
+                            : 'تسجيل استلام الكميات'}
                       </button>
                     </div>
                   )}
 
                   <div className="rounded-xl border border-slate-200 p-4">
                     <h3 className="mb-3 font-extrabold text-slate-900">
-                      ظ…ظ„ط®طµ ط§ظ„ط­ط³ط§ط¨
+                      ملخص الحساب
                     </h3>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
                         <p className="text-xs text-slate-500">
-                          ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظپط§طھظˆط±ط©
-                        </p>
-                        <p className="mt-1 font-extrabold text-slate-900">
+                          إجمالي الفاتورة
+                        </p>                        <p className="mt-1 font-extrabold text-slate-900">
                           {money(details.purchase.total_amount)}
                         </p>
                       </div>
                       <div>
                         <p className="text-xs text-slate-500">
-                          ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ…ط¯ظپظˆط¹
+                          إجمالي المدفوع
                         </p>
                         <p className="mt-1 font-extrabold text-teal-700">
                           {money(details.purchase.paid_amount)}
@@ -2112,7 +2074,7 @@ export default function PurchasesPage({
                       </div>
                       <div>
                         <p className="text-xs text-slate-500">
-                          ط§ظ„ظ…ط¨ظ„ط؛ ط§ظ„ظ…طھط¨ظ‚ظٹ
+                          المبلغ المتبقي
                         </p>
                         <p className="mt-1 font-extrabold text-amber-700">
                           {money(details.purchase.remaining_amount)}
@@ -2123,7 +2085,7 @@ export default function PurchasesPage({
 
                   <div>
                     <h3 className="mb-3 font-extrabold text-slate-900">
-                      ط³ط¬ظ„ ط§ظ„ط¯ظپط¹ط§طھ
+                      سجل الدفعات
                     </h3>
 
                     {details.payments.length > 0 ? (
@@ -2144,7 +2106,7 @@ export default function PurchasesPage({
                                   ? new Date(
                                       payment.created_at
                                     ).toLocaleString('ar-EG')
-                                  : 'â€”'}
+                                  : '—'}
                               </p>
                             </div>
                             <p className="font-extrabold text-teal-700">
@@ -2155,15 +2117,14 @@ export default function PurchasesPage({
                       </div>
                     ) : (
                       <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-                        ظ„ط§ طھظˆط¬ط¯ ط¯ظپط¹ط§طھ ظ…ط³ط¬ظ„ط© ظ„ظ‡ط°ظ‡ ط§ظ„ظپط§طھظˆط±ط©.
+                        لا توجد دفعات مسجلة لهذه الفاتورة.
                       </p>
-                    )}
-                  </div>
+                    )}                  </div>
 
                   {details.purchase.notes && (
                     <div className="rounded-xl bg-slate-50 p-4">
                       <h3 className="mb-2 font-bold text-slate-800">
-                        ظ…ظ„ط§ط­ط¸ط§طھ ط§ظ„ظپط§طھظˆط±ط©
+                        ملاحظات الفاتورة
                       </h3>
                       <p className="whitespace-pre-wrap text-sm leading-7 text-slate-600">
                         {details.purchase.notes}
