@@ -117,7 +117,7 @@ export async function getReportsPageData() {
         let query = supabase
           .from('dokkan_sale_returns')
           .select(
-            'id, sale_id, branch_id, refund_amount, created_at'
+            'id, sale_id, branch_id, return_type, refund_amount, applied_to_balance, exchange_difference, exchange_difference_direction, created_at'
           )
           .eq('store_id', storeId)
 

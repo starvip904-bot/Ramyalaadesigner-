@@ -19,7 +19,6 @@ export async function createExpense(input: CreateExpenseInput) {
       ...STORE_FINANCIAL_ROLES,
     ])
 
-
     const title = input.title.trim()
     const category = input.category.trim()
     const amount = Number(input.amount)

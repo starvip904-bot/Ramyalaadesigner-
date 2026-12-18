@@ -5,6 +5,7 @@ import {
   requireRedaContext,
 } from '@/lib/reda-scope'
 import { canViewStoreFinancials } from '@/lib/reda-scope-guards'
+import { calculateReturnRevenueAdjustments } from '@/lib/report-calculations'
 
 function getCairoDateKey(value: string | Date) {
   return new Intl.DateTimeFormat('en-CA', {
@@ -53,6 +54,33 @@ export async function getDashboardData() {
     `${shiftDateKey(queryStartKey, -1)}T00:00:00.000Z`
   ).toISOString()
 
+  if (accessibleBranchIds?.length === 0) {
+    const emptyPeriod = () => ({
+      salesTotal: canViewFinancialData ? 0 : null,
+      salesCount: 0,
+      expensesTotal: canViewFinancialData ? 0 : null,
+      salesByDay: [],
+      topProducts: [],
+    })
+
+    return {
+      displayName:
+        context.membership?.display_name ||
+        context.user.user_metadata?.display_name ||
+        context.user.email ||
+        null,
+      role: context.membership?.role ?? null,
+      storeName: context.storeName,
+      inventoryUnits: 0,
+      lowStockCount: 0,
+      periods: {
+        '7': emptyPeriod(),
+        '30': emptyPeriod(),
+        month: emptyPeriod(),
+      },
+    }
+  }
+
   let salesQuery = supabase
     .from('dokkan_sales')
     .select(`
@@ -84,9 +112,14 @@ export async function getDashboardData() {
     .select(`
       sale_id,
       branch_id,
+      return_type,
       refund_amount,
       applied_to_balance,
+      return_type,
+      exchange_difference,
+      exchange_difference_direction,
       created_at,
+
       dokkan_sale_return_items(
         quantity,
         dokkan_product_variants(
@@ -222,6 +255,8 @@ export async function getDashboardData() {
       const key = getCairoDateKey(record.created_at)
       return key >= startKey && key <= todayKey
     })
+    const returnAdjustments =
+      calculateReturnRevenueAdjustments(periodReturns)
 
     const periodSaleIds = new Set(
       periodSales.map((sale) => sale.id)
@@ -325,14 +360,15 @@ export async function getDashboardData() {
     for (const record of periodReturns) {
       const key = getCairoDateKey(record.created_at)
 
-      const returnValue =
-        Number(record.refund_amount ?? 0) +
-        Number(record.applied_to_balance ?? 0)
+      const { refundsTotal, exchangeNet } =
+        calculateReturnRevenueAdjustments([record])
+      const returnValue = refundsTotal - exchangeNet
 
       dailyReturns.set(
         key,
         (dailyReturns.get(key) ?? 0) + returnValue
       )
+
     }
 
     const salesByDay = []
@@ -363,13 +399,9 @@ export async function getDashboardData() {
       0
     )
 
-    const totalReturns = periodReturns.reduce(
-      (sum, record) =>
-        sum +
-        Number(record.refund_amount ?? 0) +
-        Number(record.applied_to_balance ?? 0),
-      0
-    )
+    const totalReturns =
+      returnAdjustments.refundsTotal -
+      returnAdjustments.exchangeNet
 
     return {
       salesTotal: canViewFinancialData

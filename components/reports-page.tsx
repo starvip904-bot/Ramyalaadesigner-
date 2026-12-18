@@ -2,6 +2,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { calculateReturnRevenueAdjustments } from '@/lib/report-calculations'
 
 type Branch = {
   id: string
@@ -33,7 +34,11 @@ type SaleReturn = {
   id: string
   sale_id: string
   branch_id: string
-  refund_amount: number | string
+  return_type: string
+  refund_amount: number | string | null
+  applied_to_balance: number | string | null
+  exchange_difference: number | string | null
+  exchange_difference_direction: string | null
   created_at: string
 }
 
@@ -223,12 +228,13 @@ export default function ReportsPage({
       0
     )
 
-    const returnsTotal = selectedReturns.reduce(
-      (sum, item) => sum + number(item.refund_amount),
-      0
-    )
-
-    const netSales = salesTotal - returnsTotal
+    const {
+      refundsTotal,
+      exchangeNet,
+      exchangeEventsWithoutHistoricalCost,
+    } = calculateReturnRevenueAdjustments(selectedReturns)
+    const returnsTotal = refundsTotal
+    const netSales = salesTotal - refundsTotal + exchangeNet
     const netCost = soldCost - returnedCost
 
     const expensesTotal = selectedExpenses.reduce(
@@ -240,11 +246,14 @@ export default function ReportsPage({
     const netProfit = grossProfit - expensesTotal
 
     const missingCostCount =
-      missingSaleCostCount + missingReturnCostCount
+      missingSaleCostCount +
+      missingReturnCostCount +
+      exchangeEventsWithoutHistoricalCost
 
     return {
       salesTotal,
       returnsTotal,
+      exchangeNet,
       netSales,
       soldCost,
       returnedCost,
@@ -258,6 +267,7 @@ export default function ReportsPage({
       missingCostCount,
       missingSaleCostCount,
       missingReturnCostCount,
+      exchangeEventsWithoutHistoricalCost,
     }
   }, [
     branches,
@@ -335,9 +345,15 @@ export default function ReportsPage({
         />
 
         <Metric
+          label="صافي فروق الاستبدال"
+          value={money(report.exchangeNet)}
+          description="موجب عند التحصيل من العميل وسالب عند رد الفرق"
+        />
+
+        <Metric
           label="صافي المبيعات"
           value={money(report.netSales)}
-          description="المبيعات بعد خصم المرتجعات"
+          description="بعد المرتجعات وفروق الاستبدال"
         />
 
         <Metric
@@ -364,13 +380,13 @@ export default function ReportsPage({
         />
 
         <Metric
-          label="مجمل الربح المعروف"
+          label="مجمل الربح الجزئي"
           value={money(report.grossProfit)}
           description="صافي المبيعات ناقص صافي تكلفة البضاعة"
         />
 
         <Metric
-          label="صافي الربح المعروف"
+          label="صافي الربح الجزئي"
           value={money(report.netProfit)}
           description="مجمل الربح المعروف ناقص المصروفات"
         />
@@ -386,16 +402,17 @@ export default function ReportsPage({
           </h2>
 
           <p className="mt-2 text-sm leading-7 text-amber-800">
-            يوجد {report.missingCostCount.toLocaleString('ar-EG')} بند
-            بيع أو مرتجع لا تتوفر له تكلفة تاريخية محفوظة.
-            الأرقام المعروضة للربح هي الربح المعروف من البنود التي تتوفر
-            تكلفتها فقط، وليست صافي الربح النهائي المؤكد.
+            توجد بنود بيع أو مرتجعات بلا تكلفة تاريخية، أو عمليات استبدال
+            لا تحفظ تكلفة الأصناف البديلة. لذلك فالأرباح المعروضة جزئية وغير
+            نهائية، ولا تمثل صافي الربح المؤكد.
           </p>
 
           <p className="mt-2 text-xs text-amber-800">
             بنود بيع بلا تكلفة: {report.missingSaleCostCount.toLocaleString('ar-EG')}
             {' — '}
             بنود مرتجعات بلا تكلفة: {report.missingReturnCostCount.toLocaleString('ar-EG')}
+            {' — '}
+            عمليات استبدال بلا تكلفة تاريخية: {report.exchangeEventsWithoutHistoricalCost.toLocaleString('ar-EG')}
           </p>
         </section>
       )}
@@ -412,7 +429,7 @@ export default function ReportsPage({
         </h2>
 
         <div className="mt-4 space-y-3 text-sm text-slate-600">
-          <p>صافي المبيعات = إجمالي المبيعات − قيمة المرتجعات.</p>
+          <p>صافي المبيعات = إجمالي المبيعات − المبالغ المستردة + صافي فروق الاستبدال.</p>
           <p>صافي تكلفة البضاعة = تكلفة المبيعات − تكلفة البضاعة المرتجعة.</p>
           <p>مجمل الربح = صافي المبيعات − صافي تكلفة البضاعة.</p>
           <p>صافي الربح = مجمل الربح − المصروفات.</p>

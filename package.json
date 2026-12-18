@@ -10,6 +10,7 @@
     "lint": "tsc --noEmit",
     "test:scope": "node --experimental-strip-types lib/reda-scope.test.ts",
     "test:pos": "node --experimental-strip-types lib/pos.test.ts",
+    "test:reports": "node --experimental-strip-types lib/report-calculations.test.ts",
     "test:workflows": "node --experimental-strip-types lib/workflows.test.ts"
   },
   "dependencies": {
