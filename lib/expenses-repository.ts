@@ -1,7 +1,11 @@
 
 import 'server-only'
 
-import { requireRedaContext } from '@/lib/reda-scope'
+import {
+  getAccessibleBranchIds,
+  requireRedaContext,
+} from '@/lib/reda-scope'
+import { STORE_FINANCIAL_ROLES } from '@/lib/reda-scope-guards'
 
 const PAGE_SIZE = 1000
 
@@ -41,12 +45,19 @@ async function fetchAllPages<T>(
 }
 
 export async function getExpensesPageData() {
-  const context = await requireRedaContext()
+  const context = await requireRedaContext([
+    ...STORE_FINANCIAL_ROLES,
+  ])
   const storeId = context.storeId
+  const accessibleBranchIds = await getAccessibleBranchIds(context)
+
+  if (accessibleBranchIds?.length === 0) {
+    return { storeId, branches: [], expenses: [] }
+  }
 
   const [expenses, branches] = await Promise.all([
-    fetchAllPages((from, to) =>
-      context.supabase
+    fetchAllPages((from, to) => {
+      let query = context.supabase
         .from('dokkan_expenses')
         .select(`
           id,
@@ -60,20 +71,32 @@ export async function getExpensesPageData() {
           created_at
         `)
         .eq('store_id', storeId)
+
+      if (accessibleBranchIds !== null) {
+        query = query.in('branch_id', accessibleBranchIds)
+      }
+
+      return query
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .range(from, to)
-    ),
+    }),
 
-    fetchAllPages((from, to) =>
-      context.supabase
+    fetchAllPages((from, to) => {
+      let query = context.supabase
         .from('dokkan_branches')
         .select('id, name, status')
         .eq('store_id', storeId)
+
+      if (accessibleBranchIds !== null) {
+        query = query.in('id', accessibleBranchIds)
+      }
+
+      return query
         .order('name', { ascending: true })
         .order('id', { ascending: true })
         .range(from, to)
-    ),
+    }),
   ]).catch((error) => {
     console.error('[Expenses] Load failed:', error)
     throw new Error('تعذر تحميل بيانات المصروفات والفروع')

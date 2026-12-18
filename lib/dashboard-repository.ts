@@ -1,6 +1,10 @@
 import 'server-only'
 
-import { requireRedaContext } from '@/lib/reda-scope'
+import {
+  getAccessibleBranchIds,
+  requireRedaContext,
+} from '@/lib/reda-scope'
+import { canViewStoreFinancials } from '@/lib/reda-scope-guards'
 
 function getCairoDateKey(value: string | Date) {
   return new Intl.DateTimeFormat('en-CA', {
@@ -30,6 +34,10 @@ export async function getDashboardData() {
   const context = await requireRedaContext()
   const supabase = context.supabase
   const storeId = context.storeId
+  const canViewFinancialData = canViewStoreFinancials(
+    context.membership.role
+  )
+  const accessibleBranchIds = await getAccessibleBranchIds(context)
 
   const now = new Date()
   const todayKey = getCairoDateKey(now)
@@ -45,6 +53,70 @@ export async function getDashboardData() {
     `${shiftDateKey(queryStartKey, -1)}T00:00:00.000Z`
   ).toISOString()
 
+  let salesQuery = supabase
+    .from('dokkan_sales')
+    .select(`
+      id,
+      branch_id,
+      total,
+      status,
+      created_at,
+      dokkan_sale_items(
+        quantity,
+        unit_price,
+        discount,
+        dokkan_product_variants(
+          dokkan_products(name)
+        )
+      )
+    `)
+    .eq('store_id', storeId)
+    .gte('created_at', queryStart)
+
+  let expenseQuery = supabase
+    .from('dokkan_expenses')
+    .select('amount, branch_id, created_at')
+    .eq('store_id', storeId)
+    .gte('created_at', queryStart)
+
+  let returnQuery = supabase
+    .from('dokkan_sale_returns')
+    .select(`
+      sale_id,
+      branch_id,
+      refund_amount,
+      applied_to_balance,
+      created_at,
+      dokkan_sale_return_items(
+        quantity,
+        dokkan_product_variants(
+          dokkan_products(name)
+        )
+      )
+    `)
+    .eq('store_id', storeId)
+    .gte('created_at', queryStart)
+
+  let movementQuery = supabase
+    .from('dokkan_inventory_movements')
+    .select(
+      'movement_type, quantity, product_variant_id, branch_id, created_at'
+    )
+    .eq('store_id', storeId)
+
+  let thresholdQuery = supabase
+    .from('dokkan_inventory_alert_thresholds')
+    .select('branch_id, product_variant_id, minimum_quantity')
+    .eq('store_id', storeId)
+
+  if (accessibleBranchIds !== null) {
+    salesQuery = salesQuery.in('branch_id', accessibleBranchIds)
+    expenseQuery = expenseQuery.in('branch_id', accessibleBranchIds)
+    returnQuery = returnQuery.in('branch_id', accessibleBranchIds)
+    movementQuery = movementQuery.in('branch_id', accessibleBranchIds)
+    thresholdQuery = thresholdQuery.in('branch_id', accessibleBranchIds)
+  }
+
   const [
     { data: sales, error: salesError },
     { data: expenses, error: expensesError },
@@ -52,63 +124,17 @@ export async function getDashboardData() {
     { data: movements, error: movementsError },
     { data: thresholds, error: thresholdsError },
   ] = await Promise.all([
-    supabase
-      .from('dokkan_sales')
-      .select(`
-        id,
-        total,
-        status,
-        created_at,
-        dokkan_sale_items(
-          quantity,
-          unit_price,
-          discount,
-          dokkan_product_variants(
-            dokkan_products(name)
-          )
-        )
-      `)
-      .eq('store_id', storeId)
-      .gte('created_at', queryStart)
-      .order('created_at', { ascending: true }),
-
-    supabase
-      .from('dokkan_expenses')
-      .select('amount, created_at')
-      .eq('store_id', storeId)
-      .gte('created_at', queryStart)
-      .order('created_at', { ascending: true }),
-
-    supabase
-      .from('dokkan_sale_returns')
-      .select(`
-        sale_id,
-        refund_amount,
-        applied_to_balance,
-        created_at,
-        dokkan_sale_return_items(
-          quantity,
-          product_variant_id,
-          dokkan_product_variants(
-            dokkan_products(name)
-          )
-        )
-      `)
-      .eq('store_id', storeId)
-      .gte('created_at', queryStart)
-      .order('created_at', { ascending: true }),
-
-    supabase
-      .from('dokkan_inventory_movements')
-      .select(
-        'movement_type, quantity, product_variant_id, branch_id, created_at'
-      )
-      .eq('store_id', storeId),
-
-    supabase
-      .from('dokkan_inventory_alert_thresholds')
-      .select('branch_id, product_variant_id, minimum_quantity')
-      .eq('store_id', storeId),
+    canViewFinancialData
+      ? salesQuery.order('created_at', { ascending: true })
+      : Promise.resolve({ data: null, error: null }),
+    canViewFinancialData
+      ? expenseQuery.order('created_at', { ascending: true })
+      : Promise.resolve({ data: null, error: null }),
+    canViewFinancialData
+      ? returnQuery.order('created_at', { ascending: true })
+      : Promise.resolve({ data: null, error: null }),
+    movementQuery,
+    thresholdQuery,
   ])
 
   if (
@@ -266,7 +292,11 @@ export async function getDashboardData() {
       }
     }
 
-    const topProducts = Array.from(productUnits.values())
+    const topProducts: Array<{
+      name: string
+      quantity: number
+      total: number | null
+    }> = Array.from(productUnits.values())
       .map((product) => ({
         ...product,
         quantity: Math.max(
@@ -342,17 +372,25 @@ export async function getDashboardData() {
     )
 
     return {
-      salesTotal: grossSales - totalReturns,
+      salesTotal: canViewFinancialData
+        ? grossSales - totalReturns
+        : null,
       salesCount: periodSales.length,
-
-      expensesTotal: periodExpenses.reduce(
-        (sum, expense) =>
-          sum + Number(expense.amount ?? 0),
-        0
-      ),
-
-      salesByDay,
-      topProducts,
+      expensesTotal: canViewFinancialData
+        ? periodExpenses.reduce(
+            (sum, expense) =>
+              sum + Number(expense.amount ?? 0),
+            0
+          )
+        : null,
+      salesByDay: canViewFinancialData ? salesByDay : [],
+      topProducts: canViewFinancialData
+        ? topProducts
+        : topProducts.map(({ name, quantity }) => ({
+            name,
+            quantity,
+            total: null,
+          })),
     }
   }
 
