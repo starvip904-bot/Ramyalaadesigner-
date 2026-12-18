@@ -1,7 +1,11 @@
 
 import 'server-only'
 
-import { requireRedaContext } from '@/lib/reda-scope'
+import {
+  getAccessibleBranchIds,
+  requireRedaContext,
+} from '@/lib/reda-scope'
+import { STORE_FINANCIAL_ROLES } from '@/lib/reda-scope-guards'
 
 const PAGE_SIZE = 1000
 const ID_BATCH_SIZE = 200
@@ -55,57 +59,95 @@ function splitIntoBatches<T>(
 }
 
 export async function getReportsPageData() {
-  const context = await requireRedaContext()
+  const context = await requireRedaContext([
+    ...STORE_FINANCIAL_ROLES,
+  ])
   const supabase = context.supabase
   const storeId = context.storeId
+  const accessibleBranchIds = await getAccessibleBranchIds(context)
+
+  if (accessibleBranchIds?.length === 0) {
+    return {
+      branches: [],
+      sales: [],
+      saleItems: [],
+      returns: [],
+      returnItems: [],
+      expenses: [],
+    }
+  }
 
   const [branches, sales, returns, expenses] =
     await Promise.all([
-      fetchAllPages((from, to) =>
-        supabase
+      fetchAllPages((from, to) => {
+        let query = supabase
           .from('dokkan_branches')
           .select('id, name, status')
           .eq('store_id', storeId)
+
+        if (accessibleBranchIds !== null) {
+          query = query.in('id', accessibleBranchIds)
+        }
+
+        return query
           .order('name', { ascending: true })
           .order('id', { ascending: true })
           .range(from, to)
-      ),
+      }),
 
-      fetchAllPages((from, to) =>
-        supabase
+      fetchAllPages((from, to) => {
+        let query = supabase
           .from('dokkan_sales')
           .select(
             'id, branch_id, subtotal, discount, total, status, created_at'
           )
           .eq('store_id', storeId)
+
+        if (accessibleBranchIds !== null) {
+          query = query.in('branch_id', accessibleBranchIds)
+        }
+
+        return query
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
           .range(from, to)
-      ),
+      }),
 
-      fetchAllPages((from, to) =>
-        supabase
+      fetchAllPages((from, to) => {
+        let query = supabase
           .from('dokkan_sale_returns')
           .select(
             'id, sale_id, branch_id, refund_amount, created_at'
           )
           .eq('store_id', storeId)
+
+        if (accessibleBranchIds !== null) {
+          query = query.in('branch_id', accessibleBranchIds)
+        }
+
+        return query
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
           .range(from, to)
-      ),
+      }),
 
-      fetchAllPages((from, to) =>
-        supabase
+      fetchAllPages((from, to) => {
+        let query = supabase
           .from('dokkan_expenses')
           .select(
             'id, branch_id, title, category, amount, created_at'
           )
           .eq('store_id', storeId)
+
+        if (accessibleBranchIds !== null) {
+          query = query.in('branch_id', accessibleBranchIds)
+        }
+
+        return query
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
           .range(from, to)
-      ),
+      }),
     ]).catch((error) => {
       console.error('[Reports] Failed to load report records:', error)
       throw new Error('تعذر تحميل بيانات التقارير')

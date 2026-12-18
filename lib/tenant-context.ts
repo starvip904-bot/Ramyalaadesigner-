@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
+import { assertStoreRole } from '@/lib/reda-scope-guards'
 
 export async function requireAuthenticatedUser() {
   const supabase = await createClient()
@@ -133,8 +134,8 @@ export async function requireCurrentStoreContext(roles?: string[]) {
     throw new Error('STORE_NOT_ACTIVE')
   }
 
-  if (roles?.length && !roles.includes(membership.role)) {
-    throw new Error('STORE_ROLE_DENIED')
+  if (roles?.length) {
+    assertStoreRole(membership.role, roles)
   }
 
   return {
@@ -197,8 +198,8 @@ export async function requireSubscriptionStoreContext(
     throw new Error('STORE_ROLE_DENIED')
   }
 
-  if (roles?.length && !roles.includes(membership.role)) {
-    throw new Error('STORE_ROLE_DENIED')
+  if (roles?.length) {
+    assertStoreRole(membership.role, roles)
   }
 
   return {
@@ -244,8 +245,8 @@ export async function requireStoreMembership(
     throw new Error('STORE_NOT_ACTIVE')
   }
 
-  if (roles?.length && !roles.includes(membership.role)) {
-    throw new Error('STORE_ROLE_DENIED')
+  if (roles?.length) {
+    assertStoreRole(membership.role, roles)
   }
 
   return {

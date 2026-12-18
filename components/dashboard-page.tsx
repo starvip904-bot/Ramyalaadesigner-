@@ -23,9 +23,9 @@ import {
 } from 'lucide-react'
 
 type DashboardPeriod = {
-  salesTotal: number
+  salesTotal: number | null
   salesCount: number
-  expensesTotal: number
+  expensesTotal: number | null
   salesByDay: Array<{
     date: string
     label: string
@@ -34,7 +34,7 @@ type DashboardPeriod = {
   topProducts: Array<{
     name: string
     quantity: number
-    total: number
+    total: number | null
   }>
 }
 
@@ -93,10 +93,12 @@ const periodOptions: Array<{
   { id: 'month', label: 'الشهر الحالي' },
 ]
 
-const money = (value: number) =>
-  `${value.toLocaleString('ar-EG', {
-    maximumFractionDigits: 2,
-  })} ج.م`
+const money = (value: number | null) =>
+  value === null
+    ? 'غير متاح'
+    : `${value.toLocaleString('ar-EG', {
+        maximumFractionDigits: 2,
+      })} ج.م`
 
 const roleLabel: Record<string, string> = {
   owner: 'مالك المتجر',
@@ -437,9 +439,13 @@ export default function DashboardPage({
       >
         <Stat
           label="صافي المبيعات"
-          value={money(periodData.salesTotal)}
+          value={
+            periodData.salesTotal === null
+              ? 'غير متاح حسب الصلاحية'
+              : money(periodData.salesTotal)
+          }
           icon={CircleDollarSign}
-          empty={emptySales}
+          empty={periodData.salesTotal !== null && emptySales}
         />
 
         <Stat
@@ -451,7 +457,11 @@ export default function DashboardPage({
 
         <Stat
           label="إجمالي المصروفات"
-          value={money(periodData.expensesTotal)}
+          value={
+            periodData.expensesTotal === null
+              ? 'غير متاح حسب الصلاحية'
+              : money(periodData.expensesTotal)
+          }
           icon={BarChart3}
           empty={periodData.expensesTotal === 0}
         />
@@ -568,7 +578,9 @@ export default function DashboardPage({
                   </div>
 
                   <span className="shrink-0 text-xs font-extrabold text-[var(--foreground)] sm:text-sm">
-                    {money(product.total)}
+                    {product.total === null
+                      ? 'غير متاح'
+                      : money(product.total)}
                   </span>
                 </div>
               ))}

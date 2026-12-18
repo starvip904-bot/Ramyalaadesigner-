@@ -3,6 +3,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { requireRedaContext, requireRedaBranch } from '@/lib/reda-scope'
+import { STORE_FINANCIAL_ROLES } from '@/lib/reda-scope-guards'
 
 export type CreateExpenseInput = {
   branchId: string
@@ -15,10 +16,9 @@ export type CreateExpenseInput = {
 export async function createExpense(input: CreateExpenseInput) {
   try {
     const context = await requireRedaContext([
-      'owner',
-      'admin',
-      'manager',
+      ...STORE_FINANCIAL_ROLES,
     ])
+
 
     const title = input.title.trim()
     const category = input.category.trim()
