@@ -10,10 +10,6 @@ BEGIN
       'Preflight failed: private.dokkan_can_branch(uuid) does not exist';
   END IF;
 
-  IF to_regprocedure('private.dokkan_has_role(uuid,text[])') IS NULL THEN
-    RAISE EXCEPTION
-      'Preflight failed: private.dokkan_has_role(uuid,text[]) does not exist';
-  END IF;
 END;
 $$;
 
@@ -51,9 +47,13 @@ BEGIN
     RAISE EXCEPTION 'invalid expense';
   END IF;
 
-  IF NOT private.dokkan_has_role(
-       target_store_id,
-       ARRAY['owner', 'admin', 'manager']::text[]
+  IF NOT EXISTS (
+       SELECT 1
+       FROM public.dokkan_members m
+       WHERE m.store_id = target_store_id
+         AND m.user_id = auth.uid()
+         AND m.status = 'active'
+         AND m.role IN ('owner', 'admin', 'manager')
      )
      OR NOT private.dokkan_can_branch(target_branch_id)
      OR NOT EXISTS (
