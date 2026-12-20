@@ -1,15 +1,34 @@
+
 'use client'
 
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { LockKeyhole, ShieldCheck } from 'lucide-react'
-import { verifyStoreSectionPinAction } from '@/app/actions/store-section-pin'
+import { verifyStorePinAction } from '@/app/actions/store-section-pin'
+import type { StorePinType } from '@/lib/store-section-pin'
 
-export default function StoreSectionPinPrompt() {
+type StoreSectionPinPromptProps = {
+  pinType: StorePinType
+}
+
+export default function StoreSectionPinPrompt({
+  pinType,
+}: StoreSectionPinPromptProps) {
   const router = useRouter()
+
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  const isOwnerPin = pinType === 'owner'
+
+  const title = isOwnerPin
+    ? 'القسم محمي برمز PIN المالك'
+    : 'القسم محمي برمز PIN المخزون'
+
+  const description = isOwnerPin
+    ? 'أدخل رمز PIN الخاص بمالك المتجر للوصول إلى البيانات والإجراءات الإدارية والمالية المحمية.'
+    : 'أدخل رمز PIN الخاص بالمخزون للوصول إلى المنتجات وحركات المخزون والعمليات المحمية.'
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -23,7 +42,7 @@ export default function StoreSectionPinPrompt() {
     setBusy(true)
 
     try {
-      const result = await verifyStoreSectionPinAction(pin)
+      const result = await verifyStorePinAction(pin, pinType)
 
       if (!result.success) {
         setError(result.message || 'رمز PIN غير صحيح. حاول مرة أخرى.')
@@ -53,19 +72,22 @@ export default function StoreSectionPinPrompt() {
 
         <div className="mt-6 text-center">
           <h2 className="text-xl font-extrabold text-[var(--foreground)]">
-            القسم محمي برمز PIN
+            {title}
           </h2>
 
           <p className="mt-3 text-sm leading-7 text-[var(--muted)]">
-            أدخل رمز الحماية الخاص بمتجرك للمتابعة.
-            بعد التحقق لن تحتاج إلى إدخاله مرة أخرى خلال جلسة الحماية.
+            {description}
+          </p>
+
+          <p className="mt-2 text-xs leading-6 text-[var(--muted)]">
+            بعد التحقق، تظل جلسة الحماية صالحة لمدة تصل إلى 8 ساعات، وتنتهي عند تسجيل الخروج أو تغيير الرمز.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-7 space-y-4">
           <label className="block">
             <span className="mb-2 block text-sm font-bold text-[var(--foreground)]">
-              رمز PIN
+              {isOwnerPin ? 'PIN المالك' : 'PIN المخزون'}
             </span>
 
             <input
@@ -81,7 +103,7 @@ export default function StoreSectionPinPrompt() {
               placeholder="أدخل رمز PIN"
               disabled={busy}
               className="w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-4 text-center text-xl font-bold tracking-[0.5em] text-[var(--foreground)] outline-none transition focus:border-[var(--brand)] disabled:opacity-60"
-              aria-label="رمز PIN الخاص بالمتجر"
+              aria-label={isOwnerPin ? 'PIN المالك' : 'PIN المخزون'}
               autoFocus
             />
           </label>
@@ -106,7 +128,7 @@ export default function StoreSectionPinPrompt() {
         </form>
 
         <p className="mt-5 text-center text-xs leading-6 text-[var(--muted)]">
-          رمز PIN يخص متجرك، ولا تشاركه مع أي شخص غير مصرح له.
+          رمز الحماية خاص بمتجرك. لا تشاركه مع أي شخص غير مصرح له.
         </p>
       </section>
     </div>
