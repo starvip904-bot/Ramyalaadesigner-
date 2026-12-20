@@ -28,11 +28,14 @@ export async function saveStoreSettingsProtected(
     throw new Error('STORE_ACCESS_DENIED')
   }
 
-  // التحقق من جلسة Owner PIN والحصول على بصمتها
-  const tokenHash = await requireStorePinSession(
-    context,
-    'owner'
-  )
+  let tokenHash: string
+
+  try {
+    tokenHash = await requireStorePinSession(context, 'owner')
+  } catch (error) {
+    console.error('[Dokkan Settings] Owner PIN session validation failed:', error)
+    throw new Error('STORE_PIN_REQUIRED')
+  }
 
   const invoicePrefix = input.invoicePrefix?.trim()
   const nextInvoiceNumber = Number(input.nextInvoiceNumber)
@@ -79,6 +82,18 @@ export async function saveStoreSettingsProtected(
   )
 
   if (error) {
+    console.error('[Dokkan Settings] Protected RPC failed:', {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+      storeId: context.storeId,
+    })
+
+    if (error.message?.includes('STORE_PIN_REQUIRED')) {
+      throw new Error('STORE_PIN_REQUIRED')
+    }
+
     throw new Error('STORE_SETTINGS_SAVE_FAILED')
   }
 
