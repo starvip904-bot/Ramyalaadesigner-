@@ -4,7 +4,8 @@
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveStoreSettings } from '@/app/actions/phase1'
-import { setStoreSectionPinAction } from '@/app/actions/store-section-pin'
+import { setStorePinAction } from '@/app/actions/store-section-pin'
+import type { StorePinType } from '@/lib/store-section-pin'
 import ThemeToggle from '@/components/theme-toggle'
 import {
   Store,
@@ -77,7 +78,7 @@ const tabs: {
   {
     id: 'security',
     label: 'الأمان وPIN',
-    description: 'رمز حماية أقسام المتجر',
+    description: 'رموز حماية المتجر',
     icon: LockKeyhole,
   },
 ]
@@ -97,54 +98,68 @@ export default function SettingsManagementPage({
   const [success, setSuccess] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const [ownerPin, setOwnerPin] = useState('')
+  const [ownerPinConfirm, setOwnerPinConfirm] = useState('')
+  const [inventoryPin, setInventoryPin] = useState('')
+  const [inventoryPinConfirm, setInventoryPinConfirm] = useState('')
+  const [savingPinType, setSavingPinType] = useState<StorePinType | null>(null)
+
+  async function savePin(pinType: StorePinType) {
+    if (savingPinType) return
+
+    const pin = pinType === 'owner' ? ownerPin : inventoryPin
+    const confirmPin =
+      pinType === 'owner' ? ownerPinConfirm : inventoryPinConfirm
+
+    setError('')
+    setSuccess('')
+
+    if (!/^\d{4,8}$/.test(pin)) {
+      setError('يجب أن يتكون PIN من 4 إلى 8 أرقام.')
+      return
+    }
+
+    if (pin !== confirmPin) {
+      setError('رمز PIN وتأكيد الرمز غير متطابقين.')
+      return
+    }
+
+    setSavingPinType(pinType)
+
+    try {
+      const result = await setStorePinAction(pin, pinType)
+
+      if (!result.success) {
+        setError(result.message || 'تعذر حفظ رمز الحماية.')
+        return
+      }
+
+      if (pinType === 'owner') {
+        setOwnerPin('')
+        setOwnerPinConfirm('')
+      } else {
+        setInventoryPin('')
+        setInventoryPinConfirm('')
+      }
+
+      setSuccess(result.message)
+      router.refresh()
+    } catch {
+      setError('حدث خطأ أثناء حفظ رمز الحماية. حاول مرة أخرى.')
+    } finally {
+      setSavingPinType(null)
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     if (busy) return
 
+    if (activeTab === 'security') return
+
     const formElement = event.currentTarget
     const form = new FormData(formElement)
-
-    if (activeTab === 'security') {
-      const pin = String(form.get('storePin') ?? '').trim()
-      const confirmPin = String(
-        form.get('confirmStorePin') ?? ''
-      ).trim()
-
-      setError('')
-      setSuccess('')
-
-      if (!/^\d{4,8}$/.test(pin)) {
-        setError('يجب أن يتكون PIN من 4 إلى 8 أرقام.')
-        return
-      }
-
-      if (pin !== confirmPin) {
-        setError('رمز PIN وتأكيد الرمز غير متطابقين.')
-        return
-      }
-
-      setBusy(true)
-
-      try {
-        const result = await setStoreSectionPinAction(pin)
-
-        if (!result.success) {
-          setError(result.message || 'تعذر حفظ رمز PIN.')
-          return
-        }
-
-        formElement.reset()
-        setSuccess(result.message)
-        router.refresh()
-      } catch {
-        setError('حدث خطأ أثناء حفظ PIN. حاول مرة أخرى.')
-      } finally {
-        setBusy(false)
-      }
-
-      return
-    }
 
     const invoicePrefix = String(
       form.get('invoicePrefix') ?? ''
@@ -673,110 +688,202 @@ export default function SettingsManagementPage({
 
         <section
           hidden={activeTab !== 'security'}
-          className={panelClass}
+          className="space-y-4"
         >
-          <div className={panelHeaderClass}>
-            <div className={iconBoxClass}>
-              <ShieldCheck size={21} />
-            </div>
-            <div>
-              <h3 className="font-extrabold text-[var(--foreground)]">
-                رمز حماية أقسام المتجر
-              </h3>
-              <p className="mt-1 text-xs text-[var(--muted)]">
-                تعيين رمز PIN أو تغييره للمتجر الحالي
-              </p>
-            </div>
+          <div className="dokkan-status-info p-3 text-sm leading-7">
+            <p className="font-extrabold">حماية مستقلة لكل نوع</p>
+            <p className="mt-1">
+              PIN المالك يحمي البيانات والإجراءات الإدارية والمالية.
+              وPIN المخزون يحمي المنتجات والمخزون والجرد والتحويلات.
+              يمكنك استخدام رمز مختلف لكل نوع.
+            </p>
+            <p className="mt-1">
+              كل جلسة حماية تستمر حتى 8 ساعات، وتنتهي عند تسجيل الخروج
+              أو تغيير الرمز الخاص بها.
+            </p>
           </div>
 
-          <div className="space-y-4 p-4 sm:p-5">
-            <div className="dokkan-status-info p-3 text-sm leading-7">
-              <p className="font-extrabold">كيف تعمل حماية PIN؟</p>
-              <p className="mt-1">
-                الرمز خاص بهذا المتجر فقط، ويحمي التقارير
-                والمنتجات والمخزون والجرد والتحويلات بين الفروع.
-                لا يؤثر على نقطة البيع.
-              </p>
-              <p className="mt-1">
-                بعد إدخال الرمز بنجاح تستمر جلسة الحماية لمدة
-                8 ساعات، أو حتى تسجيل الخروج.
-              </p>
+          <section className={panelClass}>
+            <div className={panelHeaderClass}>
+              <div className={iconBoxClass}>
+                <LockKeyhole size={21} />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-[var(--foreground)]">
+                  PIN المالك
+                </h3>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  حماية التقارير والبيانات المالية والإدارية
+                </p>
+              </div>
             </div>
 
-            <label className="block max-w-md">
-              <span className={`${labelClass} block`}>
-                رمز PIN الجديد
-              </span>
-              <input
-                name="storePin"
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                pattern="[0-9]{4,8}"
-                minLength={4}
-                maxLength={8}
-                required={activeTab === 'security'}
-                placeholder="أدخل من 4 إلى 8 أرقام"
-                className={inputClass}
-                dir="ltr"
-              />
-            </label>
+            <div className="space-y-4 p-4 sm:p-5">
+              <label className="block max-w-md">
+                <span className={`${labelClass} block`}>
+                  رمز PIN المالك الجديد
+                </span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={8}
+                  value={ownerPin}
+                  onChange={(event) =>
+                    setOwnerPin(event.target.value.replace(/\D/g, '').slice(0, 8))
+                  }
+                  placeholder="أدخل من 4 إلى 8 أرقام"
+                  className={inputClass}
+                  dir="ltr"
+                />
+              </label>
 
-            <label className="block max-w-md">
-              <span className={`${labelClass} block`}>
-                تأكيد رمز PIN
-              </span>
-              <input
-                name="confirmStorePin"
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                pattern="[0-9]{4,8}"
-                minLength={4}
-                maxLength={8}
-                required={activeTab === 'security'}
-                placeholder="أعد إدخال رمز PIN"
-                className={inputClass}
-                dir="ltr"
-              />
-            </label>
+              <label className="block max-w-md">
+                <span className={`${labelClass} block`}>
+                  تأكيد PIN المالك
+                </span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={8}
+                  value={ownerPinConfirm}
+                  onChange={(event) =>
+                    setOwnerPinConfirm(event.target.value.replace(/\D/g, '').slice(0, 8))
+                  }
+                  placeholder="أعد إدخال الرمز"
+                  className={inputClass}
+                  dir="ltr"
+                />
+              </label>
 
-            <div className="dokkan-status-warning p-3 text-xs leading-6">
-              <p className="font-extrabold">تنبيه أمني</p>
-              <p className="mt-1">
-                احفظ الرمز في مكان آمن ولا تشاركه إلا مع الأشخاص
-                المصرح لهم باستخدام الأقسام المحمية. عند تغيير
-                الرمز ستحتاج إلى إدخاله مرة أخرى لفتح الأقسام.
-              </p>
+              <button
+                type="button"
+                disabled={savingPinType !== null}
+                onClick={() => savePin('owner')}
+                className="dokkan-primary flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {savingPinType === 'owner' ? (
+                  <>
+                    <RefreshCw size={17} className="animate-spin" />
+                    جارٍ حفظ PIN المالك...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={17} />
+                    حفظ PIN المالك
+                  </>
+                )}
+              </button>
             </div>
+          </section>
+
+          <section className={panelClass}>
+            <div className={panelHeaderClass}>
+              <div className={iconBoxClass}>
+                <ShieldCheck size={21} />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-[var(--foreground)]">
+                  PIN المخزون
+                </h3>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  حماية المنتجات والكميات وحركات المخزون
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-4 p-4 sm:p-5">
+              <label className="block max-w-md">
+                <span className={`${labelClass} block`}>
+                  رمز PIN المخزون الجديد
+                </span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={8}
+                  value={inventoryPin}
+                  onChange={(event) =>
+                    setInventoryPin(event.target.value.replace(/\D/g, '').slice(0, 8))
+                  }
+                  placeholder="أدخل من 4 إلى 8 أرقام"
+                  className={inputClass}
+                  dir="ltr"
+                />
+              </label>
+
+              <label className="block max-w-md">
+                <span className={`${labelClass} block`}>
+                  تأكيد PIN المخزون
+                </span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={8}
+                  value={inventoryPinConfirm}
+                  onChange={(event) =>
+                    setInventoryPinConfirm(event.target.value.replace(/\D/g, '').slice(0, 8))
+                  }
+                  placeholder="أعد إدخال الرمز"
+                  className={inputClass}
+                  dir="ltr"
+                />
+              </label>
+
+              <button
+                type="button"
+                disabled={savingPinType !== null}
+                onClick={() => savePin('inventory')}
+                className="dokkan-primary flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {savingPinType === 'inventory' ? (
+                  <>
+                    <RefreshCw size={17} className="animate-spin" />
+                    جارٍ حفظ PIN المخزون...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={17} />
+                    حفظ PIN المخزون
+                  </>
+                )}
+              </button>
+            </div>
+          </section>
+
+          <div className="dokkan-status-warning p-3 text-xs leading-6">
+            <p className="font-extrabold">تنبيه أمني</p>
+            <p className="mt-1">
+              تغيير أي رمز يلغي جلسات الحماية الخاصة بهذا الرمز فقط.
+              لا تعرض الشاشة الرموز المحفوظة ولا تسترجعها.
+              تغيير PIN متاح لمالك المتجر فقط.
+            </p>
           </div>
         </section>
 
-        <div className="sticky bottom-2 z-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-3 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
-          <button
-            type="submit"
-            disabled={busy}
-            className="dokkan-primary flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold shadow-sm disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:min-w-48"
-          >
-            {busy ? (
-              <>
-                <RefreshCw size={18} className="animate-spin" />
-                جارٍ الحفظ...
-              </>
-            ) : (
-              <>
-                {activeTab === 'security' ? (
-                  <ShieldCheck size={18} />
-                ) : (
+        {activeTab !== 'security' && (
+          <div className="sticky bottom-2 z-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-3 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+            <button
+              type="submit"
+              disabled={busy}
+              className="dokkan-primary flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold shadow-sm disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:min-w-48"
+            >
+              {busy ? (
+                <>
+                  <RefreshCw size={18} className="animate-spin" />
+                  جارٍ الحفظ...
+                </>
+              ) : (
+                <>
                   <Save size={18} />
-                )}
-                {activeTab === 'security'
-                  ? 'حفظ رمز PIN'
-                  : 'حفظ إعدادات المتجر'}
-              </>
-            )}
-          </button>
-        </div>
+                  حفظ إعدادات المتجر
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </form>
     </section>
   )
