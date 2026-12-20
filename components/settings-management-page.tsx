@@ -3,7 +3,7 @@
 
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import { saveStoreSettings } from '@/app/actions/phase1'
+import { saveStoreSettingsProtected } from '@/app/actions/store-settings'
 import { setStorePinAction } from '@/app/actions/store-section-pin'
 import type { StorePinType } from '@/lib/store-section-pin'
 import ThemeToggle from '@/components/theme-toggle'
@@ -154,12 +154,9 @@ export default function SettingsManagementPage({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (busy) return
+    if (busy || activeTab === 'security') return
 
-    if (activeTab === 'security') return
-
-    const formElement = event.currentTarget
-    const form = new FormData(formElement)
+    const form = new FormData(event.currentTarget)
 
     const invoicePrefix = String(
       form.get('invoicePrefix') ?? ''
@@ -170,16 +167,12 @@ export default function SettingsManagementPage({
     )
 
     const taxEnabled = form.get('taxEnabled') === 'on'
-    const taxRateValue = String(
-      form.get('taxRate') ?? ''
-    ).trim()
-
-    const taxRate =
-      taxRateValue === '' ? null : Number(taxRateValue)
+    const taxRateValue = String(form.get('taxRate') ?? '').trim()
+    const taxRate = taxRateValue === '' ? null : Number(taxRateValue)
 
     if (!invoicePrefix) {
       setActiveTab('invoices')
-      setError('أدخل بادئة الفاتورة أولاً')
+      setError('أدخل بادئة الفاتورة أولاً.')
       setSuccess('')
       return
     }
@@ -189,38 +182,30 @@ export default function SettingsManagementPage({
       nextInvoiceNumber < 1
     ) {
       setActiveTab('invoices')
-      setError(
-        'رقم الفاتورة التالي يجب أن يكون رقمًا صحيحًا أكبر من صفر'
-      )
+      setError('رقم الفاتورة التالي يجب أن يكون رقمًا صحيحًا أكبر من صفر.')
       setSuccess('')
       return
     }
 
     if (
       taxEnabled &&
-      (
-        taxRate === null ||
+      (taxRate === null ||
         !Number.isFinite(taxRate) ||
         taxRate < 0 ||
-        taxRate > 100
-      )
+        taxRate > 100)
     ) {
       setActiveTab('tax')
-      setError('أدخل نسبة ضريبة صحيحة من 0 إلى 100')
+      setError('أدخل نسبة ضريبة صحيحة من 0 إلى 100.')
       setSuccess('')
       return
     }
 
     if (
       taxRate !== null &&
-      (
-        !Number.isFinite(taxRate) ||
-        taxRate < 0 ||
-        taxRate > 100
-      )
+      (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100)
     ) {
       setActiveTab('tax')
-      setError('نسبة الضريبة يجب أن تكون من 0 إلى 100')
+      setError('نسبة الضريبة يجب أن تكون من 0 إلى 100.')
       setSuccess('')
       return
     }
@@ -231,9 +216,7 @@ export default function SettingsManagementPage({
       logoUrl: String(form.get('logoUrl') ?? '').trim(),
       invoicePrefix,
       nextInvoiceNumber,
-      printFormat: String(
-        form.get('printFormat') ?? 'thermal'
-      ),
+      printFormat: String(form.get('printFormat') ?? 'thermal'),
       paperSize: String(form.get('paperSize') ?? '80mm'),
       rtl: form.get('rtl') === 'on',
       currency: 'EGP',
@@ -246,9 +229,9 @@ export default function SettingsManagementPage({
     setSuccess('')
 
     try {
-      await saveStoreSettings(next)
+      await saveStoreSettingsProtected(next)
 
-      const updated = {
+      setSaved({
         address: next.address,
         logo_url: next.logoUrl,
         invoice_prefix: next.invoicePrefix,
@@ -259,17 +242,25 @@ export default function SettingsManagementPage({
         currency: 'EGP',
         tax_enabled: next.taxEnabled,
         tax_rate: next.taxRate,
-      }
+      })
 
-      setSaved(updated)
-      setSuccess('تم حفظ إعدادات المتجر بنجاح')
+      setSuccess('تم حفظ إعدادات المتجر بنجاح.')
       router.refresh()
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'تعذر حفظ الإعدادات، حاول مرة أخرى'
-      )
+      const message =
+        err instanceof Error ? err.message : ''
+
+      if (message === 'STORE_PIN_REQUIRED') {
+        setError('يجب إدخال PIN المالك قبل حفظ إعدادات المتجر.')
+      } else if (message === 'STORE_ROLE_DENIED') {
+        setError('تعديل إعدادات المتجر متاح لمالك المتجر فقط.')
+      } else if (message === 'STORE_ACCESS_DENIED') {
+        setError('لا يمكن تعديل إعدادات متجر آخر.')
+      } else if (message === 'INVALID_TAX_RATE') {
+        setError('نسبة الضريبة يجب أن تكون من 0 إلى 100.')
+      } else {
+        setError('تعذر حفظ الإعدادات. تحقق من جلسة PIN المالك وحاول مرة أخرى.')
+      }
     } finally {
       setBusy(false)
     }
@@ -297,7 +288,6 @@ export default function SettingsManagementPage({
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--brand)] text-white shadow-sm">
             <Settings2 size={25} />
           </div>
-
           <div className="min-w-0">
             <h2 className="text-xl font-extrabold text-[var(--foreground)] sm:text-2xl">
               إعدادات المتجر
@@ -309,13 +299,10 @@ export default function SettingsManagementPage({
         </div>
 
         <div className="mt-4 flex items-start gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface-secondary)] p-3 text-xs leading-6 text-[var(--muted-strong)]">
-          <Building2
-            size={17}
-            className="mt-0.5 shrink-0 text-[var(--brand)]"
-          />
+          <Building2 size={17} className="mt-0.5 shrink-0 text-[var(--brand)]" />
           <p>
-            هذه الإعدادات تخص المتجر الحالي فقط، ويتم حفظ بيانات المتجر
-            والفواتير من خلال إعدادات المتجر المرتبطة بحسابك.
+            هذه الإعدادات تخص المتجر الحالي فقط. حفظ الإعدادات الحساسة يتطلب
+            صلاحية المالك وجلسة PIN المالك.
           </p>
         </div>
       </header>
@@ -349,7 +336,6 @@ export default function SettingsManagementPage({
               >
                 <Icon size={19} />
               </span>
-
               <span>
                 <span className="block text-xs font-extrabold sm:text-sm">
                   {tab.label}
@@ -392,18 +378,11 @@ export default function SettingsManagementPage({
       )}
 
       <form onSubmit={submit} className="space-y-4">
-        <section
-          hidden={activeTab !== 'store'}
-          className={panelClass}
-        >
+        <section hidden={activeTab !== 'store'} className={panelClass}>
           <div className={panelHeaderClass}>
-            <div className={iconBoxClass}>
-              <Store size={21} />
-            </div>
+            <div className={iconBoxClass}><Store size={21} /></div>
             <div>
-              <h3 className="font-extrabold text-[var(--foreground)]">
-                بيانات المتجر
-              </h3>
+              <h3 className="font-extrabold text-[var(--foreground)]">بيانات المتجر</h3>
               <p className="mt-1 text-xs text-[var(--muted)]">
                 المعلومات الأساسية التي تظهر في بيانات المتجر
               </p>
@@ -412,9 +391,7 @@ export default function SettingsManagementPage({
 
           <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
             <label className="min-w-0">
-              <span className={`${labelClass} block`}>
-                عنوان المتجر
-              </span>
+              <span className={`${labelClass} block`}>عنوان المتجر</span>
               <input
                 name="address"
                 defaultValue={saved?.address ?? ''}
@@ -443,19 +420,12 @@ export default function SettingsManagementPage({
           </div>
         </section>
 
-        <section
-          hidden={activeTab !== 'invoices'}
-          className="space-y-4"
-        >
+        <section hidden={activeTab !== 'invoices'} className="space-y-4">
           <section className={panelClass}>
             <div className={panelHeaderClass}>
-              <div className={iconBoxClass}>
-                <Receipt size={21} />
-              </div>
+              <div className={iconBoxClass}><Receipt size={21} /></div>
               <div>
-                <h3 className="font-extrabold text-[var(--foreground)]">
-                  إعدادات الفواتير
-                </h3>
+                <h3 className="font-extrabold text-[var(--foreground)]">إعدادات الفواتير</h3>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   التحكم في ترقيم الفواتير وطريقة عرضها
                 </p>
@@ -464,9 +434,7 @@ export default function SettingsManagementPage({
 
             <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
               <label className="min-w-0">
-                <span className={`${labelClass} block`}>
-                  بادئة الفاتورة
-                </span>
+                <span className={`${labelClass} block`}>بادئة الفاتورة</span>
                 <input
                   required
                   name="invoicePrefix"
@@ -481,9 +449,7 @@ export default function SettingsManagementPage({
               </label>
 
               <label className="min-w-0">
-                <span className={`${labelClass} block`}>
-                  رقم الفاتورة التالي
-                </span>
+                <span className={`${labelClass} block`}>رقم الفاتورة التالي</span>
                 <input
                   required
                   min="1"
@@ -504,13 +470,9 @@ export default function SettingsManagementPage({
 
           <section className={panelClass}>
             <div className={panelHeaderClass}>
-              <div className={iconBoxClass}>
-                <Printer size={21} />
-              </div>
+              <div className={iconBoxClass}><Printer size={21} /></div>
               <div>
-                <h3 className="font-extrabold text-[var(--foreground)]">
-                  إعدادات الطباعة
-                </h3>
+                <h3 className="font-extrabold text-[var(--foreground)]">إعدادات الطباعة</h3>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   اختر تنسيق الطباعة وحجم الورق
                 </p>
@@ -519,9 +481,7 @@ export default function SettingsManagementPage({
 
             <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
               <label className="min-w-0">
-                <span className={`${labelClass} block`}>
-                  تنسيق الطباعة
-                </span>
+                <span className={`${labelClass} block`}>تنسيق الطباعة</span>
                 <select
                   name="printFormat"
                   defaultValue={saved?.print_format ?? 'thermal'}
@@ -533,9 +493,7 @@ export default function SettingsManagementPage({
               </label>
 
               <label className="min-w-0">
-                <span className={`${labelClass} block`}>
-                  حجم الورق
-                </span>
+                <span className={`${labelClass} block`}>حجم الورق</span>
                 <select
                   name="paperSize"
                   defaultValue={saved?.paper_size ?? '80mm'}
@@ -550,14 +508,9 @@ export default function SettingsManagementPage({
           </section>
         </section>
 
-        <section
-          hidden={activeTab !== 'tax'}
-          className={panelClass}
-        >
+        <section hidden={activeTab !== 'tax'} className={panelClass}>
           <div className={panelHeaderClass}>
-            <div className={iconBoxClass}>
-              <Percent size={21} />
-            </div>
+            <div className={iconBoxClass}><Percent size={21} /></div>
             <div>
               <h3 className="font-extrabold text-[var(--foreground)]">
                 إعدادات الضرائب والفاتورة
@@ -604,9 +557,7 @@ export default function SettingsManagementPage({
             </label>
 
             <label className="block max-w-sm">
-              <span className={`${labelClass} block`}>
-                نسبة الضريبة (%)
-              </span>
+              <span className={`${labelClass} block`}>نسبة الضريبة (%)</span>
               <input
                 name="taxRate"
                 type="number"
@@ -625,19 +576,12 @@ export default function SettingsManagementPage({
           </div>
         </section>
 
-        <section
-          hidden={activeTab !== 'appearance'}
-          className="space-y-4"
-        >
+        <section hidden={activeTab !== 'appearance'} className="space-y-4">
           <section className={panelClass}>
             <div className={panelHeaderClass}>
-              <div className={iconBoxClass}>
-                <Palette size={21} />
-              </div>
+              <div className={iconBoxClass}><Palette size={21} /></div>
               <div>
-                <h3 className="font-extrabold text-[var(--foreground)]">
-                  مظهر التطبيق
-                </h3>
+                <h3 className="font-extrabold text-[var(--foreground)]">مظهر التطبيق</h3>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   اختر طريقة عرض دكان
                 </p>
@@ -649,7 +593,6 @@ export default function SettingsManagementPage({
                 يمكنك اختيار المظهر التلقائي حسب إعدادات الجهاز،
                 أو استخدام الوضع الفاتح أو الداكن.
               </p>
-
               <div className="inline-flex max-w-full rounded-xl border border-[var(--line)] bg-[var(--surface-secondary)] p-2">
                 <ThemeToggle />
               </div>
@@ -658,13 +601,9 @@ export default function SettingsManagementPage({
 
           <section className={panelClass}>
             <div className={panelHeaderClass}>
-              <div className={iconBoxClass}>
-                <Bell size={21} />
-              </div>
+              <div className={iconBoxClass}><Bell size={21} /></div>
               <div>
-                <h3 className="font-extrabold text-[var(--foreground)]">
-                  تفضيلات الإشعارات
-                </h3>
+                <h3 className="font-extrabold text-[var(--foreground)]">تفضيلات الإشعارات</h3>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   إدارة التنبيهات التي تصلك من التطبيق
                 </p>
@@ -673,23 +612,17 @@ export default function SettingsManagementPage({
 
             <div className="p-4 sm:p-5">
               <div className="dokkan-status-warning p-3">
-                <p className="text-sm font-bold">
-                  إعدادات الإشعارات قيد التجهيز
-                </p>
+                <p className="text-sm font-bold">إعدادات الإشعارات قيد التجهيز</p>
                 <p className="mt-2 text-xs leading-6">
-                  نظام الإشعارات يحتاج إلى ربط تفضيلات المستخدم
-                  بخدمة إرسال التنبيهات. لم يتم تفعيل خيارات
-                  وهمية أو حفظ تفضيلات غير مرتبطة بالنظام.
+                  نظام الإشعارات يحتاج إلى ربط تفضيلات المستخدم بخدمة إرسال
+                  التنبيهات. لم يتم تفعيل خيارات وهمية أو حفظ تفضيلات غير مرتبطة بالنظام.
                 </p>
               </div>
             </div>
           </section>
         </section>
 
-        <section
-          hidden={activeTab !== 'security'}
-          className="space-y-4"
-        >
+        <section hidden={activeTab !== 'security'} className="space-y-4">
           <div className="dokkan-status-info p-3 text-sm leading-7">
             <p className="font-extrabold">حماية مستقلة لكل نوع</p>
             <p className="mt-1">
@@ -705,13 +638,9 @@ export default function SettingsManagementPage({
 
           <section className={panelClass}>
             <div className={panelHeaderClass}>
-              <div className={iconBoxClass}>
-                <LockKeyhole size={21} />
-              </div>
+              <div className={iconBoxClass}><LockKeyhole size={21} /></div>
               <div>
-                <h3 className="font-extrabold text-[var(--foreground)]">
-                  PIN المالك
-                </h3>
+                <h3 className="font-extrabold text-[var(--foreground)]">PIN المالك</h3>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   حماية التقارير والبيانات المالية والإدارية
                 </p>
@@ -720,9 +649,7 @@ export default function SettingsManagementPage({
 
             <div className="space-y-4 p-4 sm:p-5">
               <label className="block max-w-md">
-                <span className={`${labelClass} block`}>
-                  رمز PIN المالك الجديد
-                </span>
+                <span className={`${labelClass} block`}>رمز PIN المالك الجديد</span>
                 <input
                   type="password"
                   inputMode="numeric"
@@ -739,9 +666,7 @@ export default function SettingsManagementPage({
               </label>
 
               <label className="block max-w-md">
-                <span className={`${labelClass} block`}>
-                  تأكيد PIN المالك
-                </span>
+                <span className={`${labelClass} block`}>تأكيد PIN المالك</span>
                 <input
                   type="password"
                   inputMode="numeric"
@@ -780,13 +705,9 @@ export default function SettingsManagementPage({
 
           <section className={panelClass}>
             <div className={panelHeaderClass}>
-              <div className={iconBoxClass}>
-                <ShieldCheck size={21} />
-              </div>
+              <div className={iconBoxClass}><ShieldCheck size={21} /></div>
               <div>
-                <h3 className="font-extrabold text-[var(--foreground)]">
-                  PIN المخزون
-                </h3>
+                <h3 className="font-extrabold text-[var(--foreground)]">PIN المخزون</h3>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   حماية المنتجات والكميات وحركات المخزون
                 </p>
@@ -795,9 +716,7 @@ export default function SettingsManagementPage({
 
             <div className="space-y-4 p-4 sm:p-5">
               <label className="block max-w-md">
-                <span className={`${labelClass} block`}>
-                  رمز PIN المخزون الجديد
-                </span>
+                <span className={`${labelClass} block`}>رمز PIN المخزون الجديد</span>
                 <input
                   type="password"
                   inputMode="numeric"
@@ -814,9 +733,7 @@ export default function SettingsManagementPage({
               </label>
 
               <label className="block max-w-md">
-                <span className={`${labelClass} block`}>
-                  تأكيد PIN المخزون
-                </span>
+                <span className={`${labelClass} block`}>تأكيد PIN المخزون</span>
                 <input
                   type="password"
                   inputMode="numeric"
