@@ -21,7 +21,10 @@ import ExpensesPage from '@/components/expenses-page'
 import ReportsPage from '@/components/reports-page'
 
 import { requireRedaContext } from '@/lib/reda-scope'
-import { requireStoreSectionPin } from '@/lib/store-section-pin'
+import {
+  requireStorePinSession,
+  type StorePinType,
+} from '@/lib/store-section-pin'
 
 import { getDashboardData } from '@/lib/dashboard-repository'
 import { getEmployeesPageData } from '@/lib/employees-repository'
@@ -65,13 +68,24 @@ const valid = [
   'settings',
 ]
 
-const PIN_PROTECTED_SECTIONS = [
-  'products',
-  'inventory',
-  'inventory-counts',
-  'transfers',
-  'reports',
-]
+const PIN_PROTECTED_SECTIONS: Record<string, StorePinType> = {
+  products: 'inventory',
+  inventory: 'inventory',
+  'inventory-counts': 'inventory',
+  transfers: 'inventory',
+
+  stores: 'owner',
+  sales: 'owner',
+  purchases: 'owner',
+  suppliers: 'owner',
+  returns: 'owner',
+  customers: 'owner',
+  expenses: 'owner',
+  reports: 'owner',
+  employees: 'owner',
+  'audit-log': 'owner',
+  settings: 'owner',
+}
 
 export default async function Page({
   params,
@@ -87,13 +101,15 @@ export default async function Page({
 
   const reda = await requireRedaContext()
 
-  if (PIN_PROTECTED_SECTIONS.includes(type)) {
+  const requiredPinType = PIN_PROTECTED_SECTIONS[type]
+
+  if (requiredPinType) {
     try {
-      await requireStoreSectionPin(reda)
+      await requireStorePinSession(reda, requiredPinType)
     } catch (error) {
       if (
         error instanceof Error &&
-        error.message === 'STORE_SECTION_PIN_REQUIRED'
+        error.message === 'STORE_PIN_REQUIRED'
       ) {
         const user = {
           displayName:
@@ -109,7 +125,11 @@ export default async function Page({
           <DokkanApp
             type={type}
             user={user}
-            content={<StoreSectionPinPrompt />}
+            content={
+              <StoreSectionPinPrompt
+                pinType={requiredPinType}
+              />
+            }
           />
         )
       }
