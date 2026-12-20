@@ -84,7 +84,6 @@ const PIN_PROTECTED_SECTIONS: Record<string, StorePinType> = {
   reports: 'owner',
   employees: 'owner',
   'audit-log': 'owner',
-  settings: 'owner',
 }
 
 export default async function Page({
