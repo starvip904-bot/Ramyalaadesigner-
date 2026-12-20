@@ -28,10 +28,15 @@ export async function saveStoreSettingsProtected(
     throw new Error('STORE_ACCESS_DENIED')
   }
 
-  await requireStorePinSession(context, 'owner')
+  // التحقق من جلسة Owner PIN والحصول على بصمتها
+  const tokenHash = await requireStorePinSession(
+    context,
+    'owner'
+  )
 
   const invoicePrefix = input.invoicePrefix?.trim()
   const nextInvoiceNumber = Number(input.nextInvoiceNumber)
+
   const taxRate =
     input.taxRate === undefined || input.taxRate === null
       ? null
@@ -56,7 +61,7 @@ export async function saveStoreSettingsProtected(
   }
 
   const { error } = await context.supabase.rpc(
-    'dokkan_upsert_store_settings',
+    'dokkan_upsert_store_settings_protected',
     {
       p_store_id: context.storeId,
       p_address: input.address?.trim() || null,
@@ -69,6 +74,7 @@ export async function saveStoreSettingsProtected(
       p_currency: input.currency,
       p_tax_enabled: input.taxEnabled,
       p_tax_rate: taxRate,
+      p_token_hash: tokenHash,
     }
   )
 
