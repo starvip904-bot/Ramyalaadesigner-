@@ -3,8 +3,14 @@
 
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import { saveStoreSettingsProtected } from '@/app/actions/store-settings'
-import { setStorePinAction } from '@/app/actions/store-section-pin'
+import {
+  saveStoreSettingsProtected,
+  type StoreSettingsInput,
+} from '@/app/actions/store-settings'
+import {
+  setStorePinAction,
+  verifyStorePinAction,
+} from '@/app/actions/store-section-pin'
 import type { StorePinType } from '@/lib/store-section-pin'
 import ThemeToggle from '@/components/theme-toggle'
 import {
@@ -103,6 +109,51 @@ export default function SettingsManagementPage({
   const [inventoryPin, setInventoryPin] = useState('')
   const [inventoryPinConfirm, setInventoryPinConfirm] = useState('')
   const [savingPinType, setSavingPinType] = useState<StorePinType | null>(null)
+
+  // بيانات الحفظ تظل محفوظة في الواجهة أثناء طلب PIN المالك.
+  const [pendingSettings, setPendingSettings] =
+    useState<StoreSettingsInput | null>(null)
+  const [showOwnerPinPrompt, setShowOwnerPinPrompt] = useState(false)
+  const [ownerPinForSave, setOwnerPinForSave] = useState('')
+
+  function updateSavedSettings(next: StoreSettingsInput) {
+    setSaved({
+      address: next.address ?? null,
+      logo_url: next.logoUrl ?? null,
+      invoice_prefix: next.invoicePrefix,
+      next_invoice_number: next.nextInvoiceNumber,
+      print_format: next.printFormat,
+      paper_size: next.paperSize,
+      rtl: next.rtl,
+      currency: next.currency,
+      tax_enabled: next.taxEnabled,
+      tax_rate: next.taxRate ?? null,
+    })
+
+    setPendingSettings(null)
+    setShowOwnerPinPrompt(false)
+    setOwnerPinForSave('')
+    setError('')
+    setSuccess('تم حفظ إعدادات المتجر بنجاح.')
+    router.refresh()
+  }
+
+  function handleSaveError(err: unknown) {
+    const message = err instanceof Error ? err.message : ''
+
+    if (message === 'STORE_PIN_REQUIRED') {
+      setShowOwnerPinPrompt(true)
+      setError('أدخل PIN المالك لتأكيد حفظ إعدادات المتجر.')
+    } else if (message === 'STORE_ROLE_DENIED') {
+      setError('تعديل إعدادات المتجر متاح لمالك المتجر فقط.')
+    } else if (message === 'STORE_ACCESS_DENIED') {
+      setError('لا يمكن تعديل إعدادات متجر آخر.')
+    } else if (message === 'INVALID_TAX_RATE') {
+      setError('نسبة الضريبة يجب أن تكون من 0 إلى 100.')
+    } else {
+      setError('تعذر حفظ الإعدادات. حاول مرة أخرى.')
+    }
+  }
 
   async function savePin(pinType: StorePinType) {
     if (savingPinType) return
@@ -210,7 +261,7 @@ export default function SettingsManagementPage({
       return
     }
 
-    const next = {
+    const next: StoreSettingsInput = {
       storeId,
       address: String(form.get('address') ?? '').trim(),
       logoUrl: String(form.get('logoUrl') ?? '').trim(),
@@ -230,37 +281,57 @@ export default function SettingsManagementPage({
 
     try {
       await saveStoreSettingsProtected(next)
-
-      setSaved({
-        address: next.address,
-        logo_url: next.logoUrl,
-        invoice_prefix: next.invoicePrefix,
-        next_invoice_number: next.nextInvoiceNumber,
-        print_format: next.printFormat,
-        paper_size: next.paperSize,
-        rtl: next.rtl,
-        currency: 'EGP',
-        tax_enabled: next.taxEnabled,
-        tax_rate: next.taxRate,
-      })
-
-      setSuccess('تم حفظ إعدادات المتجر بنجاح.')
-      router.refresh()
+      updateSavedSettings(next)
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : ''
-
-      if (message === 'STORE_PIN_REQUIRED') {
-        setError('يجب إدخال PIN المالك قبل حفظ إعدادات المتجر.')
-      } else if (message === 'STORE_ROLE_DENIED') {
-        setError('تعديل إعدادات المتجر متاح لمالك المتجر فقط.')
-      } else if (message === 'STORE_ACCESS_DENIED') {
-        setError('لا يمكن تعديل إعدادات متجر آخر.')
-      } else if (message === 'INVALID_TAX_RATE') {
-        setError('نسبة الضريبة يجب أن تكون من 0 إلى 100.')
+      if (err instanceof Error && err.message === 'STORE_PIN_REQUIRED') {
+        setPendingSettings(next)
+        setShowOwnerPinPrompt(true)
+        setError('أدخل PIN المالك لتأكيد حفظ إعدادات المتجر.')
       } else {
-        setError('تعذر حفظ الإعدادات. تحقق من جلسة PIN المالك وحاول مرة أخرى.')
+        handleSaveError(err)
       }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function verifyPinAndSave() {
+    if (busy) return
+
+    if (!/^\d{4,8}$/.test(ownerPinForSave)) {
+      setError('أدخل PIN المالك المكوّن من 4 إلى 8 أرقام.')
+      return
+    }
+
+    if (!pendingSettings) {
+      setShowOwnerPinPrompt(false)
+      setError('لم يتم العثور على بيانات الحفظ. اضغط حفظ إعدادات المتجر مرة أخرى.')
+      return
+    }
+
+    setBusy(true)
+    setError('')
+    setSuccess('')
+
+    try {
+      const verification = await verifyStorePinAction(
+        ownerPinForSave,
+        'owner'
+      )
+
+      if (!verification.success) {
+        setError(
+          verification.message || 'رمز PIN غير صحيح. حاول مرة أخرى.'
+        )
+        setOwnerPinForSave('')
+        return
+      }
+
+      // بعد نجاح التحقق، نعيد عملية الحفظ بنفس البيانات دون طلب إعادة إدخالها.
+      await saveStoreSettingsProtected(pendingSettings)
+      updateSavedSettings(pendingSettings)
+    } catch (err) {
+      handleSaveError(err)
     } finally {
       setBusy(false)
     }
@@ -375,6 +446,86 @@ export default function SettingsManagementPage({
           <CheckCircle2 size={19} className="shrink-0" />
           {success}
         </div>
+      )}
+
+      {showOwnerPinPrompt && (
+        <section className="dokkan-panel space-y-4 border border-[var(--brand)] p-4 sm:p-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand)]">
+              <LockKeyhole size={22} />
+            </div>
+            <div>
+              <h3 className="font-extrabold text-[var(--foreground)]">
+                تأكيد PIN المالك
+              </h3>
+              <p className="mt-1 text-xs leading-6 text-[var(--muted)]">
+                أدخل رمز المالك للتحقق من هويتك وإكمال حفظ الإعدادات.
+              </p>
+            </div>
+          </div>
+
+          <label className="block max-w-md">
+            <span className={`${labelClass} block`}>PIN المالك</span>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="current-password"
+              maxLength={8}
+              value={ownerPinForSave}
+              onChange={(event) => {
+                setOwnerPinForSave(
+                  event.target.value.replace(/\D/g, '').slice(0, 8)
+                )
+                setError('')
+              }}
+              placeholder="أدخل من 4 إلى 8 أرقام"
+              className={inputClass}
+              dir="ltr"
+              disabled={busy}
+              autoFocus
+            />
+          </label>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={verifyPinAndSave}
+              disabled={busy || ownerPinForSave.length < 4}
+              className="dokkan-primary flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {busy ? (
+                <>
+                  <RefreshCw size={17} className="animate-spin" />
+                  جارٍ التحقق والحفظ...
+                </>
+              ) : (
+                <>
+                  <ShieldCheck size={17} />
+                  تحقق وأكمل الحفظ
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowOwnerPinPrompt(false)
+                setPendingSettings(null)
+                setOwnerPinForSave('')
+                setError('')
+              }}
+              disabled={busy}
+              className="min-h-11 rounded-xl border border-[var(--line)] px-5 py-3 text-sm font-bold text-[var(--muted-strong)] disabled:opacity-50"
+            >
+              إلغاء
+            </button>
+          </div>
+
+          <p className="text-xs leading-6 text-[var(--muted)]">
+            إذا لم تكن قد أنشأت PIN المالك من قبل، افتح تبويب الأمان وPIN
+            وأنشئ الرمز أولاً.
+          </p>
+        </section>
       )}
 
       <form onSubmit={submit} className="space-y-4">
