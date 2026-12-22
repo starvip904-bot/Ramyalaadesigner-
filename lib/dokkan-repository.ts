@@ -2,6 +2,7 @@
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
+import { requireStorePinSession } from '@/lib/store-section-pin'
 import {
   requireRedaBranch,
   requireRedaContext,
@@ -277,7 +278,7 @@ export async function listDokkanProductInventory(storeId: string) {
 /**
  * كتالوج نقطة البيع.
  * لا يتطلب PIN لأن نقطة البيع مستثناة من حماية PIN.
- * الفروع والحركات المعروضة تقتصر على الفروع المسموح بها للعضو.
+ * لا يتم تحميل تكلفة الشراء ضمن بيانات نقطة البيع.
  */
 export async function listDokkanPosCatalog(storeId: string) {
   const { context, supabase, storeId: scopedStoreId } =
@@ -538,9 +539,22 @@ export async function getDokkanPurchase(purchaseId: string) {
   return data
 }
 
+/**
+ * كتالوج المشتريات وتكاليف الموردين.
+ * يتطلب Inventory PIN قبل قراءة أي تكلفة توريد.
+ */
 export async function listDokkanPurchaseCatalog(storeId: string) {
   const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
+
+  const pinTokenHash = await requireStorePinSession(
+    context,
+    'inventory'
+  )
+
+  if (!/^[0-9a-f]{64}$/i.test(pinTokenHash)) {
+    throw new Error('STORE_PIN_REQUIRED')
+  }
 
   const [
     { data: products, error: productsError },
@@ -576,6 +590,7 @@ export async function listDokkanPurchaseCatalog(storeId: string) {
 
     supabase.rpc('dokkan_list_store_variant_suppliers', {
       p_store_id: scopedStoreId,
+      p_pin_token_hash: pinTokenHash,
     }),
   ])
 
