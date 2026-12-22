@@ -1,6 +1,8 @@
+
 'use server'
 
 import { requireRedaContext } from '@/lib/reda-scope'
+import { requireStorePinSession } from '@/lib/store-section-pin'
 
 export type SupplierStatement = {
   supplier: {
@@ -55,10 +57,20 @@ export async function getSupplierStatement(
 
   const context = await requireRedaContext()
 
+  const tokenHash = await requireStorePinSession(context, 'owner')
+
+  if (
+    typeof tokenHash !== 'string' ||
+    !/^[0-9a-f]{64}$/i.test(tokenHash)
+  ) {
+    throw new Error('جلسة رمز المالك غير صالحة. أدخل الرمز مرة أخرى.')
+  }
+
   const { data, error } = await context.supabase.rpc(
     'dokkan_get_supplier_statement',
     {
       p_supplier_id: supplierId,
+      p_pin_token_hash: tokenHash,
     }
   )
 
