@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  useEffect,
   useMemo,
   useState,
   useTransition,
@@ -27,10 +26,8 @@ import {
   saveProductWithVariantsAction,
   setVariantBranchStockAction,
   recordOpeningStockWithCostAction,
-  type ProductVariantInput,
 } from '@/app/actions/products'
 import { saveProductWithSupplierAndVariantsAction } from '@/app/actions/product-supplier'
-import { listVariantSuppliersAction } from '@/app/actions/variant-suppliers'
 import VariantSupplierManager from '@/components/variant-supplier-manager'
 
 type Variant = {
@@ -318,9 +315,7 @@ function printProductBarcodes(product: Product) {
   popup.document.close()
   popup.focus()
   popup.print()
-}
-
-function Field({
+}function Field({
   label,
   ...props
 }: {
@@ -370,7 +365,9 @@ function money(value: number) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })} ج.م`
-}export default function ProductInventoryPage({
+}
+
+export default function ProductInventoryPage({
   mode,
   initialData,
   storeIds,
@@ -405,72 +402,6 @@ function money(value: number) {
   const [selectedSupplier, setSelectedSupplier] = useState('all')
   const [selectedBranch, setSelectedBranch] = useState('all')
   const [detailsProduct, setDetailsProduct] = useState<Product | null>(null)
-
-  const [supplierLinksLoading, setSupplierLinksLoading] = useState(false)
-  const [supplierLinksReady, setSupplierLinksReady] = useState(false)
-  const [supplierLinksUnavailable, setSupplierLinksUnavailable] = useState(false)
-  const [supplierLinksByVariant, setSupplierLinksByVariant] = useState<
-    Record<string, string[]>
-  >({})
-
-  const variantIds = useMemo(
-    () => data.products.flatMap((product) =>
-      product.dokkan_product_variants.map((variant) => variant.id)
-    ),
-    [data.products]
-  )
-
-  useEffect(() => {
-    if (activeTab !== 'suppliers') return
-
-    let cancelled = false
-
-    const loadAllSupplierLinks = async () => {
-      setSupplierLinksLoading(true)
-      setSupplierLinksReady(false)
-      setSupplierLinksUnavailable(false)
-      setSupplierLinksByVariant({})
-
-      try {
-        const results = await Promise.all(
-          variantIds.map(async (variantId) => {
-            const links = await listVariantSuppliersAction(variantId)
-
-            return {
-              variantId,
-              supplierIds: links.map((link) => link.supplier_id),
-            }
-          })
-        )
-
-        if (!cancelled) {
-          const nextLinks: Record<string, string[]> = {}
-
-          for (const result of results) {
-            nextLinks[result.variantId] = result.supplierIds
-          }
-
-          setSupplierLinksByVariant(nextLinks)
-          setSupplierLinksReady(true)
-        }
-      } catch {
-        if (!cancelled) {
-          setSupplierLinksUnavailable(true)
-          setSupplierLinksReady(false)
-        }
-      } finally {
-        if (!cancelled) {
-          setSupplierLinksLoading(false)
-        }
-      }
-    }
-
-    void loadAllSupplierLinks()
-
-    return () => {
-      cancelled = true
-    }
-  }, [activeTab, variantIds])
 
   const getStock = (branchId: string, variantId: string) => {
     const row = data.branchStock.find(
@@ -625,9 +556,7 @@ function money(value: number) {
     setError('')
     setNotice('')
     setModal(true)
-  }
-
-  const saveProduct = (event: FormEvent<HTMLFormElement>) => {
+  }  const saveProduct = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
     setNotice('')
@@ -670,7 +599,8 @@ function money(value: number) {
             storeId: form.storeId,
             branchId: form.branchId,
             supplierId: form.supplierId,
-            name: form.name,            category: form.category,
+            name: form.name,
+            category: form.category,
             brand: form.brand,
             variants: variants.map((variant) => ({
               ...variant,
@@ -796,9 +726,7 @@ function money(value: number) {
         )
       }
     })
-    }
-
-  const renderProductCard = (product: Product) => (
+  }  const renderProductCard = (product: Product) => (
     <article
       key={product.id}
       className="rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-sm sm:p-5"
@@ -898,7 +826,7 @@ function money(value: number) {
                 </div>
               )}
 
-              {activeTab === 'suppliers' && supplierLinksReady && (
+              {activeTab === 'suppliers' && (
                 <div className="mt-3">
                   <VariantSupplierManager
                     variantId={variant.id}
@@ -910,7 +838,8 @@ function money(value: number) {
 
               {mode === 'inventory' && activeTab === 'products' && (
                 <div className="mt-3 space-y-2">
-                  {data.branches                    .filter((branch) => branch.store_id === product.store_id)
+                  {data.branches
+                    .filter((branch) => branch.store_id === product.store_id)
                     .map((branch) => {
                       const quantity = getStock(branch.id, variant.id)
 
@@ -961,391 +890,7 @@ function money(value: number) {
         })}
       </div>
     </article>
-  )
-
-  return (
-    <section dir="rtl" className="space-y-5">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-        <div>
-          <p className="text-sm text-[#64748b]">
-            إدارة المنتجات والمخزون والموردين
-          </p>
-          <h2 className="mt-1 text-2xl font-extrabold text-[#172b3a]">
-            إدارة المنتجات والمخزون
-          </h2>
-          <p className="mt-1 text-sm text-[#94a3b8]">
-            تعريف المنتجات والمتغيرات والأسعار ومتابعة الأرصدة حسب الفرع
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={openCreate}
-          disabled={busy}
-          className="flex items-center justify-center gap-2 rounded-xl bg-[#0d9488] px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
-        >
-          <Plus size={18} />
-          إضافة منتج
-        </button>
-      </div>
-
-      {error && (
-        <p role="alert" className="rounded-xl bg-[#ffebeb] p-3 text-sm font-bold text-[#c43e3e]">
-          {error}
-        </p>
-      )}
-
-      {notice && (
-        <p role="status" className="rounded-xl bg-[#e4f4ef] p-3 text-sm font-bold text-[#087f70]">
-          {notice}
-        </p>
-      )}
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
-          <Package className="mb-2 text-[#0d9488]" size={20} />
-          <p className="text-xs text-[#64748b]">عدد المنتجات</p>
-          <p className="mt-1 text-xl font-extrabold">{data.products.length}</p>
-        </div>
-
-        <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
-          <Boxes className="mb-2 text-[#0d9488]" size={20} />
-          <p className="text-xs text-[#64748b]">عدد المتغيرات</p>
-          <p className="mt-1 text-xl font-extrabold">
-            {data.products.reduce((sum, product) => sum + product.dokkan_product_variants.length, 0)}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
-          <Truck className="mb-2 text-[#0d9488]" size={20} />
-          <p className="text-xs text-[#64748b]">الموردون</p>
-          <p className="mt-1 text-xl font-extrabold">{data.suppliers.length}</p>
-        </div>
-
-        <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
-          <History className="mb-2 text-[#0d9488]" size={20} />
-          <p className="text-xs text-[#64748b]">حركات المخزون</p>
-          <p className="mt-1 text-xl font-extrabold">{data.movements.length}</p>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2 rounded-xl bg-[#edf4f4] p-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('products')}
-          className={`rounded-lg px-4 py-2 text-sm font-bold ${
-            activeTab === 'products' ? 'bg-white text-[#087f70] shadow-sm' : 'text-[#64748b]'
-          }`}
-        >
-          المنتجات والمخزون
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('suppliers')}
-          className={`rounded-lg px-4 py-2 text-sm font-bold ${
-            activeTab === 'suppliers' ? 'bg-white text-[#087f70] shadow-sm' : 'text-[#64748b]'
-          }`}
-        >
-          الموردون ومنتجاتهم
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('history')}
-          className={`rounded-lg px-4 py-2 text-sm font-bold ${
-            activeTab === 'history' ? 'bg-white text-[#087f70] shadow-sm' : 'text-[#64748b]'
-          }`}
-        >
-          سجل الحركات
-        </button>
-      </div>
-
-      {activeTab !== 'history' && (
-        <div className="flex items-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3 py-2">
-          <Search className="text-[#94a3b8]" size={19} />
-          <input
-            aria-label="البحث عن منتج أو مورد أو باركود"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="ابحث بالمنتج أو المورد أو SKU أو الباركود"
-            className="w-full bg-transparent p-2 outline-none"
-          />
-        </div>
-      )}
-
-      {activeTab === 'products' && (
-        <div className="space-y-4">
-          {mode === 'inventory' && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e2e8f0] bg-white p-4">
-              <div>
-                <h3 className="font-extrabold text-[#172b3a]">
-                  أرصدة المخزون
-                </h3>
-                <p className="mt-1 text-xs text-[#64748b]">
-                  اختر عرض إجمالي الكميات أو كمية فرع محدد.
-                </p>
-              </div>
-
-              <select
-                value={selectedBranch}
-                onChange={(event) => setSelectedBranch(event.target.value)}
-                className="min-w-[190px] rounded-lg border border-[#dbe4e8] bg-white px-3 py-2 text-sm font-bold text-[#172b3a] outline-none focus:border-[#0d9488]"
-              >
-                <option value="all">كل الفروع</option>
-                {data.branches
-                  .filter((branch) => branch.status === 'active')
-                  .map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {branch.name}
-                    </option>
-                  ))}
-              </select>
-            </div>
-          )}
-
-          <div className="overflow-x-auto rounded-2xl border border-[#e2e8f0] bg-white shadow-sm">
-            <table className="w-full min-w-[1050px] text-right text-sm">
-              <thead className="bg-[#f3f8f8] text-[#526575]">
-                <tr>
-                  <th className="px-4 py-4 font-bold">الوصف</th>
-                  <th className="px-4 py-4 font-bold">اسم المنتج</th>
-                  <th className="px-4 py-4 font-bold">المورد</th>
-                  <th className="px-4 py-4 font-bold">المخزون</th>
-                  <th className="px-4 py-4 font-bold">سعر البيع</th>
-                  {canViewCost && (
-                    <th className="px-4 py-4 font-bold">متوسط التكلفة</th>
-                  )}
-                  <th className="px-4 py-4 font-bold">الحالة</th>
-                  <th className="px-4 py-4 font-bold">الإجراءات</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {products.length ? (
-                  products.map((product) => {
-                    const quantity = getProductQuantity(product)
-                    const variants = product.dokkan_product_variants
-                    const firstVariant = variants[0]
-
-                    const salePrice = firstVariant
-                      ? Number(firstVariant.price || 0)
-                      : 0
-
-                    const averageCost = variants.length
-                      ? variants.reduce(
-                          (sum, variant) => sum + Number(variant.cost || 0),
-                          0
-                        ) / variants.length
-                      : 0
-
-                    const stockStatus =
-                      quantity <= 0
-                        ? {
-                            label: 'نفد المخزون',
-                            className: 'bg-[#f1f5f9] text-[#64748b]',
-                            barClass: 'bg-[#94a3b8]',
-                          }
-                        : {
-                            label: 'متوفر',
-                            className: 'bg-[#e4f4ef] text-[#087f70]',
-                            barClass: 'bg-[#0d9488]',
-                          }
-
-                    const supplierNames = Array.from(
-                      new Set(
-                        variants.flatMap((variant) =>
-                          (supplierLinksByVariant[variant.id] || [])
-                            .map((supplierId) =>
-                              data.suppliers.find(
-                                (supplier) => supplier.id === supplierId
-                              )?.name
-                            )
-                            .filter((name): name is string => Boolean(name))
-                        )
-                      )
-                    )
-
-                    const supplierLabel =
-                      supplierNames.length
-                        ? supplierNames.join('، ')
-                        : product.supplier?.name || 'غير مرتبط'
-
-                    const description = [
-                      product.category || '',
-                      product.brand || '',
-                    ].filter(Boolean).join(' · ')
-
-                    return (
-                      <tr
-                        key={product.id}
-                        className="border-t border-[#edf0f3] transition hover:bg-[#f9fcfc]"
-                      >
-                        <td className="px-4 py-4">
-                          <div className="max-w-[190px]">
-                            <p className="font-bold text-[#172b3a]">
-                              {description || '—'}
-                            </p>
-                            <p className="mt-1 text-xs text-[#94a3b8]">
-                              {variants.length} متغير
-                            </p>
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-4">
-                          <div className="font-extrabold text-[#172b3a]">
-                            {product.name}
-                          </div>
-                          <div className="mt-1 text-xs text-[#94a3b8]">
-                            {firstVariant?.sku || 'بدون SKU'}
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-4">
-                          <span className="font-semibold text-[#526575]">
-                            {supplierLabel}
-                          </span>
-                        </td>
-
-                        <td className="px-4 py-4">
-                          <div className="min-w-[125px]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-extrabold text-[#172b3a]">
-                                {quantity.toLocaleString('ar-EG')}
-                              </span>
-                              <span className="text-[11px] text-[#94a3b8]">
-                                قطعة
-                              </span>
-                            </div>
-
-                            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#edf0f3]">
-                              <div
-                                className={`h-full rounded-full ${stockStatus.barClass}`}
-                                style={{
-                                  width: `${Math.min(
-                                    100,
-                                    Math.max(0, (quantity / 20) * 100)
-                                  )}%`,
-                                }}
-                              />
-                            </div>
-
-                            {mode === 'inventory' && (
-                              <p className="mt-1 text-[10px] text-[#94a3b8]">
-                                {selectedBranch === 'all'
-                                  ? 'إجمالي كل الفروع'
-                                  : 'رصيد الفرع المحدد'}
-                              </p>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-4 font-bold text-[#172b3a]">
-                          {money(salePrice)}
-                          {variants.length > 1 && (
-                            <p className="mt-1 text-[10px] font-normal text-[#94a3b8]">
-                              سعر أول متغير
-                            </p>
-                          )}
-                        </td>
-
-                        {canViewCost && (
-                          <td className="px-4 py-4 font-semibold text-[#526575]">
-                            {money(averageCost)}
-                          </td>
-                        )}
-
-                        <td className="px-4 py-4">
-                          <span className={`inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${stockStatus.className}`}>
-                            {stockStatus.label}
-                          </span>
-                        </td>
-
-                        <td className="px-4 py-4">
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setDetailsProduct(product)}
-                              className="rounded-lg bg-[#edf4f4] p-2 text-[#526575]"
-                              title="عرض التفاصيل"
-                            >
-                              <Eye size={16} />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => openEdit(product)}
-                              className="rounded-lg bg-[#eaf7f5] p-2 text-[#087f70]"
-                              title="تعديل المنتج"
-                            >
-                              <Edit3 size={16} />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => archiveProduct(product)}
-                              className="rounded-lg bg-[#fff3e8] p-2 text-[#b7791f]"
-                              title={product.status === 'active' ? 'أرشفة المنتج' : 'استعادة المنتج'}
-                            >
-                              <Archive size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })
-                ) : (
-                  <tr>
-                    <td
-                      colSpan={canViewCost ? 8 : 7}
-                      className="px-4 py-12 text-center text-[#94a3b8]"
-                    >
-                      لا توجد منتجات مطابقة للبحث.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'suppliers' && (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
-            <h3 className="font-extrabold text-[#172b3a]">
-              الموردون ومنتجاتهم
-            </h3>
-            <p className="mt-1 text-sm leading-6 text-[#64748b]">
-              اربط كل متغير بمورد واحد أو أكثر، وحدد تكلفة التوريد لكل مورد. المورد الأساسي محفوظ على المنتج، ويمكن إدارة الموردين البدلاء هنا.
-            </p>
-          </div>
-
-          {supplierLinksLoading && (
-            <p className="rounded-xl bg-[#edf4f4] p-4 text-sm text-[#526575]">
-              جارٍ تحميل ارتباطات الموردين...
-            </p>
-          )}
-
-          {supplierLinksUnavailable && (
-            <p className="rounded-xl bg-[#fff8e8] p-4 text-sm text-[#946200]">
-              تعذر تحميل ارتباطات الموردين. أعد تحميل الصفحة وحاول مرة أخرى.
-            </p>
-          )}
-
-          {products.length ? (
-            <div className="space-y-4">
-              {products.map(renderProductCard)}
-            </div>
-          ) : (
-            <p className="rounded-xl border border-dashed border-[#dbe4e8] bg-white p-8 text-center text-sm text-[#64748b]">
-              لا توجد منتجات لعرض مورديها.
-            </p>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'history' && (
+  )      {activeTab === 'history' && (
         <div className="overflow-x-auto rounded-2xl border border-[#e2e8f0] bg-white">
           <table className="w-full min-w-[650px] text-right text-sm">
             <thead className="bg-[#f3f7f7] text-[#475569]">
@@ -1507,9 +1052,7 @@ function money(value: number) {
                   <Plus size={15} />
                   إضافة متغير
                 </button>
-              </div>
-
-              {variants.map((variant, index) => (
+              </div>              {variants.map((variant, index) => (
                 <div
                   key={variant.id || index}
                   className="grid gap-3 rounded-xl border border-[#e2e8f0] p-3 md:grid-cols-3"
@@ -1690,7 +1233,8 @@ function money(value: number) {
                   : stockEditor.isOpening
                     ? 'تسجيل الرصيد الافتتاحي'
                     : 'حفظ التسوية'}
-              </button>            </div>
+              </button>
+            </div>
           </div>
         </div>
       )}
