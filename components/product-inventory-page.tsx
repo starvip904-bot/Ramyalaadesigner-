@@ -218,7 +218,9 @@ function createBarcodeSvg(value: string) {
         font-family="Arial" font-size="8">${value}</text>
     </svg>
   `
-}function escapePrintText(value: string) {
+}
+
+function escapePrintText(value: string) {
   return value.replace(/[&<>"']/g, (char) => ({
     '&': '&amp;',
     '<': '&lt;',
@@ -405,7 +407,8 @@ function money(value: number) {
   const [detailsProduct, setDetailsProduct] = useState<Product | null>(null)
 
   const [supplierLinksLoading, setSupplierLinksLoading] = useState(false)
-  const [supplierLinksReady, setSupplierLinksReady] = useState(false)  const [supplierLinksUnavailable, setSupplierLinksUnavailable] = useState(false)
+  const [supplierLinksReady, setSupplierLinksReady] = useState(false)
+  const [supplierLinksUnavailable, setSupplierLinksUnavailable] = useState(false)
   const [supplierLinksByVariant, setSupplierLinksByVariant] = useState<
     Record<string, string[]>
   >({})
@@ -624,7 +627,8 @@ function money(value: number) {
     setModal(true)
   }
 
-  const saveProduct = (event: FormEvent<HTMLFormElement>) => {    event.preventDefault()
+  const saveProduct = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
     setError('')
     setNotice('')
 
@@ -666,8 +670,7 @@ function money(value: number) {
             storeId: form.storeId,
             branchId: form.branchId,
             supplierId: form.supplierId,
-            name: form.name,
-            category: form.category,
+            name: form.name,            category: form.category,
             brand: form.brand,
             variants: variants.map((variant) => ({
               ...variant,
@@ -687,7 +690,7 @@ function money(value: number) {
         )
       }
     })
-    }
+  }
 
   const openStockEditor = (
     product: Product,
@@ -833,7 +836,8 @@ function money(value: number) {
             className="flex items-center gap-1 rounded-lg bg-[#eaf7f5] px-3 py-2 text-xs font-bold text-[#087f70]"
           >
             <Edit3 size={15} />
-            تعديل          </button>
+            تعديل
+          </button>
 
           <button
             type="button"
@@ -906,8 +910,7 @@ function money(value: number) {
 
               {mode === 'inventory' && activeTab === 'products' && (
                 <div className="mt-3 space-y-2">
-                  {data.branches
-                    .filter((branch) => branch.store_id === product.store_id)
+                  {data.branches                    .filter((branch) => branch.store_id === product.store_id)
                     .map((branch) => {
                       const quantity = getStock(branch.id, variant.id)
 
@@ -920,10 +923,8 @@ function money(value: number) {
                             <p className="text-xs font-bold">{branch.name}</p>
                             <p className={`mt-1 text-sm font-extrabold ${
                               quantity <= 0
-                                ? 'text-[#c43e3e]'
-                                : quantity < 5
-                                  ? 'text-[#b7791f]'
-                                  : 'text-[#087f70]'
+                                ? 'text-[#64748b]'
+                                : 'text-[#087f70]'
                             }`}>
                               {quantity.toLocaleString('ar-EG')} قطعة
                             </p>
@@ -1045,7 +1046,8 @@ function money(value: number) {
           className={`rounded-lg px-4 py-2 text-sm font-bold ${
             activeTab === 'suppliers' ? 'bg-white text-[#087f70] shadow-sm' : 'text-[#64748b]'
           }`}
-        >          الموردون ومنتجاتهم
+        >
+          الموردون ومنتجاتهم
         </button>
 
         <button
@@ -1141,8 +1143,8 @@ function money(value: number) {
                       quantity <= 0
                         ? {
                             label: 'نفد المخزون',
-                            className: 'bg-[#ffebeb] text-[#c43e3e]',
-                            barClass: 'bg-[#dc5555]',
+                            className: 'bg-[#f1f5f9] text-[#64748b]',
+                            barClass: 'bg-[#94a3b8]',
                           }
                         : {
                             label: 'متوفر',
@@ -1257,7 +1259,93 @@ function money(value: number) {
                           <span className={`inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${stockStatus.className}`}>
                             {stockStatus.label}
                           </span>
-                        </td>      {activeTab === 'history' && (
+                        </td>
+
+                        <td className="px-4 py-4">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setDetailsProduct(product)}
+                              className="rounded-lg bg-[#edf4f4] p-2 text-[#526575]"
+                              title="عرض التفاصيل"
+                            >
+                              <Eye size={16} />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => openEdit(product)}
+                              className="rounded-lg bg-[#eaf7f5] p-2 text-[#087f70]"
+                              title="تعديل المنتج"
+                            >
+                              <Edit3 size={16} />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => archiveProduct(product)}
+                              className="rounded-lg bg-[#fff3e8] p-2 text-[#b7791f]"
+                              title={product.status === 'active' ? 'أرشفة المنتج' : 'استعادة المنتج'}
+                            >
+                              <Archive size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={canViewCost ? 8 : 7}
+                      className="px-4 py-12 text-center text-[#94a3b8]"
+                    >
+                      لا توجد منتجات مطابقة للبحث.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'suppliers' && (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
+            <h3 className="font-extrabold text-[#172b3a]">
+              الموردون ومنتجاتهم
+            </h3>
+            <p className="mt-1 text-sm leading-6 text-[#64748b]">
+              اربط كل متغير بمورد واحد أو أكثر، وحدد تكلفة التوريد لكل مورد. المورد الأساسي محفوظ على المنتج، ويمكن إدارة الموردين البدلاء هنا.
+            </p>
+          </div>
+
+          {supplierLinksLoading && (
+            <p className="rounded-xl bg-[#edf4f4] p-4 text-sm text-[#526575]">
+              جارٍ تحميل ارتباطات الموردين...
+            </p>
+          )}
+
+          {supplierLinksUnavailable && (
+            <p className="rounded-xl bg-[#fff8e8] p-4 text-sm text-[#946200]">
+              تعذر تحميل ارتباطات الموردين. أعد تحميل الصفحة وحاول مرة أخرى.
+            </p>
+          )}
+
+          {products.length ? (
+            <div className="space-y-4">
+              {products.map(renderProductCard)}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-[#dbe4e8] bg-white p-8 text-center text-sm text-[#64748b]">
+              لا توجد منتجات لعرض مورديها.
+            </p>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'history' && (
         <div className="overflow-x-auto rounded-2xl border border-[#e2e8f0] bg-white">
           <table className="w-full min-w-[650px] text-right text-sm">
             <thead className="bg-[#f3f7f7] text-[#475569]">
@@ -1460,7 +1548,9 @@ function money(value: number) {
                     required
                     value={variant.price}
                     onChange={(event) => updateVariant(index, { price: Number(event.target.value) })}
-                  />                  {canViewCost && (
+                  />
+
+                  {canViewCost && (
                     <div className="rounded-xl bg-[#f1f5f9] p-3">
                       <p className="text-xs font-semibold text-[#64748b]">
                         متوسط التكلفة الحالي
@@ -1600,8 +1690,7 @@ function money(value: number) {
                   : stockEditor.isOpening
                     ? 'تسجيل الرصيد الافتتاحي'
                     : 'حفظ التسوية'}
-              </button>
-            </div>
+              </button>            </div>
           </div>
         </div>
       )}
