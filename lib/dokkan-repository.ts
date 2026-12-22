@@ -1,3 +1,4 @@
+
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
@@ -197,7 +198,8 @@ export async function listDokkanProductInventory(storeId: string) {
         id,
         store_id,
         supplier_id,
-        name,        category,
+        name,
+        category,
         brand,
         status,
         created_at,
@@ -302,7 +304,7 @@ export async function listDokkanPosCatalog(storeId: string) {
         brand,
         status,
         created_at,
-        dokkan_product_variants(id, sku, barcode, size, color, price, cost)
+        dokkan_product_variants(id, sku, barcode, size, color, price)
       `)
       .eq('store_id', scopedStoreId)
       .eq('status', 'active')
@@ -398,7 +400,9 @@ export async function recordDokkanExpense(input: {
   if (error) throw new Error('Unable to record expense')
 
   return data as string
-}export async function getCurrentMemberContext() {
+}
+
+export async function getCurrentMemberContext() {
   const { context } = await getScopedStore()
 
   return {
@@ -605,7 +609,9 @@ export async function listDokkanPurchaseCatalog(storeId: string) {
       is_default: Boolean(link.is_default),
     })),
   }
-}export async function listDokkanAuditEvents(storeId: string) {
+}
+
+export async function listDokkanAuditEvents(storeId: string) {
   const { supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
