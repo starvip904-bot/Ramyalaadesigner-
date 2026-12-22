@@ -7,7 +7,7 @@ import {
   requireRedaBranch,
   requireRedaContext,
 } from '@/lib/reda-scope'
-import { requireStoreSectionPin } from '@/lib/store-section-pin'
+import { requireStorePinSession } from '@/lib/store-section-pin'
 
 async function getAuthorizedStore(storeId: string) {
   const context = await requireRedaContext()
@@ -103,7 +103,7 @@ export async function createProductAction(input: {
   cost: number
 }) {
   const context = await getAuthorizedStore(input.storeId)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   const sku = input.sku.trim() || generateVariantSku()
   const barcode = input.barcode?.trim() || generateVariantBarcode()
@@ -160,7 +160,7 @@ export async function createProductWithVariantsAction(input: {
   variants: ProductVariantInput[]
 }) {
   const context = await getAuthorizedStore(input.storeId)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   if (
     !input.name.trim() ||
@@ -213,7 +213,7 @@ export async function createProductWithStockAction(input: {
   variants: ProductVariantWithQuantityInput[]
 }) {
   const context = await getAuthorizedStore(input.storeId)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   await requireRedaBranch(input.branchId)
 
@@ -268,7 +268,7 @@ export async function updateProductVariantAction(
   input: { id: string } & ProductVariantInput
 ) {
   const context = await requireRedaContext()
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
   const { price, cost } = validateVariantPrices(
     input.price,
     input.cost
@@ -307,7 +307,7 @@ export async function updateProductAction(input: {
   status: 'active' | 'inactive'
 }) {
   const context = await requireRedaContext()
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   const { error } = await context.supabase.rpc(
     'dokkan_update_product',
@@ -338,7 +338,7 @@ export async function updateProductWithSupplierAction(input: {
   supplierId: string
 }) {
   const context = await requireRedaContext()
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   if (
     !input.id ||
@@ -376,7 +376,7 @@ export async function addProductVariantWithStockAction(input: {
   variant: ProductVariantWithQuantityInput
 }) {
   const context = await requireRedaContext()
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   await requireRedaBranch(input.branchId)
 
@@ -425,7 +425,7 @@ export async function recordOpeningStockWithCostAction(input: {
   note?: string
 }) {
   const context = await requireRedaContext()
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   await requireRedaBranch(input.branchId)
 
@@ -493,7 +493,7 @@ export async function setVariantBranchStockAction(input: {
   note?: string
 }) {
   const context = await requireRedaContext()
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   await requireRedaBranch(input.branchId)
 
@@ -538,7 +538,7 @@ export async function recordInventoryMovementAction(input: {
   quantity: number
 }) {
   const context = await getAuthorizedStore(input.storeId)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   await requireRedaBranch(input.branchId)
 
