@@ -1,8 +1,9 @@
+
 'use server'
 
 import { revalidatePath } from 'next/cache'
 import { requireRedaContext } from '@/lib/reda-scope'
-import { requireStoreSectionPin } from '@/lib/store-section-pin'
+import { requireStorePinSession } from '@/lib/store-section-pin'
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -34,8 +35,7 @@ export type VariantSupplier = {
 
 /**
  * قراءة الموردين المرتبطين بمتغير محدد.
- * تتولى قاعدة البيانات التحقق من عضوية المتجر.
- * القراءة لا تتطلب PIN.
+ * تتطلب PIN المخزون لأن البيانات تتضمن تكلفة التوريد.
  */
 export async function listVariantSuppliersAction(
   variantId: string
@@ -43,6 +43,7 @@ export async function listVariantSuppliersAction(
   validateUuid(variantId, 'المتغير المحدد غير صحيح.')
 
   const context = await requireRedaContext()
+  await requireStorePinSession(context, 'inventory')
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_list_variant_suppliers',
@@ -76,8 +77,6 @@ export async function listVariantSuppliersAction(
 /**
  * إضافة مورد إلى متغير أو تعديل تكلفة توريده
  * أو تعيينه كمورد افتراضي.
- *
- * كل عملية حفظ تتطلب جلسة PIN صالحة.
  */
 export async function setVariantSupplierAction(input: {
   variantId: string
@@ -90,15 +89,15 @@ export async function setVariantSupplierAction(input: {
 
   const unitCost = Number(input.unitCost)
 
-  if (
-    !Number.isFinite(unitCost) ||
-    unitCost < 0
-  ) {
+  if (!Number.isFinite(unitCost) || unitCost < 0) {
     throw new Error('أدخل تكلفة توريد صحيحة لا تقل عن صفر.')
   }
 
   const context = await requireRedaContext()
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(
+    context,
+    'inventory'
+  )
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_set_variant_supplier',
@@ -133,9 +132,6 @@ export async function setVariantSupplierAction(input: {
 
 /**
  * حذف مورد من متغير.
- *
- * إذا كان المورد المحذوف هو الافتراضي،
- * تختار قاعدة البيانات موردًا آخر تلقائيًا إن وجد.
  */
 export async function removeVariantSupplierAction(input: {
   variantId: string
@@ -145,7 +141,10 @@ export async function removeVariantSupplierAction(input: {
   validateUuid(input.supplierId, 'المورد المحدد غير صحيح.')
 
   const context = await requireRedaContext()
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(
+    context,
+    'inventory'
+  )
 
   const { error } = await context.supabase.rpc(
     'dokkan_remove_variant_supplier',
