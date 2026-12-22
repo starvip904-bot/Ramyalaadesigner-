@@ -3,6 +3,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { requireRedaContext } from '@/lib/reda-scope'
+import { requireStorePinSession } from '@/lib/store-section-pin'
 
 type SavePhase =
   | 'AUTH'
@@ -91,16 +92,23 @@ async function getAuthorizedStore(storeId?: string) {
 async function callRpc<T>(
   name: string,
   args: Record<string, unknown>,
-  diagnosticId = 'phase1'
+  diagnosticId = 'phase1',
+  pinType?: 'owner' | 'inventory'
 ) {
-  const { supabase } = await getAuthorizedStore()
+  const context = await getAuthorizedStore()
+
+  // عمليات الموردين تتطلب PIN المخزون.
+  // لا نضيف معاملات جديدة إلى RPC قبل تجهيز حماية قاعدة البيانات.
+  if (pinType) {
+    await requireStorePinSession(context, pinType)
+  }
 
   console.info('[v0] Phase 1 RPC start', {
     name,
     diagnosticId,
   })
 
-  const { data, error } = await supabase.rpc(name, args)
+  const { data, error } = await context.supabase.rpc(name, args)
 
   if (error) {
     console.error('[v0] Phase 1 RPC failed', {
@@ -266,7 +274,9 @@ export async function createSupplier(input: {
       p_phone: input.phone ?? null,
       p_address: input.address ?? null,
       p_notes: input.notes ?? null,
-    }
+    },
+    'create-supplier',
+    'inventory'
   )
 
   revalidatePath('/suppliers')
@@ -289,7 +299,9 @@ export async function updateSupplier(input: {
       p_phone: input.phone ?? null,
       p_address: input.address ?? null,
       p_notes: input.notes ?? null,
-    }
+    },
+    'update-supplier',
+    'inventory'
   )
 
   revalidatePath('/suppliers')
@@ -300,7 +312,9 @@ export async function archiveSupplier(id: string) {
     'dokkan_archive_supplier',
     {
       p_supplier_id: id,
-    }
+    },
+    'archive-supplier',
+    'inventory'
   )
 
   revalidatePath('/suppliers')
