@@ -651,13 +651,12 @@ function money(value: number) {
             branchId: form.branchId || undefined,
             variants,
           })
-        } else {
+                } else {
           await createProductWithVariantsAction({
             storeId: form.storeId,
             name: form.name,
             category: form.category,
             brand: form.brand,
-            branchId: form.branchId,
             variants,
           })
         }
