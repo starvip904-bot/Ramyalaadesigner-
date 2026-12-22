@@ -1,4 +1,3 @@
-
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -20,6 +19,12 @@ function validatePinTokenHash(value: string) {
   }
 }
 
+function requireOwner(context: Awaited<ReturnType<typeof requireRedaContext>>) {
+  if (context.membership.role !== 'owner') {
+    throw new Error('إدارة تكاليف الموردين متاحة للمالك فقط.')
+  }
+}
+
 function revalidateSupplierPaths() {
   revalidatePath('/products')
   revalidatePath('/inventory')
@@ -30,7 +35,7 @@ export type VariantSupplier = {
   supplier_id: string
   supplier_name: string
   supplier_phone: string | null
-  unit_cost: number
+  unit_cost: number | null
   is_default: boolean
   created_at: string
   updated_at: string
@@ -38,7 +43,7 @@ export type VariantSupplier = {
 
 /**
  * قراءة الموردين المرتبطين بمتغير محدد.
- * تتطلب Inventory PIN ويتم تمرير رمز الجلسة إلى قاعدة البيانات.
+ * قاعدة البيانات تعيد unit_cost للمالك فقط، وتعيد NULL لباقي الأدوار.
  */
 export async function listVariantSuppliersAction(
   variantId: string
@@ -76,7 +81,10 @@ export async function listVariantSuppliersAction(
       typeof item.supplier_phone === 'string'
         ? item.supplier_phone
         : null,
-    unit_cost: Number(item.unit_cost ?? 0),
+    unit_cost:
+      item.unit_cost === null || item.unit_cost === undefined
+        ? null
+        : Number(item.unit_cost),
     is_default: Boolean(item.is_default),
     created_at: String(item.created_at ?? ''),
     updated_at: String(item.updated_at ?? ''),
@@ -85,7 +93,7 @@ export async function listVariantSuppliersAction(
 
 /**
  * إضافة مورد إلى متغير أو تعديل تكلفة توريده
- * أو تعيينه كمورد افتراضي.
+ * أو تعيينه كمورد افتراضي. المالك فقط.
  */
 export async function setVariantSupplierAction(input: {
   variantId: string
@@ -103,6 +111,8 @@ export async function setVariantSupplierAction(input: {
   }
 
   const context = await requireRedaContext()
+  requireOwner(context)
+
   const pinTokenHash = await requireStorePinSession(
     context,
     'inventory'
@@ -129,7 +139,7 @@ export async function setVariantSupplierAction(input: {
     }
 
     throw new Error(
-      'تعذر حفظ ربط المورد. تأكد من صلاحية المورد وجلسة PIN.'
+      'تعذر حفظ ربط المورد. تأكد من صلاحية العملية وجلسة PIN.'
     )
   }
 
@@ -142,7 +152,7 @@ export async function setVariantSupplierAction(input: {
 }
 
 /**
- * حذف مورد من متغير.
+ * حذف مورد من متغير. يتطلب جلسة Inventory PIN.
  */
 export async function removeVariantSupplierAction(input: {
   variantId: string
