@@ -23,9 +23,7 @@ import {
 } from 'lucide-react'
 import {
   createProductWithVariantsAction,
-  updateProductAction,
-  updateProductVariantAction,
-  addProductVariantWithStockAction,
+  saveProductWithVariantsAction,
   setVariantBranchStockAction,
   recordOpeningStockWithCostAction,
   type ProductVariantInput,
@@ -575,59 +573,37 @@ export default function ProductInventoryPage({
           throw new Error('أضف متغيرًا واحدًا على الأقل.')
         }
 
-        const normalizedVariants: ProductVariantInput[] = variants.map((variant) => ({
-          sku: variant.sku,
-          barcode: variant.barcode,
-          size: variant.size,
-          color: variant.color,
-          price: Number(variant.price),
-          cost: 0,
-        }))
-
         if (editing) {
-          await updateProductAction({
+          await saveProductWithVariantsAction({
             id: editing.id,
             name: form.name,
             category: form.category,
             brand: form.brand,
             status: editing.status,
+            branchId: form.branchId || undefined,
+            variants: variants.map((variant) => ({
+              ...(variant.id ? { id: variant.id } : {}),
+              sku: variant.sku,
+              barcode: variant.barcode,
+              size: variant.size,
+              color: variant.color,
+              price: Number(variant.price),
+              cost: variant.id ? Number(variant.cost) : 0,
+            })),
           })
-
-          for (const variant of variants) {
-            if (variant.id) {
-              await updateProductVariantAction({
-                id: variant.id,
-                sku: variant.sku,
-                barcode: variant.barcode,
-                size: variant.size,
-                color: variant.color,
-                price: Number(variant.price),
-                cost: Number(variant.cost),
-              })
-            } else {
-              if (!form.branchId) {
-                throw new Error('اختر فرعًا لإضافة المتغير الجديد برصيد صفر.')
-              }
-
-              await addProductVariantWithStockAction({
-                productId: editing.id,
-                branchId: form.branchId,
-                variant: {
-                  sku: variant.sku,
-                  barcode: variant.barcode,
-                  size: variant.size,
-                  color: variant.color,
-                  price: Number(variant.price),
-                  cost: 0,
-                  quantity: 0,
-                },
-              })
-            }
-          }
         } else {
           if (!form.storeId) {
             throw new Error('لا يوجد متجر متاح.')
           }
+
+          const normalizedVariants: ProductVariantInput[] = variants.map((variant) => ({
+            sku: variant.sku,
+            barcode: variant.barcode,
+            size: variant.size,
+            color: variant.color,
+            price: Number(variant.price),
+            cost: 0,
+          }))
 
           await createProductWithVariantsAction({
             storeId: form.storeId,
@@ -916,7 +892,6 @@ export default function ProductInventoryPage({
       </div>
     </article>
   )
-
   return (
     <section className="space-y-5">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
@@ -1287,6 +1262,18 @@ export default function ProductInventoryPage({
                     step="0.01"
                     required
                     value={variant.price}
+                    onChange={(event) => updateVariant(index, { price: Number(event.target.value) })}
+                  />
+
+                  <div className="rounded-xl bg-[#f1f5f9] p-3">
+                    <p className="text-xs font-semibold text-[#64748b]">
+                      متوسط التكلفة الحالي
+                    </p>
+                    <p className="mt-2 text-sm font-extrabold text-[#172b3a]">
+                      {variant.id
+                        ? money(variant.cost)
+                        : money(0)}
+
                     onChange={(event) => updateVariant(index, { price: Number(event.target.value) })}
                   />
 
