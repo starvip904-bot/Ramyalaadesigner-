@@ -29,7 +29,6 @@ type PosVariant = {
   size: string | null
   color: string | null
   price: number | string
-  cost: number | string | null
 }
 
 type PosProduct = {
