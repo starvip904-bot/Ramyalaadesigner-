@@ -8,7 +8,6 @@ import DokkanApp from '@/components/dokkan-app'
 import DashboardPage from '@/components/dashboard-page'
 import StoresPage from '@/components/stores-page'
 import ProductInventoryPage from '@/components/product-inventory-page'
-import InventoryThresholdsPanel from '@/components/inventory-thresholds-panel'
 import InventoryTransfersPage from '@/components/inventory-transfers-page'
 import Phase1ManagementPage from '@/components/phase1-management-page'
 import CustomersManagementPage from '@/components/customers-management-page'
@@ -31,7 +30,6 @@ import { getExpensesPageData } from '@/lib/expenses-repository'
 import { getReportsPageData } from '@/lib/reports-repository'
 import { getReturnsPageData } from '@/lib/returns-repository'
 import { getInventoryCountsPageData } from '@/lib/inventory-counts-repository'
-import { listInventoryAlertThresholds } from '@/lib/inventory-thresholds-repository'
 import { getInventoryTransfersPageData } from '@/lib/inventory-transfers-repository'
 import { listCustomersWithNetPurchases } from '@/lib/customers-summary-repository'
 
@@ -121,7 +119,8 @@ export default async function Page({
 
         return (
           <DokkanApp
-            type={type}            user={user}
+            type={type}
+            user={user}
             content={
               <StoreSectionPinPrompt
                 pinType={requiredPinType}
@@ -245,7 +244,8 @@ export default async function Page({
             storeId={data.storeId}
             initialEmployees={data.employees}
             branches={data.branches}
-            isManager={reda.membership.role === 'manager'}          />
+            isManager={reda.membership.role === 'manager'}
+          />
         }
       />
     )
@@ -282,40 +282,6 @@ export default async function Page({
 
   if (type === 'products' || type === 'inventory') {
     const storeId = reda.storeId
-
-    if (type === 'inventory') {
-      const [data, thresholds] = await Promise.all([
-        listDokkanProductInventory(storeId),
-        listInventoryAlertThresholds(),
-      ])
-
-      return (
-        <DokkanApp
-          type={type}
-          user={user}
-          content={
-            <div className="space-y-5">
-              <InventoryThresholdsPanel
-                storeId={storeId}
-                role={reda.membership.role ?? null}
-                products={data.products}
-                branches={data.branches}
-                movements={data.movements}
-                thresholds={thresholds}
-              />
-
-              <ProductInventoryPage
-                mode={type}
-                initialData={data}
-                storeIds={[storeId]}
-                canViewCost={reda.membership.role === 'owner'}
-              />
-            </div>
-          }
-        />
-      )
-    }
-
     const data = await listDokkanProductInventory(storeId)
 
     return (
@@ -371,7 +337,8 @@ export default async function Page({
           <PosPage
             initialData={{
               ...data,
-              customers,            }}
+              customers,
+            }}
             taxEnabled={Boolean(settings?.tax_enabled)}
             taxRate={Number(settings?.tax_rate ?? 0)}
           />
