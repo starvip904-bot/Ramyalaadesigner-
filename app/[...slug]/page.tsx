@@ -1,4 +1,3 @@
-
 import SalesPage from '@/components/sales-page'
 import ReturnsManagementPage from '@/components/returns-management-page'
 import InventoryCountsPage from '@/components/inventory-counts-page'
@@ -122,8 +121,7 @@ export default async function Page({
 
         return (
           <DokkanApp
-            type={type}
-            user={user}
+            type={type}            user={user}
             content={
               <StoreSectionPinPrompt
                 pinType={requiredPinType}
@@ -247,8 +245,7 @@ export default async function Page({
             storeId={data.storeId}
             initialEmployees={data.employees}
             branches={data.branches}
-            isManager={reda.membership.role === 'manager'}
-          />
+            isManager={reda.membership.role === 'manager'}          />
         }
       />
     )
@@ -311,6 +308,7 @@ export default async function Page({
                 mode={type}
                 initialData={data}
                 storeIds={[storeId]}
+                canViewCost={reda.membership.role === 'owner'}
               />
             </div>
           }
@@ -329,6 +327,7 @@ export default async function Page({
             mode={type}
             initialData={data}
             storeIds={[storeId]}
+            canViewCost={reda.membership.role === 'owner'}
           />
         }
       />
@@ -372,8 +371,7 @@ export default async function Page({
           <PosPage
             initialData={{
               ...data,
-              customers,
-            }}
+              customers,            }}
             taxEnabled={Boolean(settings?.tax_enabled)}
             taxRate={Number(settings?.tax_rate ?? 0)}
           />
