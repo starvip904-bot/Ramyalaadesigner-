@@ -1,3 +1,4 @@
+
 'use client'
 
 import {
@@ -8,6 +9,7 @@ import {
   type ReactNode,
   type FormEvent,
 } from 'react'
+
 import {
   Edit3,
   Package,
@@ -18,7 +20,6 @@ import {
   Boxes,
   Truck,
   History,
-  Eye,
   Archive,
 } from 'lucide-react'
 
@@ -396,7 +397,9 @@ function SelectField({
       </select>
     </label>
   )
-}function money(value: number | string | undefined) {
+}
+
+function money(value: number | string | undefined) {
   return `${Number(value || 0).toLocaleString('ar-EG', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -795,7 +798,8 @@ export default function ProductInventoryPage({
               ? 'تم تسجيل الرصيد الافتتاحي وتحديث متوسط التكلفة.'
               : 'تم تسجيل الرصيد الافتتاحي بنجاح.'
             : 'تم تحديث رصيد الفرع كتسوية دون تغيير متوسط التكلفة.'
-                )
+        )
+
         reload()
       } catch (reason) {
         setError(
@@ -1432,7 +1436,9 @@ export default function ProductInventoryPage({
             </div>
           )}
         </div>
-      )}      {activeTab === 'suppliers' && (
+      )}
+
+      {activeTab === 'suppliers' && (
         <div className="space-y-4">
           <div className="rounded-2xl border border-[#dcebe9] bg-[#f5fbfa] p-4">
             <h3 className="font-extrabold text-[#172b3a]">
