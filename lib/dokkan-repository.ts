@@ -470,12 +470,19 @@ export async function listDokkanPurchases(
   storeId: string,
   search?: string
 ) {
-  const { supabase, storeId: scopedStoreId } =
+  const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
+
+  const pinTokenHash = await requireStorePinSession(context, 'owner')
+
+  if (!/^[0-9a-f]{64}$/i.test(pinTokenHash)) {
+    throw new Error('STORE_PIN_REQUIRED')
+  }
 
   const { data, error } = await supabase.rpc('dokkan_list_purchases', {
     p_store_id: scopedStoreId,
     p_search: search ?? null,
+    p_pin_token_hash: pinTokenHash,
   })
 
   if (error) throw new Error('Unable to load purchases')
@@ -529,13 +536,22 @@ export async function listDokkanSales(storeId: string) {
 }
 
 export async function getDokkanPurchase(purchaseId: string) {
-  const { supabase } = await getScopedStore()
+  const { context, supabase } = await getScopedStore()
 
   await requireRedaPurchase(purchaseId)
 
+  const pinTokenHash = await requireStorePinSession(context, 'owner')
+
+  if (!/^[0-9a-f]{64}$/i.test(pinTokenHash)) {
+    throw new Error('STORE_PIN_REQUIRED')
+  }
+
   const { data, error } = await supabase.rpc(
     'dokkan_get_purchase',
-    { p_purchase_id: purchaseId }
+    {
+      p_purchase_id: purchaseId,
+      p_pin_token_hash: pinTokenHash,
+    }
   )
 
   if (error) throw new Error('Unable to load purchase')
