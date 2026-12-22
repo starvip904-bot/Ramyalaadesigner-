@@ -52,10 +52,6 @@ async function filterAccessibleBranches<
   return branches.filter((branch) => allowedIds.has(branch.id))
 }
 
-/**
- * حساب رصيد كل متغير داخل كل فرع من سجل الحركات.
- * حركة التسوية adjustment تكون موجبة أو سالبة حسب فرق الكمية.
- */
 function calculateBranchStock(
   movements: Array<{
     branch_id: string
@@ -275,11 +271,6 @@ export async function listDokkanProductInventory(storeId: string) {
   }
 }
 
-/**
- * كتالوج نقطة البيع.
- * لا يتطلب PIN لأن نقطة البيع مستثناة من حماية PIN.
- * لا يتم تحميل تكلفة الشراء ضمن بيانات نقطة البيع.
- */
 export async function listDokkanPosCatalog(storeId: string) {
   const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
@@ -435,13 +426,26 @@ export async function listDokkanSuppliers(
   storeId: string,
   search?: string
 ) {
-  const { supabase, storeId: scopedStoreId } =
+  const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
-  const { data, error } = await supabase.rpc('dokkan_list_suppliers', {
-    p_store_id: scopedStoreId,
-    p_search: search ?? null,
-  })
+  const pinTokenHash = await requireStorePinSession(
+    context,
+    'owner'
+  )
+
+  if (!/^[0-9a-f]{64}$/i.test(pinTokenHash)) {
+    throw new Error('STORE_PIN_REQUIRED')
+  }
+
+  const { data, error } = await supabase.rpc(
+    'dokkan_list_suppliers',
+    {
+      p_store_id: scopedStoreId,
+      p_search: search ?? null,
+      p_pin_token_hash: pinTokenHash,
+    }
+  )
 
   if (error) throw new Error('Unable to load suppliers')
 
@@ -539,10 +543,6 @@ export async function getDokkanPurchase(purchaseId: string) {
   return data
 }
 
-/**
- * كتالوج المشتريات وتكاليف الموردين.
- * يتطلب Inventory PIN قبل قراءة أي تكلفة توريد.
- */
 export async function listDokkanPurchaseCatalog(storeId: string) {
   const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
