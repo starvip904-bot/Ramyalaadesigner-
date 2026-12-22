@@ -23,12 +23,13 @@ import {
   Archive,
 } from 'lucide-react'
 import {
-  createProductWithVariantsAction,
+  createProductWithStockAction,
   saveProductWithVariantsAction,
   setVariantBranchStockAction,
   recordOpeningStockWithCostAction,
   type ProductVariantInput,
 } from '@/app/actions/products'
+import { saveProductWithSupplierAndVariantsAction } from '@/app/actions/product-supplier'
 import { listVariantSuppliersAction } from '@/app/actions/variant-suppliers'
 import VariantSupplierManager from '@/components/variant-supplier-manager'
 
@@ -113,6 +114,7 @@ type ProductForm = {
   name: string
   category: string
   brand: string
+  supplierId: string
   branchId: string
 }
 
@@ -216,9 +218,7 @@ function createBarcodeSvg(value: string) {
         font-family="Arial" font-size="8">${value}</text>
     </svg>
   `
-}
-
-function escapePrintText(value: string) {
+}function escapePrintText(value: string) {
   return value.replace(/[&<>"']/g, (char) => ({
     '&': '&amp;',
     '<': '&lt;',
@@ -388,6 +388,7 @@ function money(value: number) {
     name: '',
     category: '',
     brand: '',
+    supplierId: '',
     branchId: data.branches[0]?.id || '',
   })
 
@@ -404,8 +405,7 @@ function money(value: number) {
   const [detailsProduct, setDetailsProduct] = useState<Product | null>(null)
 
   const [supplierLinksLoading, setSupplierLinksLoading] = useState(false)
-  const [supplierLinksReady, setSupplierLinksReady] = useState(false)
-  const [supplierLinksUnavailable, setSupplierLinksUnavailable] = useState(false)
+  const [supplierLinksReady, setSupplierLinksReady] = useState(false)  const [supplierLinksUnavailable, setSupplierLinksUnavailable] = useState(false)
   const [supplierLinksByVariant, setSupplierLinksByVariant] = useState<
     Record<string, string[]>
   >({})
@@ -583,6 +583,7 @@ function money(value: number) {
       name: '',
       category: '',
       brand: '',
+      supplierId: '',
       branchId: data.branches.find(
         (item) => item.status === 'active'
       )?.id || '',
@@ -600,6 +601,7 @@ function money(value: number) {
       name: product.name,
       category: product.category || '',
       brand: product.brand || '',
+      supplierId: product.supplier_id || '',
       branchId: data.branches.find(
         (branch) =>
           branch.store_id === product.store_id &&
@@ -622,8 +624,7 @@ function money(value: number) {
     setModal(true)
   }
 
-  const saveProduct = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const saveProduct = (event: FormEvent<HTMLFormElement>) => {    event.preventDefault()
     setError('')
     setNotice('')
 
@@ -637,27 +638,41 @@ function money(value: number) {
           throw new Error('اكتب تصنيف المنتج.')
         }
 
+        if (!form.supplierId) {
+          throw new Error('اختر المورد الأساسي للمنتج.')
+        }
+
         if (!variants.length) {
           throw new Error('أضف متغيرًا واحدًا على الأقل.')
         }
 
         if (editing) {
-          await saveProductWithVariantsAction({
+          await saveProductWithSupplierAndVariantsAction({
             id: editing.id,
             name: form.name,
             category: form.category,
             brand: form.brand,
             status: editing.status,
+            supplierId: form.supplierId,
             branchId: form.branchId || undefined,
             variants,
           })
-                } else {
-          await createProductWithVariantsAction({
+        } else {
+          if (!form.branchId) {
+            throw new Error('اختر الفرع الذي سيُسجل فيه المنتج.')
+          }
+
+          await createProductWithStockAction({
             storeId: form.storeId,
+            branchId: form.branchId,
+            supplierId: form.supplierId,
             name: form.name,
             category: form.category,
             brand: form.brand,
-            variants,
+            variants: variants.map((variant) => ({
+              ...variant,
+              quantity: 0,
+            })),
           })
         }
 
@@ -818,8 +833,7 @@ function money(value: number) {
             className="flex items-center gap-1 rounded-lg bg-[#eaf7f5] px-3 py-2 text-xs font-bold text-[#087f70]"
           >
             <Edit3 size={15} />
-            تعديل
-          </button>
+            تعديل          </button>
 
           <button
             type="button"
@@ -1031,8 +1045,7 @@ function money(value: number) {
           className={`rounded-lg px-4 py-2 text-sm font-bold ${
             activeTab === 'suppliers' ? 'bg-white text-[#087f70] shadow-sm' : 'text-[#64748b]'
           }`}
-        >
-          الموردون ومنتجاتهم
+        >          الموردون ومنتجاتهم
         </button>
 
         <button
@@ -1057,7 +1070,9 @@ function money(value: number) {
             className="w-full bg-transparent p-2 outline-none"
           />
         </div>
-      )}      {activeTab === 'products' && (
+      )}
+
+      {activeTab === 'products' && (
         <div className="space-y-4">
           {mode === 'inventory' && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e2e8f0] bg-white p-4">
@@ -1129,17 +1144,11 @@ function money(value: number) {
                             className: 'bg-[#ffebeb] text-[#c43e3e]',
                             barClass: 'bg-[#dc5555]',
                           }
-                        : quantity < 5
-                          ? {
-                              label: 'مخزون منخفض',
-                              className: 'bg-[#fff5df] text-[#a66b12]',
-                              barClass: 'bg-[#d99b35]',
-                            }
-                          : {
-                              label: 'متوفر',
-                              className: 'bg-[#e4f4ef] text-[#087f70]',
-                              barClass: 'bg-[#0d9488]',
-                            }
+                        : {
+                            label: 'متوفر',
+                            className: 'bg-[#e4f4ef] text-[#087f70]',
+                            barClass: 'bg-[#0d9488]',
+                          }
 
                     const supplierNames = Array.from(
                       new Set(
@@ -1248,135 +1257,7 @@ function money(value: number) {
                           <span className={`inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${stockStatus.className}`}>
                             {stockStatus.label}
                           </span>
-                        </td>
-
-                        <td className="px-4 py-4">
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              title="عرض التفاصيل"
-                              onClick={() => setDetailsProduct(product)}
-                              className="rounded-lg bg-[#edf4f4] p-2 text-[#526575] hover:bg-[#dcefed]"
-                            >
-                              <Eye size={16} />
-                            </button>
-
-                            <button
-                              type="button"
-                              title="تعديل المنتج"
-                              onClick={() => openEdit(product)}
-                              className="rounded-lg bg-[#eaf7f5] p-2 text-[#087f70] hover:bg-[#d8f0eb]"
-                            >
-                              <Edit3 size={16} />
-                            </button>
-
-                            <button
-                              type="button"
-                              title="طباعة الباركود"
-                              onClick={() => printProductBarcodes(product)}
-                              className="rounded-lg bg-[#edf2ff] p-2 text-[#3156a5] hover:bg-[#e0e9ff]"
-                            >
-                              <Printer size={16} />
-                            </button>
-
-                            <button
-                              type="button"
-                              title={product.status === 'active' ? 'أرشفة المنتج' : 'استعادة المنتج'}
-                              disabled={busy}
-                              onClick={() => archiveProduct(product)}
-                              className="rounded-lg bg-[#fff3e9] p-2 text-[#a65b22] hover:bg-[#ffe7d3] disabled:opacity-50"
-                            >
-                              <Archive size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })
-                ) : (
-                  <tr>
-                    <td
-                      colSpan={canViewCost ? 8 : 7}
-                      className="px-4 py-12 text-center text-sm text-[#64748b]"
-                    >
-                      لا توجد منتجات مطابقة للبحث.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          <p className="text-xs leading-6 text-[#94a3b8]">
-            يمكنك التمرير أفقيًا لعرض كل الأعمدة على شاشة الهاتف.
-            الأرشفة لا تحذف سجلات الفواتير أو حركات المخزون.
-          </p>
-        </div>
-      )}      {activeTab === 'suppliers' && (
-        <div className="space-y-4">
-          <SelectField
-            label="تصفية حسب المورد"
-            value={selectedSupplier}
-            onChange={setSelectedSupplier}
-          >
-            <option value="all">كل الموردين</option>
-            {data.suppliers.map((supplier) => (
-              <option key={supplier.id} value={supplier.id}>
-                {supplier.name}
-              </option>
-            ))}
-          </SelectField>
-
-          {supplierLinksLoading && (
-            <p className="rounded-xl bg-[#edf4f4] p-3 text-sm text-[#475569]">
-              جارٍ تحميل روابط الموردين لكل المنتجات...
-            </p>
-          )}
-
-          {supplierLinksUnavailable && (
-            <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafb] p-4 text-sm leading-6 text-[#64748b]">
-              <strong className="block text-[#172b3a]">
-                تعذر تحميل روابط الموردين.
-              </strong>
-              لم يتم تغيير أي مخزون أو فاتورة أو بيانات مورد. حدّث الصفحة وحاول مرة أخرى، وإذا استمرت المشكلة سنراجع صلاحيات القراءة.
-            </div>
-          )}
-
-          {supplierLinksReady && (
-            <>
-              {!data.suppliers.length && (
-                <div className="rounded-xl border border-dashed border-[#cbd5e1] p-6 text-center text-sm text-[#64748b]">
-                  لا يوجد موردون مسجلون. أضف الموردين أولًا من قسم الموردين.
-                </div>
-              )}
-
-              {(() => {
-                const filteredProducts = products.filter((product) => {
-                  if (selectedSupplier === 'all') {
-                    return true
-                  }
-
-                  return product.dokkan_product_variants.some((variant) =>
-                    (supplierLinksByVariant[variant.id] || []).includes(
-                      selectedSupplier
-                    )
-                  )
-                })
-
-                return filteredProducts.length ? (
-                  filteredProducts.map(renderProductCard)
-                ) : (
-                  <div className="rounded-xl border border-dashed border-[#cbd5e1] p-6 text-center text-sm text-[#64748b]">
-                    لا توجد منتجات مرتبطة بالمورد المختار.
-                  </div>
-                )
-              })()}
-            </>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'history' && (
+                        </td>      {activeTab === 'history' && (
         <div className="overflow-x-auto rounded-2xl border border-[#e2e8f0] bg-white">
           <table className="w-full min-w-[650px] text-right text-sm">
             <thead className="bg-[#f3f7f7] text-[#475569]">
@@ -1435,7 +1316,9 @@ function money(value: number) {
             </p>
           )}
         </div>
-      )}      {modal && (
+      )}
+
+      {modal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
           <form
             onSubmit={saveProduct}
@@ -1473,6 +1356,25 @@ function money(value: number) {
                 value={form.brand}
                 onChange={(event) => setForm({ ...form, brand: event.target.value })}
               />
+
+              <SelectField
+                label="المورد الأساسي"
+                value={form.supplierId}
+                onChange={(value) => setForm({ ...form, supplierId: value })}
+                required
+              >
+                <option value="">اختر المورد</option>
+                {data.suppliers
+                  .filter((supplier) =>
+                    supplier.store_id === form.storeId &&
+                    supplier.status === 'active'
+                  )
+                  .map((supplier) => (
+                    <option key={supplier.id} value={supplier.id}>
+                      {supplier.name}
+                    </option>
+                  ))}
+              </SelectField>
             </div>
 
             {editing && variants.some((variant) => !variant.id) && (
@@ -1558,9 +1460,7 @@ function money(value: number) {
                     required
                     value={variant.price}
                     onChange={(event) => updateVariant(index, { price: Number(event.target.value) })}
-                  />
-
-                  {canViewCost && (
+                  />                  {canViewCost && (
                     <div className="rounded-xl bg-[#f1f5f9] p-3">
                       <p className="text-xs font-semibold text-[#64748b]">
                         متوسط التكلفة الحالي
