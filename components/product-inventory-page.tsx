@@ -1,3 +1,4 @@
+
 'use client'
 
 import {
@@ -120,7 +121,6 @@ type StockEditor = {
   productName: string
   variantName: string
   currentQuantity: number
-  currentUnitCost: number
   isOpening: boolean
 }
 
@@ -219,7 +219,8 @@ function createBarcodeSvg(value: string) {
 
 function escapePrintText(value: string) {
   return value.replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',    '<': '&lt;',
+    '&': '&amp;',
+    '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
     "'": '&#39;',
@@ -439,7 +440,9 @@ export default function ProductInventoryPage({
         )
 
         if (!cancelled) {
-          const nextLinks: Record<string, string[]> = {}          for (const result of results) {
+          const nextLinks: Record<string, string[]> = {}
+
+          for (const result of results) {
             nextLinks[result.variantId] = result.supplierIds
           }
 
@@ -627,38 +630,6 @@ export default function ProductInventoryPage({
   }
 
   const openStockEditor = (
-    product: Product,
-    variant: Variant,
-    branch: Branch
-  ) => {
-    const quantity = getStock(branch.id, variant.id)
-
-    const hasOperationalMovements = data.movements.some(
-      (movement) =>
-        movement.product_variant_id === variant.id &&
-        movement.movement_type !== 'opening'
-    )
-
-    const hasOpeningInThisBranch = data.movements.some(
-      (movement) =>
-        movement.product_variant_id === variant.id &&
-        movement.branch_id === branch.id &&
-        movement.movement_type === 'opening'
-    )
-
-    const isOpening =
-      !hasOperationalMovements &&
-      !hasOpeningInThisBranch
-
-    setStockEditor({
-      branchId: branch.id,
-      variantId: variant.id,
-      productName: product.name,
-      variantName: variant.sku,
-      currentQuantity: quantity,
-      currentUnitCost: Number(variant.cost || 0),
-      isOpening,
-    })  const openStockEditor = (
     product: Product,
     variant: Variant,
     branch: Branch
@@ -930,7 +901,9 @@ export default function ProductInventoryPage({
         })}
       </div>
     </article>
-  )  return (
+  )
+
+  return (
     <section dir="rtl" className="space-y-5">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
@@ -1051,7 +1024,9 @@ export default function ProductInventoryPage({
             </div>
           )}
         </div>
-      )}      {activeTab === 'suppliers' && (
+      )}
+
+      {activeTab === 'suppliers' && (
         <div className="space-y-4">
           <SelectField
             label="تصفية حسب المورد"
