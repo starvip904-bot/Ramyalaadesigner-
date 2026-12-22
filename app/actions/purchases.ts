@@ -1,3 +1,4 @@
+
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -6,6 +7,7 @@ import {
   requireRedaContext,
   requireRedaPurchase,
 } from '@/lib/reda-scope'
+import { requireStorePinSession } from '@/lib/store-section-pin'
 
 type PurchaseReceiptItem = {
   purchase_item_id: string
@@ -30,6 +32,22 @@ async function assertStore(
     ...context,
     storeId: context.storeId,
   }
+}
+
+async function requirePurchasePin(
+  context: Awaited<ReturnType<typeof requireRedaContext>>,
+  pinType: 'owner' | 'inventory'
+) {
+  const tokenHash = await requireStorePinSession(context, pinType)
+
+  if (
+    typeof tokenHash !== 'string' ||
+    !/^[0-9a-f]{64}$/i.test(tokenHash)
+  ) {
+    throw new Error('جلسة رمز PIN غير صالحة. أدخل الرمز مرة أخرى.')
+  }
+
+  return tokenHash
 }
 
 export async function createPurchase(
@@ -65,18 +83,19 @@ export async function createPurchase(
     throw new Error('يجب اختيار مورد صحيح قبل إنشاء فاتورة الشراء.')
   }
 
-  const { supabase, storeId: scopedStoreId } =
-    await assertStore(storeId, input.branchId)
+  const context = await assertStore(storeId, input.branchId)
+  const tokenHash = await requirePurchasePin(context, 'owner')
 
-  const { data, error } = await supabase.rpc(
+  const { data, error } = await context.supabase.rpc(
     'dokkan_create_purchase',
     {
-      p_store_id: scopedStoreId,
+      p_store_id: context.storeId,
       p_branch_id: input.branchId,
       p_supplier_id: input.supplierId,
       p_items: input.items,
       p_notes: input.notes || null,
       p_idempotency_key: idempotencyKey.trim(),
+      p_pin_token_hash: tokenHash,
     }
   )
 
@@ -101,10 +120,7 @@ export async function createPurchase(
 
 /**
  * استلام كميات محددة من أصناف فاتورة الشراء.
- *
- * لا يتم استلام الكميات المتبقية تلقائيًا.
- * يجب أن ترسل الواجهة الأصناف والكميات المراد استلامها
- * مع مفتاح مستقل لكل محاولة استلام.
+ * يتطلب Inventory PIN.
  */
 export async function receivePurchase(
   storeId: string,
@@ -167,16 +183,18 @@ export async function receivePurchase(
     })
   }
 
-  const { supabase } = await assertStore(storeId)
-
+  const context = await assertStore(storeId)
   await requireRedaPurchase(purchaseId)
 
-  const { data, error } = await supabase.rpc(
+  const tokenHash = await requirePurchasePin(context, 'inventory')
+
+  const { data, error } = await context.supabase.rpc(
     'dokkan_receive_purchase_partial',
     {
       p_purchase_id: purchaseId,
       p_items: normalizedItems,
       p_idempotency_key: idempotencyKey.trim(),
+      p_pin_token_hash: tokenHash,
     }
   )
 
@@ -266,11 +284,12 @@ export async function recordSupplierPayment(
       }
     }
 
-    const { supabase } = await assertStore(storeId)
-
+    const context = await assertStore(storeId)
     await requireRedaPurchase(purchaseId)
 
-    const { data, error } = await supabase.rpc(
+    const tokenHash = await requirePurchasePin(context, 'owner')
+
+    const { data, error } = await context.supabase.rpc(
       'dokkan_record_supplier_payment',
       {
         p_purchase_id: purchaseId,
@@ -278,6 +297,7 @@ export async function recordSupplierPayment(
         payment_method: paymentMethod,
         p_notes: notes || null,
         p_idempotency_key: idempotencyKey,
+        p_pin_token_hash: tokenHash,
       }
     )
 
@@ -350,8 +370,7 @@ export async function recordSupplierPayment(
 
 /**
  * تحميل تفاصيل فاتورة شراء واحدة.
- * يتحقق أولاً من صلاحية المستخدم للوصول إلى الفاتورة،
- * ثم يستدعي RPC القراءة المخصص.
+ * يتطلب Owner PIN.
  */
 export async function getPurchaseDetailsAction(
   purchaseId: string
@@ -362,12 +381,14 @@ export async function getPurchaseDetailsAction(
 
   await requireRedaPurchase(purchaseId)
 
-  const { supabase } = await requireRedaContext()
+  const context = await requireRedaContext()
+  const tokenHash = await requirePurchasePin(context, 'owner')
 
-  const { data, error } = await supabase.rpc(
+  const { data, error } = await context.supabase.rpc(
     'dokkan_get_purchase',
     {
       p_purchase_id: purchaseId,
+      p_pin_token_hash: tokenHash,
     }
   )
 
