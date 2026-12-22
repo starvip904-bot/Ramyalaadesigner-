@@ -38,7 +38,7 @@ type Variant = {
   size: string | null
   color: string | null
   price: number
-  cost: number
+  cost?: number | string
 }
 
 type Supplier = {
