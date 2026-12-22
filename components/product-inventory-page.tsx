@@ -556,7 +556,9 @@ export default function ProductInventoryPage({
     setError('')
     setNotice('')
     setModal(true)
-  }  const saveProduct = (event: FormEvent<HTMLFormElement>) => {
+    }
+
+  const saveProduct = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
     setNotice('')
