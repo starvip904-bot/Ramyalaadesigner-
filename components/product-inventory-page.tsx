@@ -795,7 +795,8 @@ export default function ProductInventoryPage({
               ? 'تم تسجيل الرصيد الافتتاحي وتحديث متوسط التكلفة.'
               : 'تم تسجيل الرصيد الافتتاحي بنجاح.'
             : 'تم تحديث رصيد الفرع كتسوية دون تغيير متوسط التكلفة.'
-        )        reload()
+                )
+        reload()
       } catch (reason) {
         setError(
           reason instanceof Error
