@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
@@ -155,8 +154,13 @@ export async function listDokkanBranches(storeId: string) {
 }
 
 export async function listDokkanProducts(storeId: string) {
-  const { supabase, storeId: scopedStoreId } =
+  const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
+
+  const variantsSelect =
+    context.membership.role === 'owner'
+      ? 'id, sku, barcode, size, color, price, cost'
+      : 'id, sku, barcode, size, color, price'
 
   const { data, error } = await supabase
     .from('dokkan_products')
@@ -169,7 +173,7 @@ export async function listDokkanProducts(storeId: string) {
       brand,
       status,
       created_at,
-      dokkan_product_variants(id, sku, barcode, size, color, price, cost)
+      dokkan_product_variants(${variantsSelect})
     `)
     .eq('store_id', scopedStoreId)
     .order('created_at', { ascending: true })
@@ -182,6 +186,11 @@ export async function listDokkanProducts(storeId: string) {
 export async function listDokkanProductInventory(storeId: string) {
   const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
+
+  const variantsSelect =
+    context.membership.role === 'owner'
+      ? 'id, sku, barcode, size, color, price, cost'
+      : 'id, sku, barcode, size, color, price'
 
   const [
     { data: products, error: productsError },
@@ -200,7 +209,7 @@ export async function listDokkanProductInventory(storeId: string) {
         brand,
         status,
         created_at,
-        dokkan_product_variants(id, sku, barcode, size, color, price, cost)
+        dokkan_product_variants(${variantsSelect})
       `)
       .eq('store_id', scopedStoreId)
       .order('created_at', { ascending: true }),
@@ -269,9 +278,7 @@ export async function listDokkanProductInventory(storeId: string) {
     suppliers: suppliers ?? [],
     branchStock,
   }
-}
-
-export async function listDokkanPosCatalog(storeId: string) {
+}export async function listDokkanPosCatalog(storeId: string) {
   const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
@@ -450,9 +457,7 @@ export async function listDokkanSuppliers(
   if (error) throw new Error('Unable to load suppliers')
 
   return data ?? []
-}
-
-export async function getDokkanStoreSettings(storeId: string) {
+}export async function getDokkanStoreSettings(storeId: string) {
   const { supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
