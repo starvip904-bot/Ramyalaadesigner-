@@ -396,9 +396,7 @@ function SelectField({
       </select>
     </label>
   )
-}
-
-function money(value: number | string | undefined) {
+}function money(value: number | string | undefined) {
   return `${Number(value || 0).toLocaleString('ar-EG', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -797,9 +795,7 @@ export default function ProductInventoryPage({
               ? 'تم تسجيل الرصيد الافتتاحي وتحديث متوسط التكلفة.'
               : 'تم تسجيل الرصيد الافتتاحي بنجاح.'
             : 'تم تحديث رصيد الفرع كتسوية دون تغيير متوسط التكلفة.'
-        )
-
-        reload()
+        )        reload()
       } catch (reason) {
         setError(
           reason instanceof Error
@@ -1241,11 +1237,181 @@ export default function ProductInventoryPage({
       )}
 
       {activeTab === 'products' && (
-        <div className="space-y-4">
-          {products.length ? (
-            products.map(renderProductCard)
-          ) : (
-            <div className="rounded-2xl border border-dashed border-[#cbd5e1] bg-white p-10 text-center">
+        <div className="overflow-x-auto rounded-2xl border border-[#e2e8f0] bg-white">
+          <table className="w-full min-w-[1050px] text-right text-sm">
+            <thead className="bg-[#f3f7f7] text-[#475569]">
+              <tr>
+                <th className="p-3">المنتج</th>
+                <th className="p-3">المورد الأساسي</th>
+                <th className="p-3">المخزون</th>
+                <th className="p-3">سعر البيع</th>
+                {canViewCost && (
+                  <th className="p-3">متوسط التكلفة</th>
+                )}
+                <th className="p-3">الحالة</th>
+                <th className="p-3">الإجراءات</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {products.map((product) => {
+                const quantity = getProductQuantity(product)
+                const prices = product.dokkan_product_variants.map(
+                  (variant) => Number(variant.price || 0)
+                )
+                const costs = product.dokkan_product_variants.map(
+                  (variant) => Number(variant.cost || 0)
+                )
+                const minPrice = prices.length ? Math.min(...prices) : 0
+                const maxPrice = prices.length ? Math.max(...prices) : 0
+                const minCost = costs.length ? Math.min(...costs) : 0
+                const maxCost = costs.length ? Math.max(...costs) : 0
+
+                return (
+                  <tr
+                    key={product.id}
+                    className="border-t border-[#edf0f3] align-middle"
+                  >
+                    <td className="p-3">
+                      <p className="font-extrabold text-[#172b3a]">
+                        {product.name}
+                      </p>
+                      <p className="mt-1 text-xs text-[#64748b]">
+                        {product.category || 'بدون تصنيف'}
+                        {product.brand ? ` · ${product.brand}` : ''}
+                      </p>
+                      <p className="mt-1 text-xs text-[#64748b]">
+                        {product.dokkan_product_variants.length.toLocaleString('ar-EG')} متغير
+                      </p>
+                    </td>
+
+                    <td className="p-3">
+                      <span className="font-bold text-[#087f70]">
+                        {product.supplier?.name || 'غير مرتبط'}
+                      </span>
+                    </td>
+
+                    <td className="p-3">
+                      <p className="font-extrabold text-[#172b3a]">
+                        {quantity.toLocaleString('ar-EG')} قطعة
+                      </p>
+
+                      {mode === 'inventory' && (
+                        <div className="mt-2 space-y-2">
+                          {product.dokkan_product_variants.map((variant) => (
+                            <div
+                              key={variant.id}
+                              className="rounded-lg bg-[#f8fafb] p-2"
+                            >
+                              <p className="text-xs font-bold">
+                                {variant.sku}
+                              </p>
+
+                              {data.branches
+                                .filter(
+                                  (branch) =>
+                                    branch.store_id === product.store_id &&
+                                    (selectedBranch === 'all' ||
+                                      branch.id === selectedBranch)
+                                )
+                                .map((branch) => {
+                                  const branchQuantity = getStock(
+                                    branch.id,
+                                    variant.id
+                                  )
+
+                                  return (
+                                    <div
+                                      key={branch.id}
+                                      className="mt-1 flex items-center justify-between gap-2"
+                                    >
+                                      <span className="text-xs text-[#64748b]">
+                                        {branch.name}: {branchQuantity.toLocaleString('ar-EG')}
+                                      </span>
+
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          openStockEditor(product, variant, branch)
+                                        }
+                                        className="rounded-lg bg-[#eaf7f5] px-2 py-1 text-xs font-bold text-[#087f70]"
+                                      >
+                                        تعديل
+                                      </button>
+                                    </div>
+                                  )
+                                })}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="p-3 font-bold text-[#172b3a]">
+                      {minPrice === maxPrice
+                        ? money(minPrice)
+                        : `${money(minPrice)} - ${money(maxPrice)}`}
+                    </td>
+
+                    {canViewCost && (
+                      <td className="p-3 font-bold text-[#172b3a]">
+                        {minCost === maxCost
+                          ? money(minCost)
+                          : `${money(minCost)} - ${money(maxCost)}`}
+                      </td>
+                    )}
+
+                    <td className="p-3">
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-bold ${
+                          product.status === 'active'
+                            ? 'bg-[#e4f4ef] text-[#087f70]'
+                            : 'bg-[#ffebeb] text-[#c43e3e]'
+                        }`}
+                      >
+                        {product.status === 'active' ? 'نشط' : 'مؤرشف'}
+                      </span>
+                    </td>
+
+                    <td className="p-3">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(product)}
+                          className="rounded-lg bg-[#eaf7f5] px-3 py-2 text-xs font-bold text-[#087f70]"
+                        >
+                          <Edit3 size={14} className="inline" />
+                          {' '}تعديل
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => archiveProduct(product)}
+                          disabled={busy}
+                          className="rounded-lg bg-[#f1f5f9] px-3 py-2 text-xs font-bold text-[#475569] disabled:opacity-50"
+                        >
+                          <Archive size={14} className="inline" />
+                          {' '}{product.status === 'active' ? 'أرشفة' : 'استعادة'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => printProductBarcodes(product)}
+                          className="rounded-lg bg-[#edf2ff] px-3 py-2 text-xs font-bold text-[#3156a5]"
+                        >
+                          <Printer size={14} className="inline" />
+                          {' '}الباركود
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+
+          {!products.length && (
+            <div className="p-10 text-center">
               <Package
                 size={36}
                 className="mx-auto text-[#94a3b8]"
@@ -1265,9 +1431,7 @@ export default function ProductInventoryPage({
             </div>
           )}
         </div>
-      )}
-
-      {activeTab === 'suppliers' && (
+      )}      {activeTab === 'suppliers' && (
         <div className="space-y-4">
           <div className="rounded-2xl border border-[#dcebe9] bg-[#f5fbfa] p-4">
             <h3 className="font-extrabold text-[#172b3a]">
