@@ -779,7 +779,9 @@ function money(value: number) {
         )
       }
     })
-  }  const renderProductCard = (product: Product) => (
+    }
+
+  const renderProductCard = (product: Product) => (
     <article
       key={product.id}
       className="rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-sm sm:p-5"
