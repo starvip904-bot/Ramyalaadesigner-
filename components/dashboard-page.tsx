@@ -43,7 +43,6 @@ type DashboardData = {
   role: string | null
   storeName: string | null
   inventoryUnits: number
-  lowStockCount: number
   periods: {
     '7': DashboardPeriod
     '30': DashboardPeriod
@@ -247,8 +246,7 @@ export default function DashboardPage({
     })
   }
 
-  return (
-    <div className="w-full min-w-0 space-y-5 sm:space-y-6">
+  return (    <div className="w-full min-w-0 space-y-5 sm:space-y-6">
       <header className="min-w-0 space-y-2">
         <p className="text-sm text-[var(--muted)]">
           {data.displayName
@@ -517,8 +515,7 @@ export default function DashboardPage({
 
                       <span className="max-w-full truncate text-[10px] text-[var(--muted)] sm:text-xs">
                         {day.label}
-                      </span>
-                    </div>
+                      </span>                    </div>
                   )
                 })}
               </div>
@@ -575,52 +572,6 @@ export default function DashboardPage({
             </div>
           )}
         </div>
-      </section>
-
-      <section className="min-w-0 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-[var(--shadow-card)] sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="font-extrabold text-[var(--foreground)]">
-              تنبيه المخزون
-            </h3>
-
-            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
-              حسب حد التنبيه المحدد لكل منتج وفرع
-            </p>
-          </div>
-
-          <span
-            className={`shrink-0 rounded-full px-3 py-2 text-xs font-bold ${
-              data.lowStockCount
-                ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                : 'bg-[var(--success-soft)] text-[var(--success)]'
-            }`}
-          >
-            {data.lowStockCount.toLocaleString('ar-EG')} أصناف منخفضة
-          </span>
-        </div>
-
-        {data.lowStockCount > 0 ? (
-          <div className="mt-5 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning-soft)] p-4">
-            <p className="text-sm font-bold text-[var(--foreground)]">
-              يوجد {data.lowStockCount.toLocaleString('ar-EG')} صنف يحتاج إلى مراجعة الكمية.
-            </p>
-
-            <Link
-              href="/inventory"
-              className="mt-3 inline-flex items-center gap-2 rounded-lg bg-[var(--brand)] px-4 py-2.5 text-xs font-bold text-white transition hover:opacity-90"
-            >
-              مراجعة المخزون
-              <Boxes size={15} />
-            </Link>
-          </div>
-        ) : (
-          <p className="mt-5 rounded-xl bg-[var(--surface-secondary)] p-4 text-sm text-[var(--muted)]">
-            {data.inventoryUnits === 0
-              ? 'لا توجد بيانات مخزون فعلية لعرض التنبيهات.'
-              : 'لا توجد أصناف منخفضة المخزون.'}
-          </p>
-        )}
       </section>
     </div>
   )
