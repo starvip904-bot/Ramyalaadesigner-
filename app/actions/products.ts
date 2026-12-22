@@ -327,6 +327,87 @@ export async function updateProductAction(input: {
 }
 
 /**
+ * حفظ بيانات المنتج وكل متغيراته في عملية واحدة.
+ * أي خطأ يؤدي إلى إلغاء العملية بالكامل داخل قاعدة البيانات.
+ */
+export async function saveProductWithVariantsAction(input: {
+  id: string
+  name: string
+  category: string
+  brand?: string
+  status: 'active' | 'inactive'
+  branchId?: string
+  variants: Array<
+    ProductVariantInput & {
+      id?: string
+    }
+  >
+}) {
+  const context = await requireRedaContext()
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
+
+  if (
+    !input.id ||
+    !input.name.trim() ||
+    !input.category.trim() ||
+    !Array.isArray(input.variants) ||
+    input.variants.length === 0 ||
+    input.variants.length > 200
+  ) {
+    throw new Error('بيانات المنتج أو المتغيرات غير مكتملة.')
+  }
+
+  const hasNewVariants = input.variants.some(
+    (variant) => !variant.id
+  )
+
+  if (hasNewVariants) {
+    if (!input.branchId) {
+      throw new Error('اختر فرعًا لإضافة المتغير الجديد.')
+    }
+
+    await requireRedaBranch(input.branchId)
+  }
+
+  const variants = input.variants.map((variant) => {
+    const normalized = normalizeVariant(variant)
+
+    return {
+      ...(variant.id ? { id: variant.id } : {}),
+      sku: normalized.sku,
+      barcode: normalized.barcode,
+      size: normalized.size,
+      color: normalized.color,
+      price: normalized.price,
+    }
+  })
+
+  const { error } = await context.supabase.rpc(
+    'dokkan_save_product_with_variants',
+    {
+      p_product_id: input.id,
+      p_product_name: input.name.trim(),
+      p_product_category: input.category.trim(),
+      p_product_brand: input.brand?.trim() || null,
+      p_product_status: input.status,
+      p_branch_id: input.branchId || null,
+      p_variants: variants,
+      p_pin_token_hash: pinTokenHash,
+    }
+  )
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('كود SKU أو الباركود مستخدم بالفعل.')
+    }
+
+    throw new Error(error.message)
+  }
+
+  revalidateProductPaths()
+}
+
+/**
  * تعديل بيانات المنتج وربطه بمورد.
  */
 export async function updateProductWithSupplierAction(input: {
@@ -483,7 +564,6 @@ export async function recordOpeningStockWithCostAction(input: {
 
 /**
  * تحديد الكمية النهائية لمتغير في فرع محدد.
- * لا نطلب من المستخدم تسجيل حركة يدوية.
  * قاعدة البيانات تسجل فرق الكمية تلقائيًا.
  */
 export async function setVariantBranchStockAction(input: {
