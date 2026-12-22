@@ -14,15 +14,18 @@ function validateUuid(value: string, message: string) {
   }
 }
 
+function validatePinTokenHash(value: string) {
+  if (!/^[0-9a-f]{64}$/i.test(value)) {
+    throw new Error('انتهت جلسة PIN. أدخل الرمز مرة أخرى.')
+  }
+}
+
 function revalidateSupplierPaths() {
   revalidatePath('/products')
   revalidatePath('/inventory')
   revalidatePath('/suppliers')
 }
 
-/**
- * بيانات المورد المرتبط بمتغير منتج.
- */
 export type VariantSupplier = {
   supplier_id: string
   supplier_name: string
@@ -35,7 +38,7 @@ export type VariantSupplier = {
 
 /**
  * قراءة الموردين المرتبطين بمتغير محدد.
- * تتطلب PIN المخزون لأن البيانات تتضمن تكلفة التوريد.
+ * تتطلب Inventory PIN ويتم تمرير رمز الجلسة إلى قاعدة البيانات.
  */
 export async function listVariantSuppliersAction(
   variantId: string
@@ -43,12 +46,18 @@ export async function listVariantSuppliersAction(
   validateUuid(variantId, 'المتغير المحدد غير صحيح.')
 
   const context = await requireRedaContext()
-  await requireStorePinSession(context, 'inventory')
+  const pinTokenHash = await requireStorePinSession(
+    context,
+    'inventory'
+  )
+
+  validatePinTokenHash(pinTokenHash)
 
   const { data, error } = await context.supabase.rpc(
     'dokkan_list_variant_suppliers',
     {
       p_variant_id: variantId,
+      p_pin_token_hash: pinTokenHash,
     }
   )
 
@@ -99,6 +108,8 @@ export async function setVariantSupplierAction(input: {
     'inventory'
   )
 
+  validatePinTokenHash(pinTokenHash)
+
   const { data, error } = await context.supabase.rpc(
     'dokkan_set_variant_supplier',
     {
@@ -145,6 +156,8 @@ export async function removeVariantSupplierAction(input: {
     context,
     'inventory'
   )
+
+  validatePinTokenHash(pinTokenHash)
 
   const { error } = await context.supabase.rpc(
     'dokkan_remove_variant_supplier',
