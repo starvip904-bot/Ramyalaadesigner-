@@ -1,4 +1,3 @@
-
 'use client'
 
 import {
@@ -892,6 +891,7 @@ export default function ProductInventoryPage({
       </div>
     </article>
   )
+
   return (
     <section className="space-y-5">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
@@ -1262,18 +1262,6 @@ export default function ProductInventoryPage({
                     step="0.01"
                     required
                     value={variant.price}
-                    onChange={(event) => updateVariant(index, { price: Number(event.target.value) })}
-                  />
-
-                  <div className="rounded-xl bg-[#f1f5f9] p-3">
-                    <p className="text-xs font-semibold text-[#64748b]">
-                      متوسط التكلفة الحالي
-                    </p>
-                    <p className="mt-2 text-sm font-extrabold text-[#172b3a]">
-                      {variant.id
-                        ? money(variant.cost)
-                        : money(0)}
-
                     onChange={(event) => updateVariant(index, { price: Number(event.target.value) })}
                   />
 
