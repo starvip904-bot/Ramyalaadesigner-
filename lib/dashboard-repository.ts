@@ -50,7 +50,6 @@ export async function getDashboardData() {
     { data: expenses, error: expensesError },
     { data: returns, error: returnsError },
     { data: movements, error: movementsError },
-    { data: thresholds, error: thresholdsError },
   ] = await Promise.all([
     supabase
       .from('dokkan_sales')
@@ -104,26 +103,19 @@ export async function getDashboardData() {
         'movement_type, quantity, product_variant_id, branch_id, created_at'
       )
       .eq('store_id', storeId),
-
-    supabase
-      .from('dokkan_inventory_alert_thresholds')
-      .select('branch_id, product_variant_id, minimum_quantity')
-      .eq('store_id', storeId),
   ])
 
   if (
     salesError ||
     expensesError ||
     returnsError ||
-    movementsError ||
-    thresholdsError
+    movementsError
   ) {
     console.error('[Dashboard] Failed to load dashboard data:', {
       salesError,
       expensesError,
       returnsError,
       movementsError,
-      thresholdsError,
     })
 
     throw new Error('Unable to load dashboard data')
@@ -133,13 +125,6 @@ export async function getDashboardData() {
   const expenseRows = expenses ?? []
   const returnRows = returns ?? []
   const movementRows = movements ?? []
-
-  const thresholdByInventoryKey = new Map(
-    (thresholds ?? []).map((item) => [
-      `${item.branch_id}:${item.product_variant_id}`,
-      Number(item.minimum_quantity),
-    ])
-  )
 
   const inventory = new Map<string, number>()
 
@@ -368,14 +353,6 @@ export async function getDashboardData() {
     0
   )
 
-  const lowStockCount = Array.from(inventory.entries()).filter(
-    ([key, quantity]) => {
-      const threshold = thresholdByInventoryKey.get(key) ?? 5
-
-      return threshold > 0 && quantity < threshold
-    }
-  ).length
-
   return {
     displayName:
       context.membership?.display_name ||
@@ -387,7 +364,6 @@ export async function getDashboardData() {
     storeName: context.storeName,
 
     inventoryUnits,
-    lowStockCount,
     periods,
   }
 }
