@@ -97,10 +97,25 @@ async function callRpc<T>(
 ) {
   const context = await getAuthorizedStore()
 
-  // عمليات الموردين تتطلب PIN المخزون.
-  // لا نضيف معاملات جديدة إلى RPC قبل تجهيز حماية قاعدة البيانات.
+  let rpcArgs = args
+
   if (pinType) {
-    await requireStorePinSession(context, pinType)
+    const tokenHash = await requireStorePinSession(
+      context,
+      pinType
+    )
+
+    if (
+      typeof tokenHash !== 'string' ||
+      !/^[0-9a-f]{64}$/i.test(tokenHash)
+    ) {
+      throw new PhaseError('AUTH', 'invalid PIN session')
+    }
+
+    rpcArgs = {
+      ...args,
+      p_pin_token_hash: tokenHash,
+    }
   }
 
   console.info('[v0] Phase 1 RPC start', {
@@ -108,7 +123,10 @@ async function callRpc<T>(
     diagnosticId,
   })
 
-  const { data, error } = await context.supabase.rpc(name, args)
+  const { data, error } = await context.supabase.rpc(
+    name,
+    rpcArgs
+  )
 
   if (error) {
     console.error('[v0] Phase 1 RPC failed', {
