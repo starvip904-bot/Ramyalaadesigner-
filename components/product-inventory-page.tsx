@@ -93,6 +93,7 @@ type Props = {
     branchStock: BranchStock[]
   }
   storeIds: string[]
+  canViewCost: boolean
 }
 
 type VariantDraft = {
@@ -119,6 +120,7 @@ type StockEditor = {
   productName: string
   variantName: string
   currentQuantity: number
+  currentUnitCost: number
   isOpening: boolean
 }
 
@@ -217,8 +219,7 @@ function createBarcodeSvg(value: string) {
 
 function escapePrintText(value: string) {
   return value.replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
+    '&': '&amp;',    '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
     "'": '&#39;',
@@ -371,6 +372,7 @@ export default function ProductInventoryPage({
   mode,
   initialData,
   storeIds,
+  canViewCost,
 }: Props) {
   const [data] = useState(initialData)
   const [query, setQuery] = useState('')
@@ -437,9 +439,7 @@ export default function ProductInventoryPage({
         )
 
         if (!cancelled) {
-          const nextLinks: Record<string, string[]> = {}
-
-          for (const result of results) {
+          const nextLinks: Record<string, string[]> = {}          for (const result of results) {
             nextLinks[result.variantId] = result.supplierIds
           }
 
@@ -545,7 +545,7 @@ export default function ProductInventoryPage({
       size: variant.size || '',
       color: variant.color || '',
       price: Number(variant.price),
-      cost: Number(variant.cost),
+      cost: Number(variant.cost || 0),
     })))
 
     setError('')
@@ -587,7 +587,7 @@ export default function ProductInventoryPage({
               size: variant.size,
               color: variant.color,
               price: Number(variant.price),
-              cost: variant.id ? Number(variant.cost) : 0,
+              cost: variant.id ? Number(variant.cost || 0) : 0,
             })),
           })
         } else {
@@ -656,6 +656,38 @@ export default function ProductInventoryPage({
       productName: product.name,
       variantName: variant.sku,
       currentQuantity: quantity,
+      currentUnitCost: Number(variant.cost || 0),
+      isOpening,
+    })  const openStockEditor = (
+    product: Product,
+    variant: Variant,
+    branch: Branch
+  ) => {
+    const quantity = getStock(branch.id, variant.id)
+
+    const hasOperationalMovements = data.movements.some(
+      (movement) =>
+        movement.product_variant_id === variant.id &&
+        movement.movement_type !== 'opening'
+    )
+
+    const hasOpeningInThisBranch = data.movements.some(
+      (movement) =>
+        movement.product_variant_id === variant.id &&
+        movement.branch_id === branch.id &&
+        movement.movement_type === 'opening'
+    )
+
+    const isOpening =
+      !hasOperationalMovements &&
+      !hasOpeningInThisBranch
+
+    setStockEditor({
+      branchId: branch.id,
+      variantId: variant.id,
+      productName: product.name,
+      variantName: variant.sku,
+      currentQuantity: quantity,
       isOpening,
     })
 
@@ -684,6 +716,7 @@ export default function ProductInventoryPage({
 
     if (
       stockEditor.isOpening &&
+      canViewCost &&
       (!Number.isFinite(unitCost) || unitCost < 0)
     ) {
       setError('أدخل تكلفة وحدة صحيحة لا تقل عن صفر.')
@@ -700,7 +733,7 @@ export default function ProductInventoryPage({
             branchId: stockEditor.branchId,
             variantId: stockEditor.variantId,
             quantity,
-            unitCost,
+            ...(canViewCost ? { unitCost } : {}),
             note: stockNote,
           })
         } else {
@@ -715,7 +748,9 @@ export default function ProductInventoryPage({
         setStockEditor(null)
         setNotice(
           stockEditor.isOpening
-            ? 'تم تسجيل الرصيد الافتتاحي وتحديث متوسط التكلفة.'
+            ? canViewCost
+              ? 'تم تسجيل الرصيد الافتتاحي وتحديث متوسط التكلفة.'
+              : 'تم تسجيل الرصيد الافتتاحي بنجاح.'
             : 'تم تحديث رصيد الفرع كتسوية دون تغيير متوسط التكلفة.'
         )
         reload()
@@ -745,7 +780,9 @@ export default function ProductInventoryPage({
           </p>
           {activeTab === 'suppliers' && (
             <p className="mt-1 text-xs text-[#0d9488]">
-              اربط الموردين وتكلفة التوريد لكل متغير من البطاقات بالأسفل.
+              {canViewCost
+                ? 'اربط الموردين وتكاليف التوريد لكل متغير من البطاقات بالأسفل.'
+                : 'عرض الموردين المرتبطين بكل متغير.'}
             </p>
           )}
         </div>
@@ -803,33 +840,36 @@ export default function ProductInventoryPage({
                 الباركود: {variant.barcode || 'غير متوفر'}
               </p>
 
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <div className="rounded-lg bg-white p-2">
-                  <p className="text-[11px] text-[#64748b]">
-                    متوسط تكلفة الوحدة
-                  </p>
-                  <p className="mt-1 text-sm font-extrabold text-[#172b3a]">
-                    {money(averageCost)}
-                  </p>
-                </div>
+              {canViewCost && (
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <div className="rounded-lg bg-white p-2">
+                    <p className="text-[11px] text-[#64748b]">
+                      متوسط تكلفة الوحدة
+                    </p>
+                    <p className="mt-1 text-sm font-extrabold text-[#172b3a]">
+                      {money(averageCost)}
+                    </p>
+                  </div>
 
-                <div className="rounded-lg bg-white p-2">
-                  <p className="text-[11px] text-[#64748b]">
-                    هامش الربح للوحدة
-                  </p>
-                  <p className={`mt-1 text-sm font-extrabold ${
-                    profit >= 0 ? 'text-[#087f70]' : 'text-[#c43e3e]'
-                  }`}>
-                    {money(profit)}
-                  </p>
+                  <div className="rounded-lg bg-white p-2">
+                    <p className="text-[11px] text-[#64748b]">
+                      هامش الربح للوحدة
+                    </p>
+                    <p className={`mt-1 text-sm font-extrabold ${
+                      profit >= 0 ? 'text-[#087f70]' : 'text-[#c43e3e]'
+                    }`}>
+                      {money(profit)}
+                    </p>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {activeTab === 'suppliers' && supplierLinksReady && (
                 <div className="mt-3">
                   <VariantSupplierManager
                     variantId={variant.id}
                     suppliers={data.suppliers}
+                    canViewCost={canViewCost}
                   />
                 </div>
               )}
@@ -890,10 +930,8 @@ export default function ProductInventoryPage({
         })}
       </div>
     </article>
-  )
-
-  return (
-    <section className="space-y-5">
+  )  return (
+    <section dir="rtl" className="space-y-5">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
           <p className="text-sm text-[#64748b]">
@@ -1013,9 +1051,7 @@ export default function ProductInventoryPage({
             </div>
           )}
         </div>
-      )}
-
-      {activeTab === 'suppliers' && (
+      )}      {activeTab === 'suppliers' && (
         <div className="space-y-4">
           <SelectField
             label="تصفية حسب المورد"
@@ -1265,19 +1301,19 @@ export default function ProductInventoryPage({
                     onChange={(event) => updateVariant(index, { price: Number(event.target.value) })}
                   />
 
-                  <div className="rounded-xl bg-[#f1f5f9] p-3">
-                    <p className="text-xs font-semibold text-[#64748b]">
-                      متوسط التكلفة الحالي
-                    </p>
-                    <p className="mt-2 text-sm font-extrabold text-[#172b3a]">
-                      {variant.id
-                        ? money(variant.cost)
-                        : money(0)}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#64748b]">
-                      للقراءة فقط — يتغير من الرصيد الافتتاحي والمشتريات المستلمة.
-                    </p>
-                  </div>
+                  {canViewCost && (
+                    <div className="rounded-xl bg-[#f1f5f9] p-3">
+                      <p className="text-xs font-semibold text-[#64748b]">
+                        متوسط التكلفة الحالي
+                      </p>
+                      <p className="mt-2 text-sm font-extrabold text-[#172b3a]">
+                        {variant.id ? money(variant.cost) : money(0)}
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#64748b]">
+                        للقراءة فقط — يتغير من الرصيد الافتتاحي والمشتريات المستلمة.
+                      </p>
+                    </div>
+                  )}
 
                   {variants.length > 1 && (
                     <button
@@ -1338,7 +1374,7 @@ export default function ProductInventoryPage({
             {stockEditor.isOpening ? (
               <>
                 <p className="rounded-lg bg-[#eaf7f5] p-3 text-xs leading-6 text-[#087f70]">
-                  لم تظهر حركات تشغيلية لهذا المتغير في هذا الفرع. سجّل الكمية الموجودة فعليًا وتكلفة الوحدة الاختيارية. سيُحسب متوسط التكلفة داخل قاعدة البيانات.
+                  لم تظهر حركات تشغيلية لهذا المتغير في هذا الفرع. سجّل الكمية الموجودة فعليًا. سيُحسب متوسط التكلفة داخل قاعدة البيانات وفق صلاحيتك.
                 </p>
 
                 <Field
@@ -1350,14 +1386,16 @@ export default function ProductInventoryPage({
                   onChange={(event) => setTargetQuantity(event.target.value)}
                 />
 
-                <Field
-                  label="تكلفة الوحدة بالجنيه"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={openingUnitCost}
-                  onChange={(event) => setOpeningUnitCost(event.target.value)}
-                />
+                {canViewCost && (
+                  <Field
+                    label="تكلفة الوحدة بالجنيه"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={openingUnitCost}
+                    onChange={(event) => setOpeningUnitCost(event.target.value)}
+                  />
+                )}
               </>
             ) : (
               <>
