@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  useCallback,
   useEffect,
   useState,
   useTransition,
@@ -24,11 +23,13 @@ type SupplierOption = {
 type Props = {
   variantId: string
   suppliers: SupplierOption[]
+  canViewCost: boolean
 }
 
 export default function VariantSupplierManager({
   variantId,
   suppliers,
+  canViewCost,
 }: Props) {
   const [links, setLinks] = useState<VariantSupplier[]>([])
   const [loading, setLoading] = useState(true)
@@ -37,29 +38,10 @@ export default function VariantSupplierManager({
   const [unitCost, setUnitCost] = useState('0')
   const [isDefault, setIsDefault] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   const activeSuppliers = suppliers.filter(
     (supplier) => supplier.status === 'active'
   )
-
-  const loadLinks = useCallback(async () => {
-    setLoading(true)
-    setError('')
-
-    try {
-      const result = await listVariantSuppliersAction(variantId)
-      setLinks(result)
-    } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : 'تعذر تحميل الموردين المرتبطين بالمتغير.'
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [variantId])
 
   useEffect(() => {
     let active = true
@@ -104,7 +86,9 @@ export default function VariantSupplierManager({
     )
 
     if (existing) {
-      setUnitCost(String(existing.unit_cost))
+      setUnitCost(
+        existing.unit_cost === null ? '0' : String(existing.unit_cost)
+      )
       setIsDefault(existing.is_default)
     } else {
       setUnitCost('0')
@@ -115,7 +99,11 @@ export default function VariantSupplierManager({
   const saveLink = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
-    setNotice('')
+
+    if (!canViewCost) {
+      setError('إدارة تكاليف الموردين متاحة للمالك فقط.')
+      return
+    }
 
     if (!selectedSupplierId) {
       setError('اختر المورد أولًا.')
@@ -138,7 +126,6 @@ export default function VariantSupplierManager({
           isDefault,
         })
 
-        // تحديث الصفحة يعيد تحميل روابط الموردين ويحدّث الفلتر تلقائيًا.
         window.location.reload()
       } catch (reason) {
         setError(
@@ -154,6 +141,8 @@ export default function VariantSupplierManager({
     supplierId: string,
     supplierName: string
   ) => {
+    if (!canViewCost) return
+
     const confirmed = window.confirm(
       `هل تريد إزالة المورد "${supplierName}" من هذا المتغير؟`
     )
@@ -161,7 +150,6 @@ export default function VariantSupplierManager({
     if (!confirmed) return
 
     setError('')
-    setNotice('')
 
     startTransition(async () => {
       try {
@@ -170,7 +158,6 @@ export default function VariantSupplierManager({
           supplierId,
         })
 
-        // إعادة تحميل بيانات الصفحة لتحديث فلتر الموردين فورًا.
         window.location.reload()
       } catch (reason) {
         setError(
@@ -190,7 +177,9 @@ export default function VariantSupplierManager({
             موردو هذا المتغير
           </h4>
           <p className="mt-1 text-xs text-[#64748b]">
-            اربط أكثر من مورد، وحدد تكلفة التوريد والمورد الافتراضي.
+            {canViewCost
+              ? 'اربط أكثر من مورد، وحدد تكلفة التوريد والمورد الافتراضي.'
+              : 'يمكنك الاطلاع على أسماء الموردين المرتبطين بهذا المتغير.'}
           </p>
         </div>
 
@@ -205,15 +194,6 @@ export default function VariantSupplierManager({
           className="mt-3 rounded-lg bg-[#ffebeb] p-2 text-xs font-bold text-[#c43e3e]"
         >
           {error}
-        </p>
-      )}
-
-      {notice && (
-        <p
-          role="status"
-          className="mt-3 rounded-lg bg-[#e4f4ef] p-2 text-xs font-bold text-[#087f70]"
-        >
-          {notice}
         </p>
       )}
 
@@ -243,37 +223,42 @@ export default function VariantSupplierManager({
                   </div>
 
                   <p className="mt-1 text-xs text-[#64748b]">
-                    تكلفة التوريد:{' '}
-                    {Number(link.unit_cost).toLocaleString('ar-EG')} ج.م
-                    {link.supplier_phone
-                      ? ` · ${link.supplier_phone}`
-                      : ''}
+                    {canViewCost && link.unit_cost !== null && (
+                      <>
+                        تكلفة التوريد:{' '}
+                        {Number(link.unit_cost).toLocaleString('ar-EG')} ج.م
+                        {link.supplier_phone ? ' · ' : ''}
+                      </>
+                    )}
+                    {link.supplier_phone || ''}
                   </p>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      handleSupplierChange(link.supplier_id)
-                    }
-                    className="rounded-lg bg-[#eaf7f5] px-3 py-2 text-xs font-bold text-[#087f70] disabled:opacity-50"
-                  >
-                    تعديل التكلفة
-                  </button>
+                {canViewCost && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        handleSupplierChange(link.supplier_id)
+                      }
+                      className="rounded-lg bg-[#eaf7f5] px-3 py-2 text-xs font-bold text-[#087f70] disabled:opacity-50"
+                    >
+                      تعديل التكلفة
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      removeLink(link.supplier_id, link.supplier_name)
-                    }
-                    className="rounded-lg bg-[#fff0f0] px-3 py-2 text-xs font-bold text-[#c43e3e] disabled:opacity-50"
-                  >
-                    إزالة
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        removeLink(link.supplier_id, link.supplier_name)
+                      }
+                      className="rounded-lg bg-[#fff0f0] px-3 py-2 text-xs font-bold text-[#c43e3e] disabled:opacity-50"
+                    >
+                      إزالة
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
 
@@ -284,74 +269,80 @@ export default function VariantSupplierManager({
             )}
           </div>
 
-          <form
-            onSubmit={saveLink}
-            className="mt-4 space-y-3 border-t border-[#edf0f3] pt-4"
-          >
-            <h5 className="text-sm font-bold text-[#172b3a]">
-              إضافة مورد أو تحديث تكلفته
-            </h5>
-
-            <label className="flex flex-col gap-2 text-xs font-bold text-[#465260]">
-              المورد
-              <select
-                value={selectedSupplierId}
-                onChange={(event) =>
-                  handleSupplierChange(event.target.value)
-                }
-                className="w-full rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 outline-none focus:border-[#0d9488]"
-              >
-                <option value="">اختر المورد</option>
-
-                {activeSuppliers.map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>
-                    {supplier.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-2 text-xs font-bold text-[#465260]">
-              تكلفة التوريد لهذا المورد بالجنيه
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                required
-                value={unitCost}
-                onChange={(event) => setUnitCost(event.target.value)}
-                className="w-full rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 outline-none focus:border-[#0d9488]"
-              />
-            </label>
-
-            <label className="flex items-center gap-2 text-xs font-bold text-[#465260]">
-              <input
-                type="checkbox"
-                checked={isDefault}
-                onChange={(event) => setIsDefault(event.target.checked)}
-                className="h-4 w-4 accent-[#0d9488]"
-              />
-              تعيين هذا المورد كمورد افتراضي للمتغير
-            </label>
-
-            <button
-              type="submit"
-              disabled={
-                busy ||
-                !selectedSupplierId ||
-                !activeSuppliers.length
-              }
-              className="w-full rounded-lg bg-[#0d9488] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+          {canViewCost ? (
+            <form
+              onSubmit={saveLink}
+              className="mt-4 space-y-3 border-t border-[#edf0f3] pt-4"
             >
-              {busy ? 'جارٍ الحفظ...' : 'حفظ ربط المورد'}
-            </button>
+              <h5 className="text-sm font-bold text-[#172b3a]">
+                إضافة مورد أو تحديث تكلفته
+              </h5>
 
-            {!activeSuppliers.length && (
-              <p className="text-xs text-[#b7791f]">
-                لا يوجد مورد نشط. أضف موردًا أو فعّل موردًا من قسم الموردين أولًا.
-              </p>
-            )}
-          </form>
+              <label className="flex flex-col gap-2 text-xs font-bold text-[#465260]">
+                المورد
+                <select
+                  value={selectedSupplierId}
+                  onChange={(event) =>
+                    handleSupplierChange(event.target.value)
+                  }
+                  className="w-full rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 outline-none focus:border-[#0d9488]"
+                >
+                  <option value="">اختر المورد</option>
+
+                  {activeSuppliers.map((supplier) => (
+                    <option key={supplier.id} value={supplier.id}>
+                      {supplier.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-2 text-xs font-bold text-[#465260]">
+                تكلفة التوريد لهذا المورد بالجنيه
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={unitCost}
+                  onChange={(event) => setUnitCost(event.target.value)}
+                  className="w-full rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 outline-none focus:border-[#0d9488]"
+                />
+              </label>
+
+              <label className="flex items-center gap-2 text-xs font-bold text-[#465260]">
+                <input
+                  type="checkbox"
+                  checked={isDefault}
+                  onChange={(event) => setIsDefault(event.target.checked)}
+                  className="h-4 w-4 accent-[#0d9488]"
+                />
+                تعيين هذا المورد كمورد افتراضي للمتغير
+              </label>
+
+              <button
+                type="submit"
+                disabled={
+                  busy ||
+                  !selectedSupplierId ||
+                  !activeSuppliers.length
+                }
+                className="w-full rounded-lg bg-[#0d9488] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {busy ? 'جارٍ الحفظ...' : 'حفظ ربط المورد'}
+              </button>
+
+              {!activeSuppliers.length && (
+                <p className="text-xs text-[#b7791f]">
+                  لا يوجد مورد نشط. أضف موردًا أو فعّل موردًا من قسم الموردين أولًا.
+                </p>
+              )}
+            </form>
+          ) : (
+            <p className="mt-4 rounded-lg bg-[#f7fafb] p-3 text-xs leading-6 text-[#64748b]">
+              بيانات تكلفة التوريد وإدارتها متاحة للمالك فقط.
+            </p>
+          )}
         </>
       )}
     </div>
