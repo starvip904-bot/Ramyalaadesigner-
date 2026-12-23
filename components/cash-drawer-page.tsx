@@ -1,6 +1,7 @@
+
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import {
   AlertCircle,
   ArrowDownCircle,
@@ -180,30 +181,104 @@ export default function CashDrawerPage({
     setMessageType(type)
   }
 
-  function refreshSnapshot(selectedBranchId: string) {
+  function refreshSnapshot(
+    selectedBranchId: string,
+    silent = false
+  ) {
     if (!selectedBranchId) return
 
     startTransition(async () => {
-      setMessage('')
-      setMessageType('')
+      if (!silent) {
+        setMessage('')
+        setMessageType('')
+      }
 
       const result = await getCashDrawerSnapshot(
         selectedBranchId
       )
 
       if (!result.ok || !result.snapshot) {
-        showMessage(
-          result.message || 'تعذر تحديث البيانات.',
-          'error'
-        )
+        if (!silent) {
+          showMessage(
+            result.message || 'تعذر تحديث البيانات.',
+            'error'
+          )
+        }
         return
       }
 
       setSnapshot(result.snapshot)
-      setOpeningBalance('')
-      setActualBalance('')
+
+      if (!silent) {
+        setOpeningBalance('')
+        setActualBalance('')
+      }
     })
   }
+
+  // تحديث الحركات تلقائيًا أثناء اليوم المفتوح.
+  useEffect(() => {
+    if (!branchId || !isOpen) return
+
+    let active = true
+    let refreshing = false
+
+    async function refreshAutomatically() {
+      if (
+        !active ||
+        refreshing ||
+        document.visibilityState !== 'visible'
+      ) {
+        return
+      }
+
+      refreshing = true
+
+      try {
+        const result = await getCashDrawerSnapshot(branchId)
+
+        if (
+          active &&
+          result.ok &&
+          result.snapshot
+        ) {
+          setSnapshot(result.snapshot)
+        }
+      } catch (error) {
+        console.error(
+          '[CashDrawer] Automatic refresh failed:',
+          error
+        )
+      } finally {
+        refreshing = false
+      }
+    }
+
+    const intervalId = window.setInterval(
+      refreshAutomatically,
+      15000
+    )
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        refreshAutomatically()
+      }
+    }
+
+    document.addEventListener(
+      'visibilitychange',
+      handleVisibilityChange
+    )
+
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+      document.removeEventListener(
+        'visibilitychange',
+        handleVisibilityChange
+      )
+    }
+  }, [branchId, isOpen])
 
   function handleBranchChange(value: string) {
     setBranchId(value)
@@ -346,6 +421,13 @@ export default function CashDrawerPage({
             تحديث البيانات
           </button>
         </div>
+
+        {isOpen && (
+          <p className="text-[11px] font-semibold text-[var(--muted)]">
+            <span className="inline-block size-2 rounded-full bg-emerald-500 ml-1" />
+            تحديث تلقائي للحركات كل 15 ثانية أثناء فتح اليوم.
+          </p>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
