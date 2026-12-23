@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useState } from 'react'
@@ -26,6 +25,7 @@ import {
   X,
   ChevronLeft,
   Boxes,
+  Wallet,
 } from 'lucide-react'
 
 const ORDER_STORAGE_KEY = 'dokkan-sidebar-group-order'
@@ -35,6 +35,7 @@ type MenuItem = {
   href: string
   icon: LucideIcon
   section?: string
+  roles?: string[]
 }
 
 type MenuGroup = {
@@ -77,6 +78,12 @@ const menuGroups: MenuGroup[] = [
   {
     title: 'التقارير والمتابعة',
     items: [
+      {
+        label: 'درج النقدية وإغلاق اليوم',
+        href: '/cash-drawer',
+        icon: Wallet,
+        roles: ['owner', 'manager'],
+      },
       { label: 'التقارير والأرباح', href: '/reports', icon: BarChart3 },
       { label: 'سجل العمليات', href: '/audit-log', icon: ClipboardList },
       { label: 'المصروفات', href: '/expenses', icon: WalletCards },
@@ -92,28 +99,44 @@ const menuGroups: MenuGroup[] = [
   },
 ]
 
-function getSavedGroupOrder(): MenuGroup[] {
+function getVisibleGroups(role: string | null): MenuGroup[] {
+  return menuGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          !item.roles || item.roles.includes(role ?? '')
+      ),
+    }))
+    .filter((group) => group.items.length > 0)
+}
+
+function getSavedGroupOrder(role: string | null): MenuGroup[] {
+  const visibleGroups = getVisibleGroups(role)
+
   try {
     const saved = localStorage.getItem(ORDER_STORAGE_KEY)
 
-    if (!saved) return menuGroups
+    if (!saved) return visibleGroups
 
     const titles = JSON.parse(saved)
 
-    if (!Array.isArray(titles)) return menuGroups
+    if (!Array.isArray(titles)) return visibleGroups
 
     const ordered = titles
       .filter((title): title is string => typeof title === 'string')
-      .map((title) => menuGroups.find((group) => group.title === title))
+      .map((title) =>
+        visibleGroups.find((group) => group.title === title)
+      )
       .filter((group): group is MenuGroup => Boolean(group))
 
-    const missing = menuGroups.filter(
+    const missing = visibleGroups.filter(
       (group) => !ordered.some((item) => item.title === group.title)
     )
 
     return [...ordered, ...missing]
   } catch {
-    return menuGroups
+    return visibleGroups
   }
 }
 
@@ -130,15 +153,21 @@ function isActivePath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`)
 }
 
-export default function MobileBottomNav() {
+export default function MobileBottomNav({
+  role,
+}: {
+  role: string | null
+}) {
   const pathname = usePathname()
 
   const [showMore, setShowMore] = useState(false)
-  const [orderedGroups, setOrderedGroups] = useState<MenuGroup[]>(menuGroups)
+  const [orderedGroups, setOrderedGroups] = useState<MenuGroup[]>(
+    () => getVisibleGroups(role)
+  )
 
   useEffect(() => {
-    setOrderedGroups(getSavedGroupOrder())
-  }, [])
+    setOrderedGroups(getSavedGroupOrder(role))
+  }, [role])
 
   useEffect(() => {
     setShowMore(false)
