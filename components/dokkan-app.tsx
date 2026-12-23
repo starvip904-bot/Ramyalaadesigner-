@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useState } from 'react'
@@ -66,6 +65,10 @@ const pageMeta: Record<string, PageMeta> = {
   expenses: {
     title: 'المصروفات',
     desc: 'متابعة مصروفات وتشغيل المتجر',
+  },
+  'cash-drawer': {
+    title: 'درج النقدية وإغلاق اليوم',
+    desc: 'متابعة حركة النقدية ومطابقة رصيد الدرج وإغلاق يوم العمل',
   },
   reports: {
     title: 'التقارير والأرباح',
@@ -251,7 +254,7 @@ export default function DokkanApp({
           )}
         </main>
 
-        <MobileBottomNav />
+        <MobileBottomNav role={user.role} />
       </div>
     </div>
   )
