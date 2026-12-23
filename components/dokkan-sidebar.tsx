@@ -1,4 +1,3 @@
-
 'use client'
 
 import Link from 'next/link'
@@ -23,6 +22,7 @@ import {
   Settings2,
   Boxes,
   CircleDollarSign,
+  Wallet,
   X,
 } from 'lucide-react'
 
@@ -31,6 +31,7 @@ type NavItem = {
   href: string
   icon: LucideIcon
   section?: string
+  roles?: string[]
 }
 
 type NavGroup = {
@@ -74,6 +75,12 @@ const navGroups: NavGroup[] = [
   {
     title: 'التقارير والمتابعة',
     items: [
+      {
+        label: 'درج النقدية وإغلاق اليوم',
+        href: '/cash-drawer',
+        icon: Wallet,
+        roles: ['owner', 'manager'],
+      },
       { label: 'التقارير والأرباح', href: '/reports', icon: BarChart3 },
       { label: 'سجل العمليات', href: '/audit-log', icon: ClipboardList },
       { label: 'المصروفات', href: '/expenses', icon: WalletCards },
@@ -94,6 +101,7 @@ type DokkanSidebarProps = {
   onClose?: () => void
   user: {
     storeName: string | null
+    role: string | null
   }
 }
 
@@ -116,6 +124,16 @@ export default function DokkanSidebar({
   user,
 }: DokkanSidebarProps) {
   const pathname = usePathname()
+
+  const visibleGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          !item.roles || item.roles.includes(user.role ?? '')
+      ),
+    }))
+    .filter((group) => group.items.length > 0)
 
   return (
     <aside
@@ -194,7 +212,7 @@ export default function DokkanSidebar({
           className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-4"
         >
           <div className="space-y-5">
-            {navGroups.map((group, groupIndex) => (
+            {visibleGroups.map((group, groupIndex) => (
               <section key={group.title}>
                 <div className="mb-2 flex items-center gap-2 px-3">
                   <span className="h-px w-3 rounded-full bg-[var(--brand)] opacity-60" />
@@ -208,7 +226,9 @@ export default function DokkanSidebar({
                   {group.items.map(({ label, href, icon: Icon, section }, itemIndex) => {
                     const active = isActivePath(pathname, href)
                     const previousSection =
-                      itemIndex > 0 ? group.items[itemIndex - 1].section : undefined
+                      itemIndex > 0
+                        ? group.items[itemIndex - 1].section
+                        : undefined
 
                     return (
                       <div key={href} className="contents">
@@ -254,7 +274,7 @@ export default function DokkanSidebar({
                   })}
                 </div>
 
-                {groupIndex < navGroups.length - 1 && (
+                {groupIndex < visibleGroups.length - 1 && (
                   <div className="mx-3 mt-4 border-b border-[var(--line)] opacity-60" />
                 )}
               </section>
