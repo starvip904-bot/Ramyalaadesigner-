@@ -1,4 +1,3 @@
-
 'use client'
 
 import {
@@ -501,9 +500,7 @@ export default function ProductInventoryPage({
         ),
       0
     )
-  }
-
-  const archiveProduct = (product: Product) => {
+  }  const archiveProduct = (product: Product) => {
     const nextStatus =
       product.status === 'active' ? 'inactive' : 'active'
 
@@ -1064,9 +1061,7 @@ export default function ProductInventoryPage({
 
   const totalSuppliers = data.suppliers.filter(
     (supplier) => supplier.status === 'active'
-  ).length
-
-  return (
+  ).length  return (
     <section dir="rtl" className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -1079,7 +1074,7 @@ export default function ProductInventoryPage({
           </p>
         </div>
 
-        {activeTab === 'products' && mode === 'products' && (
+        {activeTab === 'products' && (
           <button
             type="button"
             onClick={openCreate}
@@ -1465,9 +1460,7 @@ export default function ProductInventoryPage({
             </div>
           )}
         </div>
-      )}
-
-      {activeTab === 'history' && mode === 'inventory' && (
+      )}      {activeTab === 'history' && mode === 'inventory' && (
         <div className="overflow-x-auto rounded-2xl border border-[#e2e8f0] bg-white">
           <table className="w-full min-w-[650px] text-right text-sm">
             <thead className="bg-[#f3f7f7] text-[#475569]">
