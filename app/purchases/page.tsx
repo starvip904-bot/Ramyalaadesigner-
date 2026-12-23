@@ -66,7 +66,7 @@ export default async function PurchasesRoutePage() {
       content={
         <SupplierPurchasesHub
           initialTab="purchases"
-          suppliers={(suppliers ?? []).map((supplier) => ({
+          suppliers={(suppliers ?? []).map((supplier: (typeof suppliers)[number]) => ({
             id: supplier.id,
             name: supplier.name,
           }))}
