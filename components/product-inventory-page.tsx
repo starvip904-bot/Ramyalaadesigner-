@@ -705,7 +705,9 @@ function money(value: number | string | undefined) {
         )
       }
     })
-  }  const openStockEditor = (
+  }
+
+const openStockEditor = (
     product: Product,
     variant: Variant,
     branch: Branch
