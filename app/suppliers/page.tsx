@@ -66,6 +66,10 @@ export default async function SuppliersPage() {
       content={
         <SupplierPurchasesHub
           initialTab="suppliers"
+          suppliers={(suppliers ?? []).map((supplier) => ({
+            id: supplier.id,
+            name: supplier.name,
+          }))}
           suppliersContent={
             <SuppliersManagementPage
               storeId={storeId}
