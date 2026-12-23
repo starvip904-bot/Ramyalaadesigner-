@@ -1,4 +1,3 @@
-
 'use server'
 
 import { revalidatePath } from 'next/cache'
@@ -9,6 +8,7 @@ export type CreateExpenseInput = {
   title: string
   category: string
   amount: number
+  paymentMethod: 'cash' | 'card' | 'bank_transfer'
   notes?: string
 }
 
@@ -23,6 +23,14 @@ export async function createExpense(input: CreateExpenseInput) {
     const title = input.title.trim()
     const category = input.category.trim()
     const amount = Number(input.amount)
+    const paymentMethod = input.paymentMethod
+
+    if (!['cash', 'card', 'bank_transfer'].includes(paymentMethod)) {
+      return {
+        ok: false as const,
+        message: 'اختر طريقة دفع صحيحة',
+      }
+    }
 
     if (!input.branchId || !title || !category) {
       return {
@@ -41,13 +49,14 @@ export async function createExpense(input: CreateExpenseInput) {
     await requireRedaBranch(input.branchId)
 
     const { data, error } = await context.supabase.rpc(
-      'dokkan_record_expense',
+      'dokkan_record_expense_with_payment_method',
       {
         target_store_id: context.storeId,
         target_branch_id: input.branchId,
         expense_title: title,
         expense_category: category,
         expense_amount: amount,
+        expense_payment_method: paymentMethod,
         expense_notes: input.notes?.trim() || null,
       }
     )
