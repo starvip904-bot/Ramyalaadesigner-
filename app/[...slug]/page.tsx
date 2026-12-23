@@ -17,6 +17,7 @@ import PosPage from '@/components/pos-page'
 import EmployeesManagementPage from '@/components/employees-management-page'
 import ExpensesPage from '@/components/expenses-page'
 import ReportsPage from '@/components/reports-page'
+import CashDrawerPage from '@/components/cash-drawer-page'
 
 import { requireRedaContext } from '@/lib/reda-scope'
 import {
@@ -27,6 +28,7 @@ import {
 import { getDashboardData } from '@/lib/dashboard-repository'
 import { getEmployeesPageData } from '@/lib/employees-repository'
 import { getExpensesPageData } from '@/lib/expenses-repository'
+import { getCashDrawerPageData } from '@/lib/cash-drawer-repository'
 import { getReportsPageData } from '@/lib/reports-repository'
 import { getReturnsPageData } from '@/lib/returns-repository'
 import { getInventoryCountsPageData } from '@/lib/inventory-counts-repository'
@@ -59,6 +61,7 @@ const valid = [
   'returns',
   'customers',
   'expenses',
+  'cash-drawer',
   'reports',
   'employees',
   'audit-log',
@@ -96,6 +99,15 @@ export default async function Page({
   }
 
   const reda = await requireRedaContext()
+
+  // درج النقدية مخصص لمالك المتجر والمدير فقط.
+  // هذا الفحص يحمي المسار المباشر، بالإضافة إلى حماية Server Actions.
+  if (
+    type === 'cash-drawer' &&
+    !['owner', 'manager'].includes(reda.membership.role ?? '')
+  ) {
+    notFound()
+  }
 
   const requiredPinType = PIN_PROTECTED_SECTIONS[type]
 
@@ -142,6 +154,24 @@ export default async function Page({
       'مستخدم',
     role: reda.membership.role || null,
     storeName: reda.storeName,
+  }
+
+  if (type === 'cash-drawer') {
+    const data = await getCashDrawerPageData()
+
+    return (
+      <DokkanApp
+        type={type}
+        user={user}
+        content={
+          <CashDrawerPage
+            branches={data.branches}
+            initialBranchId={data.initialBranchId}
+            initialSnapshot={data.initialSnapshot}
+          />
+        }
+      />
+    )
   }
 
   if (type === 'suppliers' && slug[1]) {
