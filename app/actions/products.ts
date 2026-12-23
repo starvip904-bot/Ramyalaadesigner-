@@ -49,30 +49,42 @@ function validateQuantity(quantity: number) {
   return value
 }
 
-function validateVariantPrices(price: number, cost: number) {
+function validateVariantPrices(
+  price: number,
+  cost: number,
+  wholesalePrice: number = 0
+) {
   const normalizedPrice = Number(price)
   const normalizedCost = Number(cost)
+  const normalizedWholesalePrice = Number(wholesalePrice)
 
   if (
     !Number.isFinite(normalizedPrice) ||
     !Number.isFinite(normalizedCost) ||
+    !Number.isFinite(normalizedWholesalePrice) ||
     normalizedPrice < 0 ||
-    normalizedCost < 0
+    normalizedCost < 0 ||
+    normalizedWholesalePrice < 0
   ) {
-    throw new Error('راجع سعر البيع والتكلفة لكل متغير.')
+    throw new Error(
+      'راجع سعر البيع والتكلفة وسعر الجملة لكل متغير.'
+    )
   }
 
   return {
     price: normalizedPrice,
     cost: normalizedCost,
+    wholesalePrice: normalizedWholesalePrice,
   }
 }
 
 function normalizeVariant(variant: ProductVariantInput) {
-  const { price, cost } = validateVariantPrices(
-    variant.price,
-    variant.cost
-  )
+  const { price, cost, wholesalePrice } =
+    validateVariantPrices(
+      variant.price,
+      variant.cost,
+      variant.wholesalePrice
+    )
 
   return {
     sku: variant.sku.trim() || generateVariantSku(),
@@ -81,6 +93,7 @@ function normalizeVariant(variant: ProductVariantInput) {
     color: variant.color?.trim() || null,
     price,
     cost,
+    wholesale_price: wholesalePrice,
   }
 }
 
@@ -88,6 +101,7 @@ function revalidateProductPaths() {
   revalidatePath('/products')
   revalidatePath('/inventory')
   revalidatePath('/suppliers')
+  revalidatePath('/purchases')
 }
 
 export async function createProductAction(input: {
@@ -145,6 +159,7 @@ export type ProductVariantInput = {
   color?: string
   price: number
   cost: number
+  wholesalePrice?: number
 }
 
 export type ProductVariantWithQuantityInput =
@@ -238,7 +253,7 @@ export async function createProductWithStockAction(input: {
   })
 
   const { data, error } = await context.supabase.rpc(
-    'dokkan_create_product_with_stock',
+    'dokkan_create_product_with_stock_with_wholesale',
     {
       p_store_id: context.storeId,
       p_branch_id: input.branchId,
@@ -269,13 +284,16 @@ export async function updateProductVariantAction(
 ) {
   const context = await requireRedaContext()
   const pinTokenHash = await requireStorePinSession(context, 'inventory')
-  const { price, cost } = validateVariantPrices(
-    input.price,
-    input.cost
-  )
+
+  const { price, cost, wholesalePrice } =
+    validateVariantPrices(
+      input.price,
+      input.cost,
+      input.wholesalePrice
+    )
 
   const { error } = await context.supabase.rpc(
-    'dokkan_update_product_variant',
+    'dokkan_update_product_variant_with_wholesale',
     {
       target_variant_id: input.id,
       variant_sku: input.sku.trim() || generateVariantSku(),
@@ -284,6 +302,7 @@ export async function updateProductVariantAction(
       variant_color: input.color?.trim() || null,
       variant_price: price,
       variant_cost: cost,
+      variant_wholesale_price: wholesalePrice,
       p_pin_token_hash: pinTokenHash,
     }
   )
@@ -379,11 +398,13 @@ export async function saveProductWithVariantsAction(input: {
       size: normalized.size,
       color: normalized.color,
       price: normalized.price,
+      cost: normalized.cost,
+      wholesale_price: normalized.wholesale_price,
     }
   })
 
   const { error } = await context.supabase.rpc(
-    'dokkan_save_product_with_variants',
+    'dokkan_save_product_with_variants_with_wholesale',
     {
       p_product_id: input.id,
       p_product_name: input.name.trim(),
