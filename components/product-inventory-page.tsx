@@ -40,6 +40,7 @@ type Variant = {
   color: string | null
   price: number
   cost?: number | string
+  wholesale_price?: number | string
 }
 
 type Supplier = {
@@ -106,6 +107,7 @@ type VariantDraft = {
   color: string
   price: number
   cost: number
+  wholesalePrice: number
 }
 
 type ProductForm = {
@@ -135,6 +137,7 @@ const emptyVariant = (): VariantDraft => ({
   color: '',
   price: 0,
   cost: 0,
+  wholesalePrice: 0,
 })
 
 const movementLabels: Record<string, string> = {
@@ -403,9 +406,7 @@ function money(value: number | string | undefined) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })} ج.م`
-}
-
-export default function ProductInventoryPage({
+}export default function ProductInventoryPage({
   mode,
   initialData,
   storeIds,
@@ -500,7 +501,9 @@ export default function ProductInventoryPage({
         ),
       0
     )
-  }  const archiveProduct = (product: Product) => {
+  }
+
+  const archiveProduct = (product: Product) => {
     const nextStatus =
       product.status === 'active' ? 'inactive' : 'active'
 
@@ -534,6 +537,7 @@ export default function ProductInventoryPage({
             color: variant.color || '',
             price: Number(variant.price || 0),
             cost: Number(variant.cost || 0),
+            wholesalePrice: Number(variant.wholesale_price || 0),
           })),
         })
 
@@ -612,6 +616,7 @@ export default function ProductInventoryPage({
         color: variant.color || '',
         price: Number(variant.price || 0),
         cost: Number(variant.cost || 0),
+        wholesalePrice: Number(variant.wholesale_price || 0),
       }))
     )
 
@@ -647,10 +652,12 @@ export default function ProductInventoryPage({
           variants.some(
             (variant) =>
               !Number.isFinite(Number(variant.price)) ||
-              Number(variant.price) < 0
+              Number(variant.price) < 0 ||
+              !Number.isFinite(Number(variant.wholesalePrice)) ||
+              Number(variant.wholesalePrice) < 0
           )
         ) {
-          throw new Error('تأكد من إدخال سعر بيع صحيح لكل متغير.')
+          throw new Error('تأكد من إدخال سعر بيع وسعر جملة صحيحين لكل متغير.')
         }
 
         if (editing) {
@@ -698,9 +705,7 @@ export default function ProductInventoryPage({
         )
       }
     })
-  }
-
-  const openStockEditor = (
+  }  const openStockEditor = (
     product: Product,
     variant: Variant,
     branch: Branch
@@ -920,6 +925,10 @@ export default function ProductInventoryPage({
                   <span>{variant.sku}</span>
                   <span>{money(salePrice)}</span>
                 </div>
+
+                <p className="mt-1 text-xs font-semibold text-[#0d9488]">
+                  سعر الجملة: {money(variant.wholesale_price || 0)}
+                </p>
 
                 <p className="mt-1 text-xs text-[#64748b]">
                   {variant.size || 'مقاس عام'} · {variant.color || 'لون عام'}
@@ -1245,6 +1254,7 @@ export default function ProductInventoryPage({
                 <th className="p-3">المورد الأساسي</th>
                 <th className="p-3">المخزون</th>
                 <th className="p-3">سعر البيع</th>
+                <th className="p-3">سعر الجملة</th>
                 {canViewCost && (
                   <th className="p-3">متوسط التكلفة</th>
                 )}
@@ -1259,11 +1269,16 @@ export default function ProductInventoryPage({
                 const prices = product.dokkan_product_variants.map(
                   (variant) => Number(variant.price || 0)
                 )
+                const wholesalePrices = product.dokkan_product_variants.map(
+                  (variant) => Number(variant.wholesale_price || 0)
+                )
                 const costs = product.dokkan_product_variants.map(
                   (variant) => Number(variant.cost || 0)
                 )
                 const minPrice = prices.length ? Math.min(...prices) : 0
                 const maxPrice = prices.length ? Math.max(...prices) : 0
+                const minWholesalePrice = wholesalePrices.length ? Math.min(...wholesalePrices) : 0
+                const maxWholesalePrice = wholesalePrices.length ? Math.max(...wholesalePrices) : 0
                 const minCost = costs.length ? Math.min(...costs) : 0
                 const maxCost = costs.length ? Math.max(...costs) : 0
 
@@ -1353,6 +1368,12 @@ export default function ProductInventoryPage({
                         : `${money(minPrice)} - ${money(maxPrice)}`}
                     </td>
 
+                    <td className="p-3 font-bold text-[#172b3a]">
+                      {minWholesalePrice === maxWholesalePrice
+                        ? money(minWholesalePrice)
+                        : `${money(minWholesalePrice)} - ${money(maxWholesalePrice)}`}
+                    </td>
+
                     {canViewCost && (
                       <td className="p-3 font-bold text-[#172b3a]">
                         {minCost === maxCost
@@ -1408,9 +1429,7 @@ export default function ProductInventoryPage({
                 )
               })}
             </tbody>
-          </table>
-
-          {!products.length && (
+          </table>          {!products.length && (
             <div className="p-10 text-center">
               <Package
                 size={36}
@@ -1460,7 +1479,9 @@ export default function ProductInventoryPage({
             </div>
           )}
         </div>
-      )}      {activeTab === 'history' && mode === 'inventory' && (
+      )}
+
+      {activeTab === 'history' && mode === 'inventory' && (
         <div className="overflow-x-auto rounded-2xl border border-[#e2e8f0] bg-white">
           <table className="w-full min-w-[650px] text-right text-sm">
             <thead className="bg-[#f3f7f7] text-[#475569]">
@@ -1726,6 +1747,20 @@ export default function ProductInventoryPage({
                     onChange={(event) =>
                       updateVariant(index, {
                         color: event.target.value,
+                      })
+                    }
+                  />
+
+                  <Field
+                    label="سعر الجملة بالجنيه"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={variant.wholesalePrice}
+                    onChange={(event) =>
+                      updateVariant(index, {
+                        wholesalePrice: Number(event.target.value),
                       })
                     }
                   />
