@@ -15,7 +15,6 @@ export default async function PurchasesRoutePage() {
   const context = await requireRedaContext()
   const storeId = context.storeId
 
-
   const user = {
     displayName:
       context.membership.display_name ||
@@ -67,6 +66,10 @@ export default async function PurchasesRoutePage() {
       content={
         <SupplierPurchasesHub
           initialTab="purchases"
+          suppliers={(suppliers ?? []).map((supplier) => ({
+            id: supplier.id,
+            name: supplier.name,
+          }))}
           suppliersContent={
             <SuppliersManagementPage
               storeId={storeId}
