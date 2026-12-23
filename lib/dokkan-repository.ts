@@ -159,8 +159,8 @@ export async function listDokkanProducts(storeId: string) {
 
   const variantsSelect =
     context.membership.role === 'owner'
-      ? 'id, sku, barcode, size, color, price, cost'
-      : 'id, sku, barcode, size, color, price'
+      ? 'id, sku, barcode, size, color, price, cost, wholesale_price'
+      : 'id, sku, barcode, size, color, price, wholesale_price'
 
   const { data, error } = await supabase
     .from('dokkan_products')
@@ -189,8 +189,8 @@ export async function listDokkanProductInventory(storeId: string) {
 
   const variantsSelect =
     context.membership.role === 'owner'
-      ? 'id, sku, barcode, size, color, price, cost'
-      : 'id, sku, barcode, size, color, price'
+      ? 'id, sku, barcode, size, color, price, cost, wholesale_price'
+      : 'id, sku, barcode, size, color, price, wholesale_price'
 
   const [
     { data: products, error: productsError },
@@ -278,7 +278,9 @@ export async function listDokkanProductInventory(storeId: string) {
     suppliers: suppliers ?? [],
     branchStock,
   }
-}export async function listDokkanPosCatalog(storeId: string) {
+}
+
+export async function listDokkanPosCatalog(storeId: string) {
   const { context, supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
@@ -427,9 +429,7 @@ export async function listDokkanCustomers(
   if (error) throw new Error('Unable to load customers')
 
   return data ?? []
-}
-
-export async function listDokkanSuppliers(
+}export async function listDokkanSuppliers(
   storeId: string,
   search?: string
 ) {
@@ -457,7 +457,9 @@ export async function listDokkanSuppliers(
   if (error) throw new Error('Unable to load suppliers')
 
   return data ?? []
-}export async function getDokkanStoreSettings(storeId: string) {
+}
+
+export async function getDokkanStoreSettings(storeId: string) {
   const { supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
