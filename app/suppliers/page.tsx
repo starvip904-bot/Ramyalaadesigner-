@@ -1,14 +1,19 @@
-
 import DokkanApp from '@/components/dokkan-app'
+import SupplierPurchasesHub from '@/components/supplier-purchases-hub'
 import SuppliersManagementPage from '@/components/suppliers-management-page'
+import PurchasesPage from '@/components/purchases-page'
+import StoreSectionPinPrompt from '@/components/store-section-pin-prompt'
 import { requireRedaContext } from '@/lib/reda-scope'
-import { listDokkanSuppliers } from '@/lib/dokkan-repository'
+import { requireStorePinSession } from '@/lib/store-section-pin'
+import {
+  listDokkanSuppliers,
+  listDokkanPurchases,
+  listDokkanPurchaseCatalog,
+} from '@/lib/dokkan-repository'
 
 export default async function SuppliersPage() {
   const context = await requireRedaContext()
   const storeId = context.storeId
-
-  const suppliers = await listDokkanSuppliers(storeId)
 
   const user = {
     displayName:
@@ -20,14 +25,64 @@ export default async function SuppliersPage() {
     storeName: context.storeName,
   }
 
+  let suppliers: Awaited<ReturnType<typeof listDokkanSuppliers>> = []
+  let purchases: Awaited<ReturnType<typeof listDokkanPurchases>> = []
+  let catalog: Awaited<ReturnType<typeof listDokkanPurchaseCatalog>> | null = null
+  let catalogNeedsPin = false
+
+  try {
+    await requireStorePinSession(context, 'owner')
+    ;[suppliers, purchases] = await Promise.all([
+      listDokkanSuppliers(storeId),
+      listDokkanPurchases(storeId),
+    ])
+  } catch (error) {
+    if (error instanceof Error && error.message === 'STORE_PIN_REQUIRED') {
+      return (
+        <DokkanApp
+          type="suppliers"
+          user={user}
+          content={<StoreSectionPinPrompt pinType="owner" />}
+        />
+      )
+    }
+    throw error
+  }
+
+  try {
+    catalog = await listDokkanPurchaseCatalog(storeId)
+  } catch (error) {
+    if (error instanceof Error && error.message === 'STORE_PIN_REQUIRED') {
+      catalogNeedsPin = true
+    } else {
+      throw error
+    }
+  }
+
   return (
     <DokkanApp
       type="suppliers"
       user={user}
       content={
-        <SuppliersManagementPage
-          storeId={storeId}
-          initialSuppliers={suppliers}
+        <SupplierPurchasesHub
+          initialTab="suppliers"
+          suppliersContent={
+            <SuppliersManagementPage
+              storeId={storeId}
+              initialSuppliers={suppliers}
+            />
+          }
+          purchasesContent={
+            catalogNeedsPin || !catalog ? (
+              <StoreSectionPinPrompt pinType="inventory" />
+            ) : (
+              <PurchasesPage
+                storeId={storeId}
+                initialPurchases={purchases}
+                catalog={catalog}
+              />
+            )
+          }
         />
       }
     />
