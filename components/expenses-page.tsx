@@ -1,4 +1,3 @@
-
 'use client'
 
 import {
@@ -28,6 +27,14 @@ import {
 
 import { createExpense } from '@/app/actions/expenses'
 
+type PaymentMethod = 'cash' | 'card' | 'bank_transfer'
+
+const paymentMethodLabels: Record<PaymentMethod, string> = {
+  cash: 'نقدي',
+  card: 'بطاقة',
+  bank_transfer: 'تحويل بنكي',
+}
+
 type Branch = {
   id: string
   name: string
@@ -40,6 +47,7 @@ type Expense = {
   title: string
   category: string
   amount: number
+  payment_method: PaymentMethod
   notes: string | null
   created_at: string
 }
@@ -157,6 +165,7 @@ export default function ExpensesPage({
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState('تشغيل')
   const [amount, setAmount] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [notes, setNotes] = useState('')
 
   // البحث والتصفية
@@ -295,6 +304,7 @@ export default function ExpensesPage({
     setAmount('')
     setNotes('')
     setCategory('تشغيل')
+    setPaymentMethod('cash')
     setBranchId(branches[0]?.id ?? '')
   }
 
@@ -333,6 +343,7 @@ export default function ExpensesPage({
           title: trimmedTitle,
           category,
           amount: numericAmount,
+          paymentMethod,
           notes: trimmedNotes,
         })
 
@@ -523,6 +534,20 @@ export default function ExpensesPage({
                     {item}
                   </option>
                 ))}
+              </select>
+            </Field>
+
+            <Field label="طريقة الدفع">
+              <select
+                value={paymentMethod}
+                onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
+                required
+                disabled={isPending}
+                className="dokkan-input"
+              >
+                <option value="cash">نقدي</option>
+                <option value="card">بطاقة</option>
+                <option value="bank_transfer">تحويل بنكي</option>
               </select>
             </Field>
 
@@ -781,6 +806,10 @@ export default function ExpensesPage({
                   )}
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3 text-xs text-[var(--muted)]">
+                    <span className="font-bold text-[var(--foreground)]">
+                      طريقة الدفع: {paymentMethodLabels[expense.payment_method] ?? 'غير محددة'}
+                    </span>
+
                     <span className="inline-flex items-center gap-1.5">
                       <Building2 size={14} />
                       {expense.branchName}
@@ -803,6 +832,7 @@ export default function ExpensesPage({
                     <th className="p-4 font-bold">المصروف</th>
                     <th className="p-4 font-bold">التصنيف</th>
                     <th className="p-4 font-bold">الفرع</th>
+                    <th className="p-4 font-bold">طريقة الدفع</th>
                     <th className="p-4 font-bold">التاريخ</th>
                     <th className="p-4 font-bold">المبلغ</th>
                   </tr>
@@ -835,6 +865,10 @@ export default function ExpensesPage({
 
                       <td className="p-4 text-[var(--muted-strong)]">
                         {expense.branchName}
+                      </td>
+
+                      <td className="whitespace-nowrap p-4 text-[var(--muted)]">
+                        {paymentMethodLabels[expense.payment_method] ?? 'غير محددة'}
                       </td>
 
                       <td className="whitespace-nowrap p-4 text-[var(--muted)]">
