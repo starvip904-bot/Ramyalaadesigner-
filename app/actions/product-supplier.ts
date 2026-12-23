@@ -17,6 +17,7 @@ type VariantInput = {
   color?: string
   price: number
   cost: number
+  wholesalePrice?: number
 }
 
 function generateSku() {
@@ -77,14 +78,23 @@ export async function saveProductWithSupplierAndVariantsAction(input: {
   const variants = input.variants.map((variant) => {
     const price = Number(variant.price)
     const cost = Number(variant.cost)
+    const wholesalePrice =
+      variant.wholesalePrice === undefined ||
+      variant.wholesalePrice === null
+        ? 0
+        : Number(variant.wholesalePrice)
 
     if (
       !Number.isFinite(price) ||
       !Number.isFinite(cost) ||
+      !Number.isFinite(wholesalePrice) ||
       price < 0 ||
-      cost < 0
+      cost < 0 ||
+      wholesalePrice < 0
     ) {
-      throw new Error('راجع سعر البيع والتكلفة لكل متغير.')
+      throw new Error(
+        'راجع سعر البيع والتكلفة وسعر الجملة لكل متغير.'
+      )
     }
 
     return {
@@ -94,11 +104,13 @@ export async function saveProductWithSupplierAndVariantsAction(input: {
       size: variant.size?.trim() || '',
       color: variant.color?.trim() || '',
       price,
+      cost,
+      wholesale_price: wholesalePrice,
     }
   })
 
   const { error } = await context.supabase.rpc(
-    'dokkan_save_product_with_supplier_and_variants',
+    'dokkan_save_product_with_supplier_and_variants_with_wholesale',
     {
       p_product_id: input.id,
       p_product_name: input.name.trim(),
