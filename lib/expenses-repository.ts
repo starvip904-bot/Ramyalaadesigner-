@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
@@ -55,6 +54,7 @@ export async function getExpensesPageData() {
           title,
           category,
           amount,
+          payment_method,
           notes,
           created_by,
           created_at
