@@ -54,6 +54,24 @@ type Expense = {
   created_at: string
 }
 
+type CashClosing = {
+  id: string
+  branch_id: string
+  business_date: string
+  opening_balance: number | string
+  cash_sales: number | string
+  cash_returns: number | string
+  exchange_collected: number | string
+  exchange_refunded: number | string
+  supplier_payments: number | string
+  cash_expenses: number | string
+  expected_balance: number | string | null
+  actual_balance: number | string | null
+  difference: number | string | null
+  status: string
+  closed_at: string | null
+}
+
 type Props = {
   branches: Branch[]
   sales: Sale[]
@@ -61,6 +79,7 @@ type Props = {
   returns: SaleReturn[]
   returnItems: ReturnItem[]
   expenses: Expense[]
+  cashClosings: CashClosing[]
 }
 
 const number = (value: number | string | null | undefined) =>
@@ -99,6 +118,16 @@ function inDateRange(
   return true
 }
 
+function displayDate(value: string) {
+  if (!value) return '—'
+
+  const parts = value.split('-')
+
+  if (parts.length !== 3) return value
+
+  return `${parts[2]}/${parts[1]}/${parts[0]}`
+}
+
 function Metric({
   label,
   value,
@@ -128,6 +157,7 @@ export default function ReportsPage({
   returns,
   returnItems,
   expenses,
+  cashClosings,
 }: Props) {
   const [branchId, setBranchId] = useState('all')
   const [from, setFrom] = useState('')
@@ -271,6 +301,73 @@ export default function ReportsPage({
     to,
   ])
 
+  const filteredCashClosings = useMemo(() => {
+    return cashClosings.filter((closing) => {
+      if (closing.status !== 'closed') return false
+
+      if (
+        branchId !== 'all' &&
+        closing.branch_id !== branchId
+      ) {
+        return false
+      }
+
+      if (from && closing.business_date < from) return false
+      if (to && closing.business_date > to) return false
+
+      return true
+    })
+  }, [cashClosings, branchId, from, to])
+
+  const cashClosingSummary = useMemo(() => {
+    return filteredCashClosings.reduce(
+      (summary, closing) => ({
+        openingBalance:
+          summary.openingBalance + number(closing.opening_balance),
+        cashSales:
+          summary.cashSales + number(closing.cash_sales),
+        cashReturns:
+          summary.cashReturns + number(closing.cash_returns),
+        exchangeCollected:
+          summary.exchangeCollected +
+          number(closing.exchange_collected),
+        exchangeRefunded:
+          summary.exchangeRefunded +
+          number(closing.exchange_refunded),
+        supplierPayments:
+          summary.supplierPayments +
+          number(closing.supplier_payments),
+        cashExpenses:
+          summary.cashExpenses + number(closing.cash_expenses),
+        expectedBalance:
+          summary.expectedBalance +
+          number(closing.expected_balance),
+        actualBalance:
+          summary.actualBalance +
+          number(closing.actual_balance),
+        difference:
+          summary.difference + number(closing.difference),
+      }),
+      {
+        openingBalance: 0,
+        cashSales: 0,
+        cashReturns: 0,
+        exchangeCollected: 0,
+        exchangeRefunded: 0,
+        supplierPayments: 0,
+        cashExpenses: 0,
+        expectedBalance: 0,
+        actualBalance: 0,
+        difference: 0,
+      }
+    )
+  }, [filteredCashClosings])
+
+  const branchNameById = useMemo(
+    () => new Map(branches.map((branch) => [branch.id, branch.name])),
+    [branches]
+  )
+
   return (
     <div className="space-y-6" dir="rtl">
       <header>
@@ -405,6 +502,185 @@ export default function ReportsPage({
           تتوفر التكلفة التاريخية لجميع بنود البيع والمرتجعات في الفترة المحددة.
         </section>
       )}
+
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">
+              حركة النقدية وإغلاقات الأيام
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              تفاصيل الأرصدة والحركات النقدية المسجلة عند إغلاق كل يوم.
+            </p>
+          </div>
+
+          <span className="rounded-xl bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700">
+            {filteredCashClosings.length.toLocaleString('ar-EG')} يوم مغلق
+          </span>
+        </div>
+
+        {filteredCashClosings.length > 0 ? (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <Metric
+                label="إجمالي المبيعات النقدية"
+                value={money(cashClosingSummary.cashSales)}
+              />
+              <Metric
+                label="إجمالي المصروفات النقدية"
+                value={money(cashClosingSummary.cashExpenses)}
+              />
+              <Metric
+                label="إجمالي مدفوعات الموردين"
+                value={money(cashClosingSummary.supplierPayments)}
+              />
+              <Metric
+                label="إجمالي الأرصدة المتوقعة"
+                value={money(cashClosingSummary.expectedBalance)}
+              />
+              <Metric
+                label="إجمالي الأرصدة الفعلية"
+                value={money(cashClosingSummary.actualBalance)}
+              />
+              <Metric
+                label="صافي فروق الإغلاق"
+                value={money(cashClosingSummary.difference)}
+                description="مجموع الفروق المسجلة في الأيام المحددة"
+              />
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="min-w-[1450px] w-full text-right text-sm">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      التاريخ
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      الفرع
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      الرصيد الافتتاحي
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      المبيعات النقدية
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      المرتجعات النقدية
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      تحصيل الاستبدال
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      رد الاستبدال
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      مدفوعات الموردين
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      المصروفات النقدية
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      الرصيد المتوقع
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      الرصيد الفعلي
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 font-bold">
+                      الفرق
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100">
+                  {filteredCashClosings.map((closing) => {
+                    const difference = number(closing.difference)
+
+                    return (
+                      <tr
+                        key={closing.id}
+                        className="hover:bg-slate-50"
+                      >
+                        <td className="whitespace-nowrap px-3 py-3 font-semibold text-slate-800">
+                          {displayDate(closing.business_date)}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 text-slate-700">
+                          {branchNameById.get(closing.branch_id) ?? '—'}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 tabular-nums">
+                          {money(number(closing.opening_balance))}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 tabular-nums">
+                          {money(number(closing.cash_sales))}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 tabular-nums">
+                          {money(number(closing.cash_returns))}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 tabular-nums">
+                          {money(number(closing.exchange_collected))}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 tabular-nums">
+                          {money(number(closing.exchange_refunded))}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 tabular-nums">
+                          {money(number(closing.supplier_payments))}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 tabular-nums">
+                          {money(number(closing.cash_expenses))}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 font-semibold tabular-nums">
+                          {money(number(closing.expected_balance))}
+                        </td>
+
+                        <td className="whitespace-nowrap px-3 py-3 font-semibold tabular-nums">
+                          {money(number(closing.actual_balance))}
+                        </td>
+
+                        <td
+                          className={`whitespace-nowrap px-3 py-3 font-extrabold tabular-nums ${
+                            difference === 0
+                              ? 'text-emerald-700'
+                              : difference > 0
+                                ? 'text-blue-700'
+                                : 'text-red-700'
+                          }`}
+                        >
+                          {difference > 0 ? '+' : ''}
+                          {money(difference)}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="text-xs leading-6 text-slate-500">
+              ملاحظة: فروق الإغلاق تعرض كما سُجلت وقت إغلاق اليوم.
+              القيم المجمعة في الملخص هي مجموع الأيام الظاهرة بعد تطبيق
+              فلاتر الفرع والتاريخ، وليست رصيد درج نقدية حاليًا.
+            </p>
+          </>
+        ) : (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
+            <p className="font-bold text-slate-700">
+              لا توجد أيام مغلقة في الفترة المحددة
+            </p>
+            <p className="mt-2 text-sm text-slate-500">
+              جرّب تغيير الفرع أو نطاق التاريخ لعرض إغلاقات أخرى.
+            </p>
+          </div>
+        )}
+      </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="font-extrabold text-slate-900">
