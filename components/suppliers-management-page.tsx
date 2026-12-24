@@ -9,6 +9,7 @@ import {
   createSupplier,
   updateSupplier,
 } from '@/app/actions/phase1'
+import { verifyStorePinAction } from '@/app/actions/store-section-pin'
 
 type Supplier = {
   id: string
@@ -23,6 +24,28 @@ type Supplier = {
 }
 
 type SupplierFilter = 'all' | 'active' | 'inactive'
+
+type SupplierInput = {
+  name: string
+  phone: string
+  address: string
+  notes: string
+}
+
+type PendingSupplierAction =
+  | {
+      type: 'create'
+      input: SupplierInput
+    }
+  | {
+      type: 'update'
+      id: string
+      input: SupplierInput
+    }
+  | {
+      type: 'archive'
+      supplier: Supplier
+    }
 
 function SupplierStat({
   title,
@@ -64,6 +87,10 @@ export default function SuppliersManagementPage({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [showInventoryPin, setShowInventoryPin] = useState(false)
+  const [inventoryPin, setInventoryPin] = useState('')
+  const [pendingAction, setPendingAction] =
+    useState<PendingSupplierAction | null>(null)
 
   const activeCount = rows.filter(
     (supplier) => supplier.status === 'active'
@@ -98,6 +125,8 @@ export default function SuppliersManagementPage({
   function openCreateForm() {
     setError('')
     setSuccess('')
+    setShowInventoryPin(false)
+    setPendingAction(null)
     setEditing({
       id: '',
       name: '',
@@ -112,7 +141,93 @@ export default function SuppliersManagementPage({
   function openEditForm(supplier: Supplier) {
     setError('')
     setSuccess('')
+    setShowInventoryPin(false)
+    setPendingAction(null)
     setEditing({ ...supplier })
+  }
+
+  async function executeSupplierAction(
+    action: PendingSupplierAction
+  ) {
+    if (busy) return
+
+    setBusy(true)
+    setError('')
+    setSuccess('')
+
+    try {
+      if (action.type === 'create') {
+        const id = await createSupplier({
+          storeId,
+          ...action.input,
+        })
+
+        setRows((current) => [
+          {
+            id,
+            ...action.input,
+            category: null,
+            balance: 0,
+            status: 'active',
+          },
+          ...current,
+        ])
+
+        setSuccess('تم إضافة المورد بنجاح')
+        setEditing(null)
+      } else if (action.type === 'update') {
+        await updateSupplier({
+          id: action.id,
+          ...action.input,
+        })
+
+        setRows((current) =>
+          current.map((supplier) =>
+            supplier.id === action.id
+              ? { ...supplier, ...action.input }
+              : supplier
+          )
+        )
+
+        setSuccess('تم تحديث بيانات المورد بنجاح')
+        setEditing(null)
+      } else {
+        await archiveSupplier(action.supplier.id)
+
+        setRows((current) =>
+          current.map((row) =>
+            row.id === action.supplier.id
+              ? { ...row, status: 'inactive' }
+              : row
+          )
+        )
+
+        setSuccess('تمت أرشفة المورد مع الاحتفاظ بسجلاته')
+      }
+
+      setPendingAction(null)
+      setShowInventoryPin(false)
+      setInventoryPin('')
+      router.refresh()
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message === 'STORE_PIN_REQUIRED'
+      ) {
+        setPendingAction(action)
+        setShowInventoryPin(true)
+        setInventoryPin('')
+        setError('')
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'تعذر تنفيذ العملية. حاول مرة أخرى.'
+        )
+      }
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -122,7 +237,7 @@ export default function SuppliersManagementPage({
 
     const form = new FormData(event.currentTarget)
 
-    const input = {
+    const input: SupplierInput = {
       name: String(form.get('name') ?? '').trim(),
       phone: String(form.get('phone') ?? '').trim(),
       address: String(form.get('address') ?? '').trim(),
@@ -134,54 +249,57 @@ export default function SuppliersManagementPage({
       return
     }
 
+    const action: PendingSupplierAction = editing.id
+      ? {
+          type: 'update',
+          id: editing.id,
+          input,
+        }
+      : {
+          type: 'create',
+          input,
+        }
+
+    await executeSupplierAction(action)
+  }
+
+  async function handleInventoryPinSubmit(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault()
+
+    if (busy || !pendingAction) return
+
+    if (!/^\d{4,8}$/.test(inventoryPin)) {
+      setError('أدخل PIN المخزون المكوّن من 4 إلى 8 أرقام.')
+      return
+    }
+
     setBusy(true)
     setError('')
-    setSuccess('')
 
     try {
-      if (editing.id) {
-        await updateSupplier({
-          id: editing.id,
-          ...input,
-        })
+      const result = await verifyStorePinAction(
+        inventoryPin,
+        'inventory'
+      )
 
-        setRows((current) =>
-          current.map((supplier) =>
-            supplier.id === editing.id
-              ? { ...supplier, ...input }
-              : supplier
-          )
-        )
-
-        setSuccess('تم تحديث بيانات المورد بنجاح')
-      } else {
-        const id = await createSupplier({
-          storeId,
-          ...input,
-        })
-
-        setRows((current) => [
-          {
-            id,
-            ...input,
-            category: null,
-            balance: 0,
-            status: 'active',
-          },
-          ...current,
-        ])
-
-        setSuccess('تم إضافة المورد بنجاح')
+      if (!result.success) {
+        setError(result.message || 'رمز PIN غير صحيح.')
+        setInventoryPin('')
+        return
       }
 
-      setEditing(null)
-      router.refresh()
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'تعذر حفظ بيانات المورد'
-      )
+      const actionToRetry = pendingAction
+
+      setInventoryPin('')
+      setShowInventoryPin(false)
+      setPendingAction(null)
+
+      await executeSupplierAction(actionToRetry)
+    } catch {
+      setError('تعذر التحقق من PIN المخزون. حاول مرة أخرى.')
+      setInventoryPin('')
     } finally {
       setBusy(false)
     }
@@ -196,32 +314,19 @@ export default function SuppliersManagementPage({
 
     if (!confirmed) return
 
-    setBusy(true)
+    await executeSupplierAction({
+      type: 'archive',
+      supplier,
+    })
+  }
+
+  function closeInventoryPinPrompt() {
+    if (busy) return
+
+    setShowInventoryPin(false)
+    setInventoryPin('')
+    setPendingAction(null)
     setError('')
-    setSuccess('')
-
-    try {
-      await archiveSupplier(supplier.id)
-
-      setRows((current) =>
-        current.map((row) =>
-          row.id === supplier.id
-            ? { ...row, status: 'inactive' }
-            : row
-        )
-      )
-
-      setSuccess('تمت أرشفة المورد مع الاحتفاظ بسجلاته')
-      router.refresh()
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'تعذرت أرشفة المورد'
-      )
-    } finally {
-      setBusy(false)
-    }
   }
 
   return (
@@ -410,7 +515,7 @@ export default function SuppliersManagementPage({
       </section>
 
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+        <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
           <form
             key={editing.id || 'new-supplier'}
             onSubmit={submit}
@@ -489,7 +594,82 @@ export default function SuppliersManagementPage({
                 onClick={() => {
                   setEditing(null)
                   setError('')
+                  setShowInventoryPin(false)
+                  setPendingAction(null)
                 }}
+                className="rounded-xl border border-[var(--line)] px-5 py-3 font-bold text-[var(--foreground)] disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showInventoryPin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={handleInventoryPinSubmit}
+            className="w-full max-w-md space-y-5 rounded-3xl border border-[var(--line)] bg-[var(--card)] p-6 shadow-2xl"
+            dir="rtl"
+          >
+            <div className="text-center">
+              <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-[var(--brand-soft)] text-[var(--brand)]">
+                <span className="text-2xl">🔒</span>
+              </div>
+              <h3 className="mt-4 text-xl font-extrabold text-[var(--foreground)]">
+                تأكيد PIN المخزون
+              </h3>
+              <p className="mt-2 text-sm leading-7 text-[var(--muted)]">
+                هذه العملية تحتاج رمز حماية المخزون. أدخل الرمز لاستكمال العملية دون فقدان البيانات التي أدخلتها.
+              </p>
+            </div>
+
+            <label className="block">
+              <span className="mb-2 block text-sm font-bold text-[var(--foreground)]">
+                PIN المخزون
+              </span>
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={8}
+                autoFocus
+                value={inventoryPin}
+                onChange={(event) => {
+                  setInventoryPin(
+                    event.target.value.replace(/\D/g, '').slice(0, 8)
+                  )
+                  setError('')
+                }}
+                placeholder="أدخل PIN المخزون"
+                disabled={busy}
+                className="w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-4 text-center text-xl font-bold tracking-[0.5em] text-[var(--foreground)] outline-none focus:border-[var(--brand)] disabled:opacity-60"
+              />
+            </label>
+
+            {error && (
+              <p
+                role="alert"
+                className="rounded-xl bg-red-50 px-3 py-3 text-center text-sm font-bold text-red-700"
+              >
+                {error}
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={busy || inventoryPin.length < 4}
+                className="flex-1 rounded-xl bg-[var(--brand)] px-5 py-3 font-bold text-white disabled:opacity-50"
+              >
+                {busy ? 'جارٍ التحقق...' : 'تحقق واستكمل العملية'}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={closeInventoryPinPrompt}
                 className="rounded-xl border border-[var(--line)] px-5 py-3 font-bold text-[var(--foreground)] disabled:opacity-50"
               >
                 إلغاء
