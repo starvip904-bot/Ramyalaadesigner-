@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
   archiveSupplier,
-  createSupplier,
+  createSupplierWithPinResult,
   updateSupplier,
 } from '@/app/actions/phase1'
 import { verifyStorePinAction } from '@/app/actions/store-section-pin'
@@ -158,7 +158,7 @@ export default function SuppliersManagementPage({
 
     try {
       if (action.type === 'create') {
-        const result = await createSupplier({
+        const result = await createSupplierWithPinResult({
           storeId,
           ...action.input,
         })
