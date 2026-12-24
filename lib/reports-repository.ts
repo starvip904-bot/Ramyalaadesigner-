@@ -59,57 +59,91 @@ export async function getReportsPageData() {
   const supabase = context.supabase
   const storeId = context.storeId
 
-  const [branches, sales, returns, expenses] =
-    await Promise.all([
-      fetchAllPages((from, to) =>
-        supabase
-          .from('dokkan_branches')
-          .select('id, name, status')
-          .eq('store_id', storeId)
-          .order('name', { ascending: true })
-          .order('id', { ascending: true })
-          .range(from, to)
-      ),
+  const [
+    branches,
+    sales,
+    returns,
+    expenses,
+    cashClosings,
+  ] = await Promise.all([
+    fetchAllPages((from, to) =>
+      supabase
+        .from('dokkan_branches')
+        .select('id, name, status')
+        .eq('store_id', storeId)
+        .order('name', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
 
-      fetchAllPages((from, to) =>
-        supabase
-          .from('dokkan_sales')
-          .select(
-            'id, branch_id, subtotal, discount, total, status, created_at'
-          )
-          .eq('store_id', storeId)
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: false })
-          .range(from, to)
-      ),
+    fetchAllPages((from, to) =>
+      supabase
+        .from('dokkan_sales')
+        .select(
+          'id, branch_id, subtotal, discount, total, status, created_at'
+        )
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
 
-      fetchAllPages((from, to) =>
-        supabase
-          .from('dokkan_sale_returns')
-          .select(
-            'id, sale_id, branch_id, refund_amount, created_at'
-          )
-          .eq('store_id', storeId)
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: false })
-          .range(from, to)
-      ),
+    fetchAllPages((from, to) =>
+      supabase
+        .from('dokkan_sale_returns')
+        .select(
+          'id, sale_id, branch_id, refund_amount, created_at'
+        )
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
 
-      fetchAllPages((from, to) =>
-        supabase
-          .from('dokkan_expenses')
-          .select(
-            'id, branch_id, title, category, amount, created_at'
-          )
-          .eq('store_id', storeId)
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: false })
-          .range(from, to)
-      ),
-    ]).catch((error) => {
-      console.error('[Reports] Failed to load report records:', error)
-      throw new Error('تعذر تحميل بيانات التقارير')
-    })
+    fetchAllPages((from, to) =>
+      supabase
+        .from('dokkan_expenses')
+        .select(
+          'id, branch_id, title, category, amount, created_at'
+        )
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
+
+    fetchAllPages((from, to) =>
+      supabase
+        .from('dokkan_cash_closings')
+        .select(
+          [
+            'id',
+            'branch_id',
+            'business_date',
+            'opening_balance',
+            'cash_sales',
+            'cash_returns',
+            'exchange_collected',
+            'exchange_refunded',
+            'supplier_payments',
+            'cash_expenses',
+            'expected_balance',
+            'actual_balance',
+            'difference',
+            'status',
+            'closed_at',
+          ].join(', ')
+        )
+        .eq('store_id', storeId)
+        .eq('status', 'closed')
+        .order('business_date', { ascending: false })
+        .order('branch_id', { ascending: true })
+        .range(from, to)
+    ),
+  ]).catch((error) => {
+    console.error('[Reports] Failed to load report records:', error)
+    throw new Error('تعذر تحميل بيانات التقارير')
+  })
 
   const safeSales = sales ?? []
   const safeReturns = returns ?? []
@@ -190,5 +224,6 @@ export async function getReportsPageData() {
     returns: safeReturns,
     returnItems,
     expenses,
+    cashClosings: cashClosings ?? [],
   }
 }
