@@ -260,7 +260,9 @@ export default function InventoryCountsPage({
   const reviewCounts = counts.filter((count) => count.status === 'review').length
   const approvedCounts = counts.filter(
     (count) => count.status === 'approved'
-  ).length  async function loadDetails(id: string) {
+  ).length
+
+  async function loadDetails(id: string) {
     const requestId = ++detailsRequestRef.current
 
     if (!id) {
@@ -652,7 +654,8 @@ export default function InventoryCountsPage({
                 maxLength={1000}
                 className="dokkan-input w-full rounded-xl px-3 py-3"
                 placeholder="ملاحظات اختيارية عن الجرد..."
-              />            </label>
+              />
+            </label>
 
             <div className="rounded-xl bg-[var(--brand-soft)] p-3 text-sm leading-6 text-[var(--foreground)] sm:col-span-2">
               {countType === 'full'
@@ -756,9 +759,7 @@ export default function InventoryCountsPage({
                 مسح الفلاتر
               </button>
             )}
-          </div>
-
-          <div className="max-h-[760px] space-y-2 overflow-y-auto p-3">
+          </div>          <div className="max-h-[760px] space-y-2 overflow-y-auto p-3">
             {filteredCounts.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[var(--line)] px-4 py-10 text-center">
                 <Filter className="mx-auto h-8 w-8 dokkan-text-muted" />
@@ -882,7 +883,107 @@ export default function InventoryCountsPage({
                 إعادة المحاولة
               </button>
             </div>
-          ) : (                        className="h-full rounded-full bg-[var(--brand)] transition-all"
+          ) : (
+            <>
+              <section className="dokkan-card overflow-hidden">
+                <div className="p-4 sm:p-5">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="break-all text-xl font-bold text-[var(--foreground)]">
+                          {details.count.count_number}
+                        </h2>
+                        <StatusBadge status={currentStatus || ''} />
+                      </div>
+                      <p className="mt-2 text-sm text-[var(--foreground)]">
+                        {details.branch_name} —{' '}
+                        {details.count.count_type === 'full'
+                          ? 'جرد كامل'
+                          : 'جرد جزئي'}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs dokkan-text-muted">
+                        <span className="inline-flex items-center gap-1">
+                          <CalendarDays className="h-3.5 w-3.5" />
+                          الإنشاء: {formatDate(details.count.created_at)}
+                        </span>
+                        {details.count.started_at && (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock3 className="h-3.5 w-3.5" />
+                            بدء العد: {formatDate(details.count.started_at)}
+                          </span>
+                        )}
+                        {details.count.approved_at && (
+                          <span className="inline-flex items-center gap-1">
+                            <BadgeCheck className="h-3.5 w-3.5" />
+                            الاعتماد: {formatDate(details.count.approved_at)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {isApproved && (
+                      <button
+                        type="button"
+                        onClick={() => openCreateForm(details.count.id)}
+                        className="dokkan-surface inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-[var(--brand)]"
+                      >
+                        <FilePlus2 className="h-4 w-4" />
+                        إنشاء جرد تصحيحي
+                      </button>
+                    )}
+                  </div>
+
+                  {details.count.notes && (
+                    <div className="mt-4 rounded-xl bg-[var(--surface-secondary)] p-3 text-sm leading-6 text-[var(--foreground)]">
+                      {details.count.notes}
+                    </div>
+                  )}
+
+                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
+                      <p className="text-xs dokkan-text-muted">إجمالي الأصناف</p>
+                      <p className="mt-1 text-xl font-bold text-[var(--foreground)]">
+                        {formatNumber(totalItems)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
+                      <p className="text-xs dokkan-text-muted">تم عدّه</p>
+                      <p className="mt-1 text-xl font-bold text-[var(--success)]">
+                        {formatNumber(countedItems)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
+                      <p className="text-xs dokkan-text-muted">لم يتم عدّه</p>
+                      <p className="mt-1 text-xl font-bold text-[var(--warning)]">
+                        {formatNumber(totalItems - countedItems)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
+                      <p className="text-xs dokkan-text-muted">صافي الفرق</p>
+                      <p
+                        className={`mt-1 text-xl font-bold ${
+                          totalDifference < 0
+                            ? 'text-[var(--danger)]'
+                            : totalDifference > 0
+                              ? 'text-[var(--success)]'
+                              : 'text-[var(--foreground)]'
+                        }`}
+                      >
+                        {formatNumber(totalDifference)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4">
+                    <div className="mb-2 flex items-center justify-between text-xs">
+                      <span className="dokkan-text-muted">تقدم تسجيل الكميات</span>
+                      <span className="font-bold text-[var(--foreground)]">
+                        {countProgress}%
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-secondary)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--brand)] transition-all"
                         style={{ width: `${countProgress}%` }}
                       />
                     </div>
@@ -1125,7 +1226,9 @@ export default function InventoryCountsPage({
                     })}
                   </div>
                 )}
-              </section>              {isReview && (
+              </section>
+
+              {isReview && (
                 <section className="dokkan-card border border-[var(--warning)]/30 p-4 sm:p-5">
                   <div className="flex items-start gap-3">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--warning)]/10 text-[var(--warning)]">
