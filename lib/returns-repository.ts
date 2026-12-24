@@ -4,14 +4,75 @@ import 'server-only'
 import { requireRedaContext } from '@/lib/reda-scope'
 import { createAdminClient } from '@/lib/supabase/admin'
 
-function normalizeOne<T>(value: T | T[] | null | undefined): T | null {
+const PAGE_SIZE = 500
+
+export const RETURNS_PAGE_ROLES = [
+  'owner',
+  'admin',
+  'manager',
+  'cashier',
+]
+
+async function fetchAllPages<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{
+    data: T[] | null
+    error: unknown
+  }>
+): Promise<T[]> {
+  const rows: T[] = []
+  let offset = 0
+
+  while (true) {
+    const { data, error } = await fetchPage(
+      offset,
+      offset + PAGE_SIZE - 1
+    )
+
+    if (error) {
+      console.error('[Returns] Paginated query failed:', error)
+      throw new Error('تعذر تحميل بيانات المرتجعات بالكامل')
+    }
+
+    const page = data ?? []
+    rows.push(...page)
+
+    if (page.length < PAGE_SIZE) {
+      break
+    }
+
+    offset += PAGE_SIZE
+  }
+
+  return rows
+}
+
+function normalizeOne<T>(
+  value: T | T[] | null | undefined
+): T | null {
   if (Array.isArray(value)) return value[0] ?? null
   return value ?? null
 }
 
+function splitIntoBatches<T>(
+  items: T[],
+  size: number
+): T[][] {
+  const batches: T[][] = []
+
+  for (let index = 0; index < items.length; index += size) {
+    batches.push(items.slice(index, index + size))
+  }
+
+  return batches
+}
+
 export async function getReturnsPageData() {
-  // التحقق من المستخدم وعضويته قبل استخدام اتصال الخادم الإداري.
-  const context = await requireRedaContext()
+  // التحقق من الدور قبل استخدام اتصال الخادم الإداري.
+  const context = await requireRedaContext(RETURNS_PAGE_ROLES)
+
   const { storeId } = context
   const role = context.membership.role
 
@@ -34,6 +95,7 @@ export async function getReturnsPageData() {
         '[Returns] Branch assignments lookup failed:',
         assignmentsError
       )
+
       throw new Error('تعذر التحقق من الفروع المسموح بها')
     }
 
@@ -41,7 +103,6 @@ export async function getReturnsPageData() {
       new Set((assignments ?? []).map((item) => item.branch_id))
     )
 
-    // لا نستخدم اتصال الخادم الإداري إذا لم تكن هناك فروع مسندة.
     if (allowedBranchIds.length === 0) {
       return {
         sales: [],
@@ -88,7 +149,7 @@ export async function getReturnsPageData() {
     `)
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
-    .limit(500)
+    .order('id', { ascending: false })
 
   let returnsQuery = admin
     .from('dokkan_sale_returns')
@@ -133,7 +194,7 @@ export async function getReturnsPageData() {
     `)
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
-    .limit(1000)
+    .order('id', { ascending: false })
 
   let variantsQuery = admin
     .from('dokkan_product_variants')
@@ -150,18 +211,21 @@ export async function getReturnsPageData() {
     .eq('store_id', storeId)
     .eq('dokkan_products.status', 'active')
     .order('created_at', { ascending: false })
-    .limit(2000)
+    .order('id', { ascending: false })
 
   let movementsQuery = admin
     .from('dokkan_inventory_movements')
     .select(`
+      id,
+      created_at,
       branch_id,
       product_variant_id,
       movement_type,
       quantity
     `)
     .eq('store_id', storeId)
-    .limit(10000)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
 
   // تطبيق نطاق الفروع على كل البيانات الحساسة.
   if (allowedBranchIds) {
@@ -170,50 +234,37 @@ export async function getReturnsPageData() {
     movementsQuery = movementsQuery.in('branch_id', allowedBranchIds)
   }
 
+  // جلب جميع الصفحات بدل الاعتماد على حد ثابت.
   const [
-    salesResult,
-    returnsResult,
-    variantsResult,
-    movementsResult,
+    salesRows,
+    returnRows,
+    variantRows,
+    movementRows,
   ] = await Promise.all([
-    salesQuery,
-    returnsQuery,
-    variantsQuery,
-    movementsQuery,
+    fetchAllPages((from, to) =>
+      salesQuery.range(from, to)
+    ),
+
+    fetchAllPages((from, to) =>
+      returnsQuery.range(from, to)
+    ),
+
+    fetchAllPages((from, to) =>
+      variantsQuery.range(from, to)
+    ),
+
+    fetchAllPages((from, to) =>
+      movementsQuery.range(from, to)
+    ),
   ])
 
-  if (salesResult.error) {
-    console.error('[Returns] Sales query failed:', salesResult.error)
-    throw new Error('تعذر تحميل فواتير المرتجعات')
-  }
-
-  if (returnsResult.error) {
-    console.error('[Returns] Returns query failed:', returnsResult.error)
-    throw new Error('تعذر تحميل سجل المرتجعات')
-  }
-
-  if (variantsResult.error) {
-    console.error(
-      '[Returns] Product variants query failed:',
-      variantsResult.error
-    )
-    throw new Error('تعذر تحميل أصناف الاستبدال')
-  }
-
-  if (movementsResult.error) {
-    console.error(
-      '[Returns] Inventory movements query failed:',
-      movementsResult.error
-    )
-    throw new Error('تعذر تحميل كميات المخزون للاستبدال')
-  }
-
-  const sales = (salesResult.data ?? []).map((sale) => {
+  const sales = salesRows.map((sale) => {
     const branch = normalizeOne(sale.dokkan_branches)
     const customer = normalizeOne(sale.dokkan_customers)
 
     const items = (sale.dokkan_sale_items ?? []).map((item) => {
       const variant = normalizeOne(item.dokkan_product_variants)
+
       const product = variant
         ? normalizeOne(variant.dokkan_products)
         : null
@@ -241,9 +292,12 @@ export async function getReturnsPageData() {
     sales.map((sale) => [sale.id, sale])
   )
 
-  const returns = (returnsResult.data ?? []).map((record) => {
-    const items = (record.dokkan_sale_return_items ?? []).map((item) => {
+  const returns = returnRows.map((record) => {
+    const items = (
+      record.dokkan_sale_return_items ?? []
+    ).map((item) => {
       const variant = normalizeOne(item.dokkan_product_variants)
+
       const product = variant
         ? normalizeOne(variant.dokkan_products)
         : null
@@ -263,6 +317,7 @@ export async function getReturnsPageData() {
       record.dokkan_sale_return_exchange_items ?? []
     ).map((item) => {
       const variant = normalizeOne(item.dokkan_product_variants)
+
       const product = variant
         ? normalizeOne(variant.dokkan_products)
         : null
@@ -286,34 +341,36 @@ export async function getReturnsPageData() {
     }
   })
 
-  // تحميل تسويات فروق الأسعار للمرتجعات الظاهرة فقط.
+  // تحميل التسويات على دفعات لتجنب إرسال قائمة IDs كبيرة مرة واحدة.
   const returnIds = returns.map((record) => record.id)
 
-  const settlementsResult = returnIds.length > 0
-    ? await admin
-        .from('dokkan_sale_exchange_settlements')
-        .select(`
-          id,
-          sale_id,
-          branch_id,
-          return_id,
-          settlement_type,
-          amount,
-          payment_method,
-          created_at
-        `)
-        .eq('store_id', storeId)
-        .in('return_id', returnIds)
-        .order('created_at', { ascending: false })
-    : { data: [], error: null }
+  const settlementBatches = splitIntoBatches(returnIds, PAGE_SIZE)
 
-  if (settlementsResult.error) {
-    console.error(
-      '[Returns] Exchange settlements query failed:',
-      settlementsResult.error
+  const settlementResults = await Promise.all(
+    settlementBatches.map((batch) =>
+      fetchAllPages((from, to) =>
+        admin
+          .from('dokkan_sale_exchange_settlements')
+          .select(`
+            id,
+            sale_id,
+            branch_id,
+            return_id,
+            settlement_type,
+            amount,
+            payment_method,
+            created_at
+          `)
+          .eq('store_id', storeId)
+          .in('return_id', batch)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      )
     )
-    throw new Error('تعذر تحميل تسويات فروق أسعار الاستبدال')
-  }
+  )
+
+  const settlementRows = settlementResults.flat()
 
   // حساب رصيد كل صنف داخل الفروع المسموح بها.
   const stockByBranchAndVariant = new Map<string, number>()
@@ -332,7 +389,7 @@ export async function getReturnsPageData() {
     'damage',
   ]
 
-  for (const movement of movementsResult.data ?? []) {
+  for (const movement of movementRows) {
     const key = `${movement.branch_id}:${movement.product_variant_id}`
 
     const sign = positiveMovementTypes.includes(movement.movement_type)
@@ -348,7 +405,7 @@ export async function getReturnsPageData() {
     )
   }
 
-  const variants = (variantsResult.data ?? []).filter((variant) => {
+  const variants = variantRows.filter((variant) => {
     if (!allowedBranchIds) return true
 
     return Array.from(stockByBranchAndVariant.keys()).some((key) => {
@@ -385,7 +442,7 @@ export async function getReturnsPageData() {
     }
   })
 
-  const exchangeSettlements = (settlementsResult.data ?? []).filter(
+  const exchangeSettlements = settlementRows.filter(
     (settlement) =>
       !allowedBranchIds ||
       allowedBranchIds.includes(settlement.branch_id)
