@@ -150,6 +150,45 @@ function getBalance(
   }, 0)
 }
 
+function getPendingReservedQuantity(
+  transfers: Transfer[],
+  branchId: string,
+  variantId: string
+) {
+  return transfers.reduce((total, transfer) => {
+    if (
+      transfer.status !== 'requested' ||
+      transfer.source_branch_id !== branchId ||
+      transfer.product_variant_id !== variantId
+    ) {
+      return total
+    }
+
+    return total + Number(transfer.quantity)
+  }, 0)
+}
+
+function getAvailableBalance(
+  movements: Movement[],
+  transfers: Transfer[],
+  branchId: string,
+  variantId: string
+) {
+  const currentBalance = getBalance(
+    movements,
+    branchId,
+    variantId
+  )
+
+  const reservedQuantity = getPendingReservedQuantity(
+    transfers,
+    branchId,
+    variantId
+  )
+
+  return Math.max(0, currentBalance - reservedQuantity)
+}
+
 function createIdempotencyKey() {
   if (
     typeof crypto !== 'undefined' &&
@@ -265,13 +304,15 @@ export default function InventoryTransfersPage({
       return 0
     }
 
-    return getBalance(
+    return getAvailableBalance(
       movements,
+      transfers,
       form.sourceBranchId,
       form.productVariantId
     )
   }, [
     movements,
+    transfers,
     form.sourceBranchId,
     form.productVariantId,
   ])
@@ -311,8 +352,12 @@ export default function InventoryTransfersPage({
   ).length
 
   function canActOnTransfer(transfer: Transfer) {
-    if (role !== 'manager') return true
+    // المالك ومدير النظام الإداري لهما صلاحية جميع الفروع.
+    if (role === 'owner' || role === 'admin') {
+      return true
+    }
 
+    // باقي الأدوار يجب أن يكون الفرعان ضمن الفروع المسندة.
     const hasSourceAccess = branches.some(
       (branch) => branch.id === transfer.source_branch_id
     )
@@ -372,7 +417,9 @@ export default function InventoryTransfersPage({
     }
 
     if (quantity > sourceBalance) {
-      setError('الكمية المطلوبة أكبر من الرصيد المتاح في فرع المصدر')
+      setError(
+        'الكمية المطلوبة أكبر من الرصيد المتاح بعد خصم التحويلات المعلقة'
+      )
       return
     }
 
@@ -549,13 +596,13 @@ export default function InventoryTransfersPage({
             إنشاء طلب تحويل جديد
           </h3>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            إنشاء الطلب لا يخصم المخزون. يتم تحديث الرصيد عند تأكيد الاستلام.
+            الكمية المتاحة تخصم منها طلبات التحويل التي لم يتم استلامها بعد.
           </p>
         </div>
 
         {branches.length < 2 ? (
           <div className="rounded-2xl border border-[var(--warning)] bg-[var(--warning-soft)] p-4 text-sm leading-7 text-[var(--foreground)]">
-            يلزم توفر فرعين متاحين على الأقل لإنشاء طلب تحويل.
+            يلزم توفر فرعين متاحين على الأقل ضمن صلاحياتك لإنشاء طلب تحويل.
           </div>
         ) : activeProducts.length === 0 ? (
           <div className="rounded-2xl border border-[var(--warning)] bg-[var(--warning-soft)] p-4 text-sm leading-7 text-[var(--foreground)]">
@@ -646,9 +693,18 @@ export default function InventoryTransfersPage({
                   </p>
                 )}
                 {form.sourceBranchId && (
-                  <p className="mt-2 font-bold text-[var(--foreground)]">
-                    الرصيد المتاح في فرع المصدر: {formatQuantity(sourceBalance)}
-                  </p>
+                  <div className="mt-2 space-y-1">
+                    <p className="font-bold text-[var(--foreground)]">
+                      الرصيد المتاح بعد خصم التحويلات المعلقة: {formatQuantity(sourceBalance)}
+                    </p>
+                    <p className="text-xs">
+                      الرصيد الفعلي: {formatQuantity(getBalance(
+                        movements,
+                        form.sourceBranchId,
+                        form.productVariantId
+                      ))}
+                    </p>
+                  </div>
                 )}
               </div>
             )}
@@ -724,7 +780,7 @@ export default function InventoryTransfersPage({
               سجل التحويلات
             </h3>
             <p className="mt-1 text-sm text-[var(--muted)]">
-              متابعة جميع طلبات التحويل المتاحة حسب صلاحياتك
+              متابعة طلبات التحويل المتاحة حسب الفروع المسندة إليك
             </p>
           </div>
 
@@ -853,7 +909,8 @@ export default function InventoryTransfersPage({
                       )}
 
                     {transfer.status === 'requested' &&
-                      role === 'manager' &&
+                      role !== 'owner' &&
+                      role !== 'admin' &&
                       !canActOnTransfer(transfer) && (
                         <p className="rounded-2xl bg-[var(--card-muted)] px-3 py-3 text-xs leading-5 text-[var(--muted)]">
                           لا تملك صلاحية الوصول إلى الفرعين لإتمام هذا التحويل.
