@@ -147,9 +147,10 @@ export default function SuppliersManagementPage({
   }
 
   async function executeSupplierAction(
-    action: PendingSupplierAction
+    action: PendingSupplierAction,
+    allowWhileBusy = false
   ) {
-    if (busy) return
+    if (busy && !allowWhileBusy) return
 
     setBusy(true)
     setError('')
@@ -157,14 +158,27 @@ export default function SuppliersManagementPage({
 
     try {
       if (action.type === 'create') {
-        const id = await createSupplier({
+        const result = await createSupplier({
           storeId,
           ...action.input,
         })
 
+        if (!result.ok) {
+          if (result.code === 'PIN_REQUIRED') {
+            setPendingAction(action)
+            setShowInventoryPin(true)
+            setInventoryPin('')
+            setError('')
+            return
+          }
+
+          setError(result.message || 'تعذر إضافة المورد.')
+          return
+        }
+
         setRows((current) => [
           {
-            id,
+            id: result.id,
             ...action.input,
             category: null,
             balance: 0,
@@ -210,21 +224,11 @@ export default function SuppliersManagementPage({
       setInventoryPin('')
       router.refresh()
     } catch (err) {
-      if (
-        err instanceof Error &&
-        err.message === 'STORE_PIN_REQUIRED'
-      ) {
-        setPendingAction(action)
-        setShowInventoryPin(true)
-        setInventoryPin('')
-        setError('')
-      } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'تعذر تنفيذ العملية. حاول مرة أخرى.'
-        )
-      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'تعذر تنفيذ العملية. حاول مرة أخرى.'
+      )
     } finally {
       setBusy(false)
     }
@@ -296,7 +300,7 @@ export default function SuppliersManagementPage({
       setShowInventoryPin(false)
       setPendingAction(null)
 
-      await executeSupplierAction(actionToRetry)
+      await executeSupplierAction(actionToRetry, true)
     } catch {
       setError('تعذر التحقق من PIN المخزون. حاول مرة أخرى.')
       setInventoryPin('')
