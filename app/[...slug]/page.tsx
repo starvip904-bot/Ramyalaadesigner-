@@ -1,3 +1,4 @@
+
 import SalesPage from '@/components/sales-page'
 import ReturnsManagementPage from '@/components/returns-management-page'
 import InventoryCountsPage from '@/components/inventory-counts-page'
@@ -321,7 +322,13 @@ export default async function Page({
         content={
           <ProductInventoryPage
             mode={type}
-            initialData={data}
+            initialData={{
+              ...data,
+              movements: data.movements.map((movement) => ({
+                ...movement,
+                quantity: Number(movement.quantity),
+              })),
+            }}
             storeIds={[storeId]}
             canViewCost={reda.membership.role === 'owner'}
           />
