@@ -1,9 +1,8 @@
-
 'use server'
 
 import { getInventoryCountDetails } from '@/lib/inventory-counts-repository'
 import { requireRedaContext } from '@/lib/reda-scope'
-import { requireStoreSectionPin } from '@/lib/store-section-pin'
+import { requireStorePinSession } from '@/lib/store-section-pin'
 
 const COUNT_ROLES = [
   'owner',
@@ -21,8 +20,8 @@ export async function getInventoryCountDetailsAction(
 
   const context = await requireRedaContext(COUNT_ROLES)
 
-  // لا يكفي أن تكون صفحة الجرد محمية؛ يجب حماية الإجراء نفسه أيضًا.
-  await requireStoreSectionPin(context)
+  // استخدام جلسة PIN الخاصة بالمخزون، المطابقة لحماية صفحة الجرد.
+  await requireStorePinSession(context, 'inventory')
 
   return getInventoryCountDetails(countId)
 }
