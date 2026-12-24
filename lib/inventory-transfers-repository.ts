@@ -3,6 +3,38 @@ import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
 
+const PAGE_SIZE = 500
+const EMPTY_BRANCH_ID = '00000000-0000-0000-0000-000000000000'
+
+type PageResult<T> = {
+  data: T[] | null
+  error: { message: string } | null
+}
+
+async function fetchAllPages<T>(
+  loadPage: (from: number, to: number) => PromiseLike<PageResult<T>>
+): Promise<T[]> {
+  const rows: T[] = []
+
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const to = from + PAGE_SIZE - 1
+    const { data, error } = await loadPage(from, to)
+
+    if (error) {
+      throw new Error(error.message)
+    }
+
+    const page = data ?? []
+    rows.push(...page)
+
+    if (page.length < PAGE_SIZE) {
+      break
+    }
+  }
+
+  return rows
+}
+
 export async function getInventoryTransfersPageData() {
   const context = await requireRedaContext([
     'owner',
@@ -15,7 +47,12 @@ export async function getInventoryTransfersPageData() {
 
   let allowedBranchIds: string[] | null = null
 
-  if (membership.role === 'manager') {
+  // المالك ومدير النظام الإداري يصلان إلى جميع فروع المتجر.
+  // المدير ومسؤول المخزون يقتصران على الفروع المسندة إليهما.
+  if (
+    membership.role !== 'owner' &&
+    membership.role !== 'admin'
+  ) {
     const { data: assignments, error: assignmentsError } =
       await supabase
         .from('dokkan_member_branches')
@@ -24,7 +61,7 @@ export async function getInventoryTransfersPageData() {
         .eq('member_id', membership.id)
 
     if (assignmentsError) {
-      throw new Error('تعذر تحميل الفروع المسندة للمدير.')
+      throw new Error('تعذر تحميل الفروع المسندة للمستخدم.')
     }
 
     allowedBranchIds = (assignments ?? []).map(
@@ -32,84 +69,89 @@ export async function getInventoryTransfersPageData() {
     )
   }
 
+  const branchesQuery = supabase
+    .from('dokkan_branches')
+    .select('id, store_id, name, status')
+    .eq('store_id', storeId)
+    .eq('status', 'active')
+    .order('name', { ascending: true })
+
+  const productsQuery = supabase
+    .from('dokkan_products')
+    .select(`
+      id,
+      name,
+      category,
+      brand,
+      status,
+      dokkan_product_variants(
+        id,
+        product_id,
+        sku,
+        barcode,
+        size,
+        color,
+        price,
+        cost
+      )
+    `)
+    .eq('store_id', storeId)
+    .order('name', { ascending: true })
+
   const [
     { data: branches, error: branchesError },
     { data: products, error: productsError },
-    { data: transfers, error: transfersError },
+    transfers,
   ] = await Promise.all([
-    supabase
-      .from('dokkan_branches')
-      .select('id, store_id, name, status')
-      .eq('store_id', storeId)
-      .eq('status', 'active')
-      .order('name', { ascending: true }),
-
-    supabase
-      .from('dokkan_products')
-      .select(`
-        id,
-        name,
-        category,
-        brand,
-        status,
-        dokkan_product_variants(
+    branchesQuery,
+    productsQuery,
+    fetchAllPages((from, to) =>
+      supabase
+        .from('dokkan_inventory_transfers')
+        .select(`
           id,
-          product_id,
-          sku,
-          barcode,
-          size,
-          color,
-          price,
-          cost
-        )
-      `)
-      .eq('store_id', storeId)
-      .order('name', { ascending: true }),
-
-    supabase
-      .from('dokkan_inventory_transfers')
-      .select(`
-        id,
-        store_id,
-        source_branch_id,
-        destination_branch_id,
-        product_variant_id,
-        quantity,
-        status,
-        requested_by,
-        received_by,
-        created_at,
-        received_at,
-        note,
-        source_branch:dokkan_branches!dokkan_inventory_transfers_source_branch_id_fkey(
-          id,
-          name
-        ),
-        destination_branch:dokkan_branches!dokkan_inventory_transfers_destination_branch_id_fkey(
-          id,
-          name
-        ),
-        variant:dokkan_product_variants!dokkan_inventory_transfers_product_variant_id_fkey(
-          id,
-          sku,
-          barcode,
-          size,
-          color,
-          product:dokkan_products!dokkan_product_variants_product_id_fkey(
+          store_id,
+          source_branch_id,
+          destination_branch_id,
+          product_variant_id,
+          quantity,
+          status,
+          requested_by,
+          received_by,
+          created_at,
+          received_at,
+          note,
+          source_branch:dokkan_branches!dokkan_inventory_transfers_source_branch_id_fkey(
             id,
             name
+          ),
+          destination_branch:dokkan_branches!dokkan_inventory_transfers_destination_branch_id_fkey(
+            id,
+            name
+          ),
+          variant:dokkan_product_variants!dokkan_inventory_transfers_product_variant_id_fkey(
+            id,
+            sku,
+            barcode,
+            size,
+            color,
+            product:dokkan_products!dokkan_product_variants_product_id_fkey(
+              id,
+              name
+            )
           )
-        )
-      `)
-      .eq('store_id', storeId)
-      .order('created_at', { ascending: false }),
+        `)
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
   ])
 
-  if (branchesError || productsError || transfersError) {
+  if (branchesError || productsError) {
     console.error('[Inventory Transfers] Page data loading failed:', {
       branchesError: branchesError?.message,
       productsError: productsError?.message,
-      transfersError: transfersError?.message,
     })
 
     throw new Error('تعذر تحميل بيانات تحويلات المخزون.')
@@ -124,8 +166,8 @@ export async function getInventoryTransfersPageData() {
 
   const visibleTransfers =
     allowedBranchIds === null
-      ? transfers ?? []
-      : (transfers ?? []).filter(
+      ? transfers
+      : transfers.filter(
           (transfer) =>
             allowedBranchIds?.includes(transfer.source_branch_id) ||
             allowedBranchIds?.includes(transfer.destination_branch_id)
@@ -167,16 +209,6 @@ export async function getInventoryTransfersPageData() {
     }
   })
 
-  let movements: Array<{
-    id: string
-    store_id: string
-    branch_id: string
-    product_variant_id: string
-    movement_type: string
-    quantity: number
-    created_at: string
-  }> = []
-
   let movementsQuery = supabase
     .from('dokkan_inventory_movements')
     .select(`
@@ -190,23 +222,18 @@ export async function getInventoryTransfersPageData() {
     `)
     .eq('store_id', storeId)
     .order('created_at', { ascending: true })
+    .order('id', { ascending: true })
 
   if (allowedBranchIds !== null) {
-    if (allowedBranchIds.length > 0) {
-      movementsQuery = movementsQuery.in('branch_id', allowedBranchIds)
-    } else {
-      movementsQuery = movementsQuery.eq('branch_id', '00000000-0000-0000-0000-000000000000')
-    }
+    movementsQuery =
+      allowedBranchIds.length > 0
+        ? movementsQuery.in('branch_id', allowedBranchIds)
+        : movementsQuery.eq('branch_id', EMPTY_BRANCH_ID)
   }
 
-  const { data: movementData, error: movementsError } =
-    await movementsQuery
-
-  if (movementsError) {
-    throw new Error('تعذر تحميل حركات المخزون.')
-  }
-
-  movements = movementData ?? []
+  const movements = await fetchAllPages((from, to) =>
+    movementsQuery.range(from, to)
+  )
 
   return {
     role: membership.role,
