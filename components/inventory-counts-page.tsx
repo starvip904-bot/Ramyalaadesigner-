@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Activity,
@@ -179,6 +179,8 @@ export default function InventoryCountsPage({
 
   const [selectedId, setSelectedId] = useState('')
   const [details, setDetails] = useState<InventoryCountDetails | null>(null)
+  const [isLoadingDetails, setIsLoadingDetails] = useState(false)
+  const detailsRequestRef = useRef(0)
 
   const [branchId, setBranchId] = useState('')
   const [countType, setCountType] = useState<'full' | 'partial'>('full')
@@ -258,16 +260,23 @@ export default function InventoryCountsPage({
   const reviewCounts = counts.filter((count) => count.status === 'review').length
   const approvedCounts = counts.filter(
     (count) => count.status === 'approved'
-  ).length
+  ).length  async function loadDetails(id: string) {
+    const requestId = ++detailsRequestRef.current
 
-  async function loadDetails(id: string) {
     if (!id) {
       setDetails(null)
+      setIsLoadingDetails(false)
       return
     }
 
+    setIsLoadingDetails(true)
+    setDetails(null)
+    setErrorMessage('')
+
     try {
       const result = await getInventoryCountDetailsAction(id)
+      if (requestId !== detailsRequestRef.current) return
+
       setDetails(result)
 
       const nextQuantities: Record<string, string> = {}
@@ -277,19 +286,20 @@ export default function InventoryCountsPage({
       }
       setQuantities(nextQuantities)
     } catch (error) {
+      if (requestId !== detailsRequestRef.current) return
       setDetails(null)
       setErrorMessage(
         error instanceof Error ? error.message : 'تعذر تحميل تفاصيل الجرد.'
       )
+    } finally {
+      if (requestId === detailsRequestRef.current) {
+        setIsLoadingDetails(false)
+      }
     }
   }
 
   useEffect(() => {
-    if (selectedId) {
-      loadDetails(selectedId)
-    } else {
-      setDetails(null)
-    }
+    loadDetails(selectedId)
     // Load details only when the selected count changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
@@ -642,8 +652,7 @@ export default function InventoryCountsPage({
                 maxLength={1000}
                 className="dokkan-input w-full rounded-xl px-3 py-3"
                 placeholder="ملاحظات اختيارية عن الجرد..."
-              />
-            </label>
+              />            </label>
 
             <div className="rounded-xl bg-[var(--brand-soft)] p-3 text-sm leading-6 text-[var(--foreground)] sm:col-span-2">
               {countType === 'full'
@@ -671,7 +680,9 @@ export default function InventoryCountsPage({
             </button>
           </div>
         </section>
-      )}      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(290px,0.82fr)_minmax(0,1.8fr)]">
+      )}
+
+      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(290px,0.82fr)_minmax(0,1.8fr)]">
         <aside className="dokkan-card min-w-0 overflow-hidden">
           <div className="border-b border-[var(--line)] p-4">
             <div className="flex items-center justify-between gap-2">
@@ -827,7 +838,7 @@ export default function InventoryCountsPage({
         </aside>
 
         <main className="min-w-0 space-y-5">
-          {!selectedId || !details ? (
+          {!selectedId ? (
             <div className="dokkan-card flex min-h-[360px] flex-col items-center justify-center px-6 py-12 text-center">
               <span className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[var(--brand-soft)] text-[var(--brand)]">
                 <ClipboardList className="h-8 w-8" />
@@ -839,114 +850,39 @@ export default function InventoryCountsPage({
                 اختر عملية من السجل لعرض الأصناف والكميات والفروق ومتابعة
                 خطوات الجرد.
               </p>
-              {selectedId && (
-                <div className="mt-4 inline-flex items-center gap-2 text-sm dokkan-text-muted">
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                  جارٍ تحميل تفاصيل الجرد...
-                </div>
-              )}
             </div>
-          ) : (
-            <>
-              <section className="dokkan-card overflow-hidden">
-                <div className="p-4 sm:p-5">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="break-all text-xl font-bold text-[var(--foreground)]">
-                          {details.count.count_number}
-                        </h2>
-                        <StatusBadge status={currentStatus || ''} />
-                      </div>
-                      <p className="mt-2 text-sm text-[var(--foreground)]">
-                        {details.branch_name} —{' '}
-                        {details.count.count_type === 'full'
-                          ? 'جرد كامل'
-                          : 'جرد جزئي'}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs dokkan-text-muted">
-                        <span className="inline-flex items-center gap-1">
-                          <CalendarDays className="h-3.5 w-3.5" />
-                          الإنشاء: {formatDate(details.count.created_at)}
-                        </span>
-                        {details.count.started_at && (
-                          <span className="inline-flex items-center gap-1">
-                            <Clock3 className="h-3.5 w-3.5" />
-                            بدء العد: {formatDate(details.count.started_at)}
-                          </span>
-                        )}
-                        {details.count.approved_at && (
-                          <span className="inline-flex items-center gap-1">
-                            <BadgeCheck className="h-3.5 w-3.5" />
-                            الاعتماد: {formatDate(details.count.approved_at)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {isApproved && (
-                      <button
-                        type="button"
-                        onClick={() => openCreateForm(details.count.id)}
-                        className="dokkan-surface inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-[var(--brand)]"
-                      >
-                        <FilePlus2 className="h-4 w-4" />
-                        إنشاء جرد تصحيحي
-                      </button>
-                    )}
-                  </div>
-
-                  {details.count.notes && (
-                    <div className="mt-4 rounded-xl bg-[var(--surface-secondary)] p-3 text-sm leading-6 text-[var(--foreground)]">
-                      {details.count.notes}
-                    </div>
-                  )}
-
-                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
-                      <p className="text-xs dokkan-text-muted">إجمالي الأصناف</p>
-                      <p className="mt-1 text-xl font-bold text-[var(--foreground)]">
-                        {formatNumber(totalItems)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
-                      <p className="text-xs dokkan-text-muted">تم عدّه</p>
-                      <p className="mt-1 text-xl font-bold text-[var(--success)]">
-                        {formatNumber(countedItems)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
-                      <p className="text-xs dokkan-text-muted">لم يتم عدّه</p>
-                      <p className="mt-1 text-xl font-bold text-[var(--warning)]">
-                        {formatNumber(totalItems - countedItems)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
-                      <p className="text-xs dokkan-text-muted">صافي الفرق</p>
-                      <p
-                        className={`mt-1 text-xl font-bold ${
-                          totalDifference < 0
-                            ? 'text-[var(--danger)]'
-                            : totalDifference > 0
-                              ? 'text-[var(--success)]'
-                              : 'text-[var(--foreground)]'
-                        }`}
-                      >
-                        {formatNumber(totalDifference)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-4">
-                    <div className="mb-2 flex items-center justify-between text-xs">
-                      <span className="dokkan-text-muted">تقدم تسجيل الكميات</span>
-                      <span className="font-bold text-[var(--foreground)]">
-                        {countProgress}%
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-secondary)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--brand)] transition-all"
+          ) : isLoadingDetails ? (
+            <div className="dokkan-card flex min-h-[360px] flex-col items-center justify-center px-6 py-12 text-center">
+              <RefreshCw className="h-9 w-9 animate-spin text-[var(--brand)]" />
+              <h2 className="mt-4 text-lg font-bold text-[var(--foreground)]">
+                جاري تحميل تفاصيل الجرد
+              </h2>
+              <p className="mt-2 text-sm dokkan-text-muted">
+                برجاء الانتظار حتى يتم تحميل بيانات عملية الجرد.
+              </p>
+            </div>
+          ) : !details ? (
+            <div className="dokkan-card flex min-h-[360px] flex-col items-center justify-center px-6 py-12 text-center">
+              <AlertCircle className="h-10 w-10 text-[var(--danger)]" />
+              <h2 className="mt-4 text-lg font-bold text-[var(--foreground)]">
+                تعذر تحميل تفاصيل الجرد
+              </h2>
+              <p className="mt-2 max-w-lg text-sm leading-6 dokkan-text-muted">
+                {errorMessage || 'حدث خطأ غير متوقع أثناء تحميل بيانات الجرد.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  clearMessages()
+                  void loadDetails(selectedId)
+                }}
+                className="dokkan-primary mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold"
+              >
+                <RefreshCw className="h-4 w-4" />
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : (                        className="h-full rounded-full bg-[var(--brand)] transition-all"
                         style={{ width: `${countProgress}%` }}
                       />
                     </div>
