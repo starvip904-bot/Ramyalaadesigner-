@@ -280,7 +280,12 @@ export async function archiveCustomer(id: string) {
   revalidatePath('/customers')
 }
 
-export async function createSupplier(input: {
+/**
+ * النسخة الجديدة التي ترجع نتيجة واضحة للواجهة،
+ * وتسمح بإظهار PIN المخزون دون الاعتماد على التقاط
+ * الخطأ في المتصفح.
+ */
+export async function createSupplierWithPinResult(input: {
   storeId: string
   name: string
   phone?: string
@@ -349,6 +354,30 @@ export async function createSupplier(input: {
       message: toSafeMessage(error),
     }
   }
+}
+
+/**
+ * النسخة القديمة متوافقة مع الصفحات الأخرى التي
+ * تنتظر رقم المورد مباشرة.
+ */
+export async function createSupplier(input: {
+  storeId: string
+  name: string
+  phone?: string
+  address?: string
+  notes?: string
+}): Promise<string> {
+  const result = await createSupplierWithPinResult(input)
+
+  if (!result.ok) {
+    if (result.code === 'PIN_REQUIRED') {
+      throw new Error('STORE_PIN_REQUIRED')
+    }
+
+    throw new Error(result.message)
+  }
+
+  return result.id
 }
 
 export async function updateSupplier(input: {
