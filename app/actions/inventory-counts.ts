@@ -6,7 +6,7 @@ import {
   requireRedaBranch,
   requireRedaContext,
 } from '@/lib/reda-scope'
-import { requireStoreSectionPin } from '@/lib/store-section-pin'
+import { requireStorePinSession } from '@/lib/store-section-pin'
 
 const COUNT_ROLES = [
   'owner',
@@ -135,7 +135,7 @@ export async function createInventoryCountAction(input: {
   originalCountId?: string
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   validateId(input.branchId, 'يجب اختيار الفرع.')
   validateId(input.countNumber, 'يجب إدخال رقم الجرد.')
@@ -197,7 +197,7 @@ export async function addInventoryCountItemAction(input: {
   variantId: string
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   validateId(input.variantId, 'يجب اختيار متغير المنتج.')
 
@@ -232,7 +232,7 @@ export async function startInventoryCountAction(input: {
   branchId: string
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   await assertCountBranchAccess(
     context,
@@ -265,7 +265,7 @@ export async function recordInventoryCountItemAction(input: {
   actualQuantity: number
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   validateId(input.variantId, 'الصنف غير محدد.')
 
@@ -313,7 +313,7 @@ export async function submitInventoryCountForReviewAction(input: {
   branchId: string
 }) {
   const context = await requireRedaContext(COUNT_ROLES)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   await assertCountBranchAccess(
     context,
@@ -344,7 +344,7 @@ export async function approveInventoryCountAction(input: {
   branchId: string
 }) {
   const context = await requireRedaContext(APPROVE_ROLES)
-  const pinTokenHash = await requireStoreSectionPin(context)
+  const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   await assertCountBranchAccess(
     context,
