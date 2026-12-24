@@ -1,3 +1,4 @@
+
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
@@ -7,6 +8,43 @@ import {
   requireRedaContext,
   requireRedaPurchase,
 } from '@/lib/reda-scope'
+
+const INVENTORY_PAGE_SIZE = 500
+
+async function fetchAllPages<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{
+    data: T[] | null
+    error: unknown
+  }>
+): Promise<T[]> {
+  const rows: T[] = []
+  let offset = 0
+
+  while (true) {
+    const { data, error } = await fetchPage(
+      offset,
+      offset + INVENTORY_PAGE_SIZE - 1
+    )
+
+    if (error) {
+      throw new Error('Unable to load all inventory movements')
+    }
+
+    const page = data ?? []
+    rows.push(...page)
+
+    if (page.length < INVENTORY_PAGE_SIZE) {
+      break
+    }
+
+    offset += INVENTORY_PAGE_SIZE
+  }
+
+  return rows
+}
 
 async function getScopedStore(storeId?: string) {
   const context = await requireRedaContext()
@@ -195,7 +233,7 @@ export async function listDokkanProductInventory(storeId: string) {
   const [
     { data: products, error: productsError },
     { data: allBranches, error: branchesError },
-    { data: allMovements, error: movementsError },
+    allMovements,
     { data: suppliers, error: suppliersError },
   ] = await Promise.all([
     supabase
@@ -220,11 +258,23 @@ export async function listDokkanProductInventory(storeId: string) {
       .eq('store_id', scopedStoreId)
       .order('created_at', { ascending: true }),
 
-    supabase
-      .from('dokkan_inventory_movements')
-      .select('id, store_id, branch_id, product_variant_id, movement_type, quantity, created_at')
-      .eq('store_id', scopedStoreId)
-      .order('created_at', { ascending: true }),
+    fetchAllPages<{
+      id: string
+      store_id: string
+      branch_id: string
+      product_variant_id: string
+      movement_type: string
+      quantity: number | string
+      created_at: string
+    }>((from, to) =>
+      supabase
+        .from('dokkan_inventory_movements')
+        .select('id, store_id, branch_id, product_variant_id, movement_type, quantity, created_at')
+        .eq('store_id', scopedStoreId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
 
     supabase
       .from('dokkan_suppliers')
@@ -236,7 +286,6 @@ export async function listDokkanProductInventory(storeId: string) {
   if (
     productsError ||
     branchesError ||
-    movementsError ||
     suppliersError
   ) {
     throw new Error('Unable to load product inventory')
@@ -251,7 +300,7 @@ export async function listDokkanProductInventory(storeId: string) {
     branches.map((branch) => branch.id)
   )
 
-  const movements = (allMovements ?? []).filter(
+  const movements = allMovements.filter(
     (movement) => allowedBranchIds.has(movement.branch_id)
   )
 
@@ -331,17 +380,21 @@ export async function listDokkanPosCatalog(storeId: string) {
   }> = []
 
   if (branchIds.length > 0) {
-    const { data, error } = await supabase
-      .from('dokkan_inventory_movements')
-      .select('branch_id, product_variant_id, movement_type, quantity')
-      .eq('store_id', scopedStoreId)
-      .in('branch_id', branchIds)
-
-    if (error) {
-      throw new Error('Unable to load POS inventory')
-    }
-
-    movements = data ?? []
+    movements = await fetchAllPages<{
+      branch_id: string
+      product_variant_id: string
+      movement_type: string
+      quantity: number
+    }>((from, to) =>
+      supabase
+        .from('dokkan_inventory_movements')
+        .select('branch_id, product_variant_id, movement_type, quantity')
+        .eq('store_id', scopedStoreId)
+        .in('branch_id', branchIds)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
   }
 
   return {
@@ -429,7 +482,9 @@ export async function listDokkanCustomers(
   if (error) throw new Error('Unable to load customers')
 
   return data ?? []
-}export async function listDokkanSuppliers(
+}
+
+export async function listDokkanSuppliers(
   storeId: string,
   search?: string
 ) {
