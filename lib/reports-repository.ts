@@ -1,3 +1,4 @@
+
 import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
@@ -151,12 +152,12 @@ export async function getReportsPageData() {
             'closed_at',
           ].join(', ')
         )
-        .returns<CashClosingReportRow[]>()
         .eq('store_id', storeId)
         .eq('status', 'closed')
         .order('business_date', { ascending: false })
         .order('branch_id', { ascending: true })
         .range(from, to)
+        .returns<CashClosingReportRow[]>()
     ),
   ]).catch((error) => {
     console.error('[Reports] Failed to load report records:', error)
