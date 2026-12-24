@@ -10,6 +10,45 @@ const COUNT_ROLES = [
   'stock_manager',
 ]
 
+const PAGE_SIZE = 500
+
+async function fetchAllPages<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{
+    data: T[] | null
+    error: unknown
+  }>,
+  errorMessage: string
+): Promise<T[]> {
+  const rows: T[] = []
+  let offset = 0
+
+  while (true) {
+    const { data, error } = await fetchPage(
+      offset,
+      offset + PAGE_SIZE - 1
+    )
+
+    if (error) {
+      console.error('[Inventory Counts] Pagination failed:', error)
+      throw new Error(errorMessage)
+    }
+
+    const page = data ?? []
+    rows.push(...page)
+
+    if (page.length < PAGE_SIZE) {
+      break
+    }
+
+    offset += PAGE_SIZE
+  }
+
+  return rows
+}
+
 export type InventoryCountStatus =
   | 'draft'
   | 'counting'
@@ -131,9 +170,9 @@ export type InventoryCountProduct = {
   }[]
 }
 
-async function getManagerAllowedBranchIds(context: Awaited<
-  ReturnType<typeof requireRedaContext>
->): Promise<string[] | null> {
+async function getManagerAllowedBranchIds(
+  context: Awaited<ReturnType<typeof requireRedaContext>>
+): Promise<string[] | null> {
   if (context.membership.role !== 'manager') {
     return null
   }
@@ -184,74 +223,64 @@ export async function getInventoryCountsPageData(input?: {
   }
 
   const [
-    countsResult,
-    branchesResult,
-    productsResult,
+    allCounts,
+    allBranches,
+    allProducts,
   ] = await Promise.all([
-    context.supabase.rpc('dokkan_list_inventory_counts', {
-      p_store_id: context.storeId,
-      p_branch_id: branchId,
-      p_status: status,
-    }),
+    fetchAllPages<InventoryCountSummary>(
+      (from, to) =>
+        context.supabase
+          .rpc('dokkan_list_inventory_counts', {
+            p_store_id: context.storeId,
+            p_branch_id: branchId,
+            p_status: status,
+          })
+          .order('created_at', { ascending: false })
+          .order('count_id', { ascending: true })
+          .range(from, to),
+      'تعذر تحميل قائمة الجرد.'
+    ),
 
-    context.supabase
-      .from('dokkan_branches')
-      .select('id, store_id, name, address, status')
-      .eq('store_id', context.storeId)
-      .order('created_at', { ascending: true }),
+    fetchAllPages<InventoryCountBranch>(
+      (from, to) =>
+        context.supabase
+          .from('dokkan_branches')
+          .select('id, store_id, name, address, status')
+          .eq('store_id', context.storeId)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to),
+      'تعذر تحميل الفروع.'
+    ),
 
-    context.supabase
-      .from('dokkan_products')
-      .select(`
-        id,
-        store_id,
-        name,
-        category,
-        brand,
-        status,
-        dokkan_product_variants(
-          id,
-          sku,
-          barcode,
-          size,
-          color,
-          price,
-          cost
-        )
-      `)
-      .eq('store_id', context.storeId)
-      .order('created_at', { ascending: true }),
+    fetchAllPages<InventoryCountProduct>(
+      (from, to) =>
+        context.supabase
+          .from('dokkan_products')
+          .select(`
+            id,
+            store_id,
+            name,
+            category,
+            brand,
+            status,
+            dokkan_product_variants(
+              id,
+              sku,
+              barcode,
+              size,
+              color,
+              price,
+              cost
+            )
+          `)
+          .eq('store_id', context.storeId)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to),
+      'تعذر تحميل المنتجات.'
+    ),
   ])
-
-  if (countsResult.error) {
-    console.error(
-      '[Inventory Counts] List failed:',
-      countsResult.error.code
-    )
-    throw new Error('تعذر تحميل قائمة الجرد.')
-  }
-
-  if (branchesResult.error) {
-    console.error(
-      '[Inventory Counts] Branches failed:',
-      branchesResult.error.code
-    )
-    throw new Error('تعذر تحميل الفروع.')
-  }
-
-  if (productsResult.error) {
-    console.error(
-      '[Inventory Counts] Products failed:',
-      productsResult.error.code
-    )
-    throw new Error('تعذر تحميل المنتجات.')
-  }
-
-  const allCounts =
-    (countsResult.data ?? []) as InventoryCountSummary[]
-
-  const allBranches =
-    (branchesResult.data ?? []) as InventoryCountBranch[]
 
   const visibleCounts =
     allowedBranchIds === null
@@ -275,8 +304,7 @@ export async function getInventoryCountsPageData(input?: {
     ),
     counts: visibleCounts,
     branches: visibleBranches,
-    products: (productsResult.data ??
-      []) as InventoryCountProduct[],
+    products: allProducts,
   }
 }
 
