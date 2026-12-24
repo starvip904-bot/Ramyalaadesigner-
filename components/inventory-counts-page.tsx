@@ -92,6 +92,24 @@ function formatDate(value: string | null | undefined) {
   })
 }
 
+function getInventoryEventLabel(eventType: string) {
+  const labels: Record<string, string> = {
+    created: 'إنشاء الجرد',
+    count_created: 'إنشاء الجرد',
+    started: 'بدء العد',
+    count_started: 'بدء العد',
+    item_added: 'إضافة صنف إلى الجرد',
+    quantity_recorded: 'تسجيل كمية فعلية',
+    item_counted: 'تسجيل كمية فعلية',
+    submitted_for_review: 'إرسال الجرد للمراجعة',
+    review_submitted: 'إرسال الجرد للمراجعة',
+    approved: 'اعتماد الجرد',
+    count_approved: 'اعتماد الجرد',
+  }
+
+  return labels[eventType] || eventType.replaceAll('_', ' ')
+}
+
 function getVariantLabel(variant: VariantOption) {
   const details = [
     variant.size ? `المقاس ${variant.size}` : null,
@@ -245,11 +263,21 @@ export default function InventoryCountsPage({
   const countedItems =
     details?.items.filter((item) => item.actual_quantity !== null).length || 0
   const totalItems = details?.items.length || 0
-  const totalDifference =
-    details?.items.reduce(
-      (sum, item) => sum + Number(item.difference || 0),
-      0
-    ) || 0
+
+  const positiveDifference =
+    details?.items.reduce((sum, item) => {
+      const difference = Number(item.difference || 0)
+      return difference > 0 ? sum + difference : sum
+    }, 0) || 0
+
+  const negativeDifference =
+    details?.items.reduce((sum, item) => {
+      const difference = Number(item.difference || 0)
+      return difference < 0 ? sum + Math.abs(difference) : sum
+    }, 0) || 0
+
+  const totalDifference = positiveDifference - negativeDifference
+
   const countProgress =
     totalItems > 0 ? Math.round((countedItems / totalItems) * 100) : 0
 
@@ -388,7 +416,9 @@ export default function InventoryCountsPage({
       setSelectedId(newId)
       setMessage('تم إنشاء الجرد بنجاح.')
     })
-  }  function addItem() {
+  }
+
+  function addItem() {
     if (!selectedId || !details || !variantId) {
       setErrorMessage('اختر متغير المنتج أولًا.')
       return
@@ -497,8 +527,7 @@ export default function InventoryCountsPage({
     <div dir="rtl" className="space-y-6 pb-10">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--brand-soft)] text-[var(--brand)]">
+          <div className="flex items-center gap-2">            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--brand-soft)] text-[var(--brand)]">
               <ClipboardList className="h-5 w-5" />
             </span>
             <div>
@@ -683,9 +712,7 @@ export default function InventoryCountsPage({
             </button>
           </div>
         </section>
-      )}
-
-      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(290px,0.82fr)_minmax(0,1.8fr)]">
+      )}      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(290px,0.82fr)_minmax(0,1.8fr)]">
         <aside className="dokkan-card min-w-0 overflow-hidden">
           <div className="border-b border-[var(--line)] p-4">
             <div className="flex items-center justify-between gap-2">
@@ -759,7 +786,9 @@ export default function InventoryCountsPage({
                 مسح الفلاتر
               </button>
             )}
-          </div>          <div className="max-h-[760px] space-y-2 overflow-y-auto p-3">
+          </div>
+
+          <div className="max-h-[760px] space-y-2 overflow-y-auto p-3">
             {filteredCounts.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[var(--line)] px-4 py-10 text-center">
                 <Filter className="mx-auto h-8 w-8 dokkan-text-muted" />
@@ -937,9 +966,7 @@ export default function InventoryCountsPage({
                     <div className="mt-4 rounded-xl bg-[var(--surface-secondary)] p-3 text-sm leading-6 text-[var(--foreground)]">
                       {details.count.notes}
                     </div>
-                  )}
-
-                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  )}                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
                       <p className="text-xs dokkan-text-muted">إجمالي الأصناف</p>
                       <p className="mt-1 text-xl font-bold text-[var(--foreground)]">
@@ -956,6 +983,18 @@ export default function InventoryCountsPage({
                       <p className="text-xs dokkan-text-muted">لم يتم عدّه</p>
                       <p className="mt-1 text-xl font-bold text-[var(--warning)]">
                         {formatNumber(totalItems - countedItems)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--success)]/20 bg-[var(--success)]/5 p-3">
+                      <p className="text-xs dokkan-text-muted">إجمالي الزيادة</p>
+                      <p className="mt-1 text-xl font-bold text-[var(--success)]">
+                        {formatNumber(positiveDifference)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--danger)]/20 bg-[var(--danger)]/5 p-3">
+                      <p className="text-xs dokkan-text-muted">إجمالي العجز</p>
+                      <p className="mt-1 text-xl font-bold text-[var(--danger)]">
+                        {formatNumber(negativeDifference)}
                       </p>
                     </div>
                     <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
@@ -989,7 +1028,64 @@ export default function InventoryCountsPage({
                     </div>
                   </div>
                 </div>
-              </section>              {(isDraft || isCounting) && (
+              </section>
+
+              <section className="dokkan-card overflow-hidden">
+                <div className="border-b border-[var(--line)] p-4 sm:px-5">
+                  <div className="flex items-center gap-2">
+                    <Activity className="h-5 w-5 text-[var(--brand)]" />
+                    <div>
+                      <h3 className="font-bold text-[var(--foreground)]">
+                        السجل الزمني للجرد
+                      </h3>
+                      <p className="mt-1 text-xs dokkan-text-muted">
+                        تسلسل العمليات المسجلة على عملية الجرد.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {details.events.length === 0 ? (
+                  <div className="px-5 py-8 text-center text-sm dokkan-text-muted">
+                    لا توجد أحداث مسجلة لهذه العملية.
+                  </div>
+                ) : (
+                  <div className="space-y-0 px-4 py-2 sm:px-5">
+                    {[...details.events]
+                      .sort(
+                        (a, b) =>
+                          new Date(b.created_at).getTime() -
+                          new Date(a.created_at).getTime()
+                      )
+                      .map((event, index) => (
+                        <div
+                          key={event.id}
+                          className="relative flex gap-3 py-3"
+                        >
+                          <div className="flex w-8 shrink-0 flex-col items-center">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
+                              <Clock3 className="h-4 w-4" />
+                            </span>
+                            {index < details.events.length - 1 && (
+                              <span className="mt-1 min-h-5 w-px flex-1 bg-[var(--line)]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 rounded-xl bg-[var(--surface-secondary)] p-3">
+                            <p className="font-semibold text-[var(--foreground)]">
+                              {getInventoryEventLabel(event.event_type)}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs dokkan-text-muted">
+                              <span>{formatDate(event.created_at)}</span>
+                              <span>تم تسجيلها بواسطة مستخدم بالنظام</span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </section>
+
+              {(isDraft || isCounting) && (
                 <section className="flex flex-wrap gap-2">
                   {isDraft && (
                     <button
@@ -1173,9 +1269,7 @@ export default function InventoryCountsPage({
                                 {formatNumber(item.difference)}
                               </p>
                             </div>
-                          </div>
-
-                          {isCounting && (
+                          </div>                          {isCounting && (
                             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
                               <label className="min-w-0 flex-1">
                                 <span className="dokkan-label mb-2 block">
