@@ -1,3 +1,4 @@
+
 'use client'
 
 import Link from 'next/link'
@@ -20,9 +21,8 @@ import {
   ClipboardList,
   Sparkles,
   Settings2,
-  Boxes,
-  CircleDollarSign,
   Wallet,
+  CircleDollarSign,
   X,
 } from 'lucide-react'
 
@@ -52,8 +52,7 @@ const navGroups: NavGroup[] = [
       { label: 'قائمة المنتجات', href: '/inventory', icon: Package, section: 'المنتجات والمخزون' },
       { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList, section: 'المنتجات والمخزون' },
       { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight, section: 'المنتجات والمخزون' },
-      { label: 'الموردون', href: '/suppliers', icon: Boxes, section: 'الموردون والمشتريات' },
-      { label: 'فواتير المشتريات', href: '/purchases', icon: Truck, section: 'الموردون والمشتريات' },
+      { label: 'الموردون والمشتريات', href: '/purchases', icon: Truck, section: 'الموردون والمشتريات' },
     ],
   },
   {
