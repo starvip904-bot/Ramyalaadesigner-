@@ -1,3 +1,4 @@
+
 import DokkanApp from '@/components/dokkan-app'
 import SupplierPurchasesHub from '@/components/supplier-purchases-hub'
 import PurchasesPage from '@/components/purchases-page'
@@ -32,12 +33,16 @@ export default async function PurchasesRoutePage() {
 
   try {
     await requireStorePinSession(context, 'owner')
+
     ;[suppliers, purchases] = await Promise.all([
       listDokkanSuppliers(storeId),
       listDokkanPurchases(storeId),
     ])
   } catch (error) {
-    if (error instanceof Error && error.message === 'STORE_PIN_REQUIRED') {
+    if (
+      error instanceof Error &&
+      error.message === 'STORE_PIN_REQUIRED'
+    ) {
       return (
         <DokkanApp
           type="purchases"
@@ -46,13 +51,17 @@ export default async function PurchasesRoutePage() {
         />
       )
     }
+
     throw error
   }
 
   try {
     catalog = await listDokkanPurchaseCatalog(storeId)
   } catch (error) {
-    if (error instanceof Error && error.message === 'STORE_PIN_REQUIRED') {
+    if (
+      error instanceof Error &&
+      error.message === 'STORE_PIN_REQUIRED'
+    ) {
       catalogNeedsPin = true
     } else {
       throw error
@@ -65,11 +74,13 @@ export default async function PurchasesRoutePage() {
       user={user}
       content={
         <SupplierPurchasesHub
-          initialTab="purchases"
-          suppliers={(suppliers ?? []).map((supplier: (typeof suppliers)[number]) => ({
-            id: supplier.id,
-            name: supplier.name,
-          }))}
+          initialTab="suppliers"
+          suppliers={(suppliers ?? []).map(
+            (supplier: (typeof suppliers)[number]) => ({
+              id: supplier.id,
+              name: supplier.name,
+            })
+          )}
           suppliersContent={
             <SuppliersManagementPage
               storeId={storeId}
