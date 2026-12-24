@@ -16,6 +16,14 @@ type CustomerSaveResult =
   | { ok: true; id: string; diagnosticId: string }
   | { ok: false; diagnosticId: string; message: string }
 
+export type SupplierSaveResult =
+  | { ok: true; id: string }
+  | {
+      ok: false
+      code: 'PIN_REQUIRED' | 'SAVE_FAILED'
+      message: string
+    }
+
 class PhaseError extends Error {
   constructor(
     public readonly phase: SavePhase,
@@ -278,28 +286,69 @@ export async function createSupplier(input: {
   phone?: string
   address?: string
   notes?: string
-}) {
-  const storeId = await assertStoreMembership(
-    input.storeId,
-    'create-supplier'
-  )
+}): Promise<SupplierSaveResult> {
+  try {
+    const name = input.name.trim()
 
-  const id = await callRpc<string>(
-    'dokkan_create_supplier',
-    {
-      p_store_id: storeId,
-      p_name: input.name,
-      p_phone: input.phone ?? null,
-      p_address: input.address ?? null,
-      p_notes: input.notes ?? null,
-    },
-    'create-supplier',
-    'inventory'
-  )
+    if (!name) {
+      return {
+        ok: false,
+        code: 'SAVE_FAILED',
+        message: 'اسم المورد مطلوب',
+      }
+    }
 
-  revalidatePath('/suppliers')
+    const storeId = await assertStoreMembership(
+      input.storeId,
+      'create-supplier'
+    )
 
-  return id
+    const id = await callRpc<string>(
+      'dokkan_create_supplier',
+      {
+        p_store_id: storeId,
+        p_name: name,
+        p_phone: input.phone ?? null,
+        p_address: input.address ?? null,
+        p_notes: input.notes ?? null,
+      },
+      'create-supplier',
+      'inventory'
+    )
+
+    revalidatePath('/suppliers')
+    revalidatePath('/purchases')
+
+    return {
+      ok: true,
+      id,
+    }
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === 'STORE_PIN_REQUIRED'
+    ) {
+      return {
+        ok: false,
+        code: 'PIN_REQUIRED',
+        message: 'يلزم إدخال PIN المخزون لاستكمال إضافة المورد.',
+      }
+    }
+
+    console.error('[v0] Phase 1 supplier save failed', {
+      phase:
+        error instanceof PhaseError
+          ? error.phase
+          : 'RPC',
+      digest: getErrorDigest(error),
+    })
+
+    return {
+      ok: false,
+      code: 'SAVE_FAILED',
+      message: toSafeMessage(error),
+    }
+  }
 }
 
 export async function updateSupplier(input: {
