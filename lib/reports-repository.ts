@@ -1,10 +1,27 @@
-
 import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
 
 const PAGE_SIZE = 1000
 const ID_BATCH_SIZE = 200
+
+type CashClosingReportRow = {
+  id: string
+  branch_id: string
+  business_date: string
+  opening_balance: number | string
+  cash_sales: number | string
+  cash_returns: number | string
+  exchange_collected: number | string
+  exchange_refunded: number | string
+  supplier_payments: number | string
+  cash_expenses: number | string
+  expected_balance: number | string | null
+  actual_balance: number | string | null
+  difference: number | string | null
+  status: string
+  closed_at: string | null
+}
 
 async function fetchAllPages<T>(
   loadPage: (
@@ -112,7 +129,7 @@ export async function getReportsPageData() {
         .range(from, to)
     ),
 
-    fetchAllPages((from, to) =>
+    fetchAllPages<CashClosingReportRow>((from, to) =>
       supabase
         .from('dokkan_cash_closings')
         .select(
@@ -134,6 +151,7 @@ export async function getReportsPageData() {
             'closed_at',
           ].join(', ')
         )
+        .returns<CashClosingReportRow[]>()
         .eq('store_id', storeId)
         .eq('status', 'closed')
         .order('business_date', { ascending: false })
