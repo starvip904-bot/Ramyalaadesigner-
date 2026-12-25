@@ -116,6 +116,11 @@ function getReturnErrorMessage(error: unknown): string {
     return 'الفرع المرتبط بالفاتورة لا يطابق الفرع المحدد للعملية.'
   }
 
+  // الأصناف غير الموجودة في الفاتورة
+  if (message.includes('item not found in sale')) {
+    return 'أحد المنتجات غير موجود في الفاتورة الأصلية.'
+  }
+
   // كميات المرتجع
   if (
     message.includes('return quantity exceeds available quantity') ||
@@ -125,8 +130,25 @@ function getReturnErrorMessage(error: unknown): string {
     return 'الكمية المطلوبة أكبر من الكمية المتبقية القابلة للمرتجع.'
   }
 
-  if (message.includes('item not found in sale')) {
-    return 'أحد المنتجات غير موجود في الفاتورة الأصلية.'
+  if (message.includes('invalid return quantity')) {
+    return 'كمية المرتجع غير صحيحة. راجع الكمية المدخلة.'
+  }
+
+  // بيانات أصناف المرتجع والاستبدال
+  if (message.includes('invalid return item')) {
+    return 'بيانات أحد أصناف المرتجع غير صحيحة. راجع الصنف والكمية.'
+  }
+
+  if (message.includes('invalid replacement item')) {
+    return 'بيانات أحد الأصناف البديلة غير صحيحة. راجع الصنف والكمية.'
+  }
+
+  if (message.includes('invalid product variant')) {
+    return 'أحد خيارات المنتج غير صالح أو لم يعد متاحًا.'
+  }
+
+  if (message.includes('invalid exchange product')) {
+    return 'أحد المنتجات البديلة غير صالح أو لم يعد متاحًا.'
   }
 
   // مخزون الاستبدال
@@ -145,6 +167,14 @@ function getReturnErrorMessage(error: unknown): string {
   }
 
   // طرق الدفع والتسوية
+  if (message.includes('invalid refund method')) {
+    return 'طريقة رد المبلغ غير صحيحة. اختر طريقة دفع معتمدة.'
+  }
+
+  if (message.includes('invalid exchange settlement method')) {
+    return 'طريقة تسوية فرق السعر غير صحيحة. اختر طريقة دفع معتمدة.'
+  }
+
   if (message.includes('exchange settlement method required')) {
     return 'حدد طريقة تحصيل أو رد فرق السعر لإتمام الاستبدال.'
   }
@@ -153,29 +183,55 @@ function getReturnErrorMessage(error: unknown): string {
     return 'طريقة رد المبلغ مطلوبة لإتمام عملية المرتجع.'
   }
 
-  // بيانات الأصناف والكميات
+  // مبالغ المرتجع والاسترداد
+  if (message.includes('return amount exceeds remaining sale value')) {
+    return 'قيمة المرتجع تتجاوز القيمة المتبقية من الفاتورة.'
+  }
+
+  if (message.includes('refund exceeds paid amount')) {
+    return 'مبلغ الاسترداد أكبر من المبلغ الذي تم دفعه بالفعل.'
+  }
+
+  if (message.includes('return amount exceeds')) {
+    return 'قيمة المرتجع تتجاوز المبلغ المسموح به لهذه الفاتورة.'
+  }
+
+  // تسوية فرق سعر الاستبدال
+  if (message.includes('existing exchange settlement mismatch')) {
+    return 'بيانات تسوية فرق السعر لا تطابق عملية الاستبدال الحالية.'
+  }
+
+  if (message.includes('unexpected exchange settlement')) {
+    return 'حدث تعارض في تسوية فرق السعر. راجع بيانات عملية الاستبدال.'
+  }
+
+  // منع تكرار تنفيذ العملية
+  if (
+    message.includes('idempotency key reused with different return items') ||
+    message.includes('idempotency key reused with different return details')
+  ) {
+    return 'تم استخدام معرّف العملية سابقًا مع بيانات مرتجع مختلفة. لا تنشئ عملية جديدة قبل مراجعة العملية السابقة.'
+  }
+
+  if (
+    message.includes('idempotency key reused with different exchange items') ||
+    message.includes('idempotency key reused with different exchange details')
+  ) {
+    return 'تم استخدام معرّف العملية سابقًا مع بيانات استبدال مختلفة. لا تنشئ عملية جديدة قبل مراجعة العملية السابقة.'
+  }
+
+  if (message.includes('idempotency key already used')) {
+    return 'معرّف العملية مستخدم بالفعل. أعد المحاولة بنفس العملية ولا تنشئ عملية جديدة.'
+  }
+
+  // أخطاء بيانات الأصناف العامة
   if (
     message.includes('invalid return') ||
     message.includes('invalid exchange') ||
-    message.includes('invalid return quantity') ||
-    message.includes('invalid exchange quantity') ||
     message.includes('duplicate return item') ||
     message.includes('duplicate exchange item')
   ) {
     return 'راجع بيانات الأصناف والكميات وحالة الأصناف المرتجعة.'
-  }
-
-  // المبالغ المالية
-  if (
-    message.includes('return amount exceeds') ||
-    message.includes('refund exceeds paid amount')
-  ) {
-    return 'قيمة المرتجع تتجاوز المبلغ المسموح برده من الفاتورة.'
-  }
-
-  // منع تكرار تنفيذ العملية
-  if (message.includes('idempotency key already used')) {
-    return 'معرّف العملية مستخدم بالفعل. أعد المحاولة بنفس العملية ولا تنشئ عملية جديدة.'
   }
 
   // أخطاء الاتصال
