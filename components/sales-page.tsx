@@ -1,3 +1,4 @@
+
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -17,6 +18,8 @@ import {
   Package,
   Filter,
   RotateCcw,
+  ChevronRight,
+  ChevronLeft,
 } from 'lucide-react'
 
 type Relation<T> = T | T[] | null
@@ -39,6 +42,9 @@ export type DokkanSale = {
   branch_id: string
   subtotal: number
   discount: number
+  tax_enabled: boolean | null
+  tax_rate: number | null
+  tax_amount: number | null
   total: number
   amount_paid: number
   remaining: number
@@ -93,6 +99,18 @@ function statusStyle(value: string) {
   return 'bg-slate-100 text-slate-700 ring-slate-200'
 }
 
+function localDate(value: string) {
+  const date = new Date(value)
+
+  if (Number.isNaN(date.getTime())) return ''
+
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
 function SummaryCard({
   title,
   value,
@@ -136,6 +154,29 @@ export default function SalesPage({
   const [search, setSearch] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  const [branchId, setBranchId] = useState('')
+  const [status, setStatus] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('')
+  const [page, setPage] = useState(1)
+
+  const pageSize = 20
+
+  const branches = useMemo(() => {
+    const map = new Map<string, string>()
+
+    sales.forEach((sale) => {
+      const branch = one(sale.dokkan_branches)
+
+      if (sale.branch_id && branch?.name) {
+        map.set(sale.branch_id, branch.name)
+      }
+    })
+
+    return Array.from(map.entries()).map(([id, name]) => ({
+      id,
+      name,
+    }))
+  }, [sales])
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -143,6 +184,7 @@ export default function SalesPage({
     return sales.filter((sale) => {
       const customer = one(sale.dokkan_customers)
       const number = invoiceNumber(sale.id).toLowerCase()
+      const date = localDate(sale.created_at)
 
       const matchesSearch =
         !query ||
@@ -151,13 +193,31 @@ export default function SalesPage({
         (customer?.name || '').toLowerCase().includes(query) ||
         (customer?.phone || '').includes(query)
 
-      const date = sale.created_at.slice(0, 10)
       const matchesFrom = !from || date >= from
       const matchesTo = !to || date <= to
+      const matchesBranch = !branchId || sale.branch_id === branchId
+      const matchesStatus = !status || sale.status === status
+      const matchesPayment =
+        !paymentMethod || sale.payment_method === paymentMethod
 
-      return matchesSearch && matchesFrom && matchesTo
+      return (
+        matchesSearch &&
+        matchesFrom &&
+        matchesTo &&
+        matchesBranch &&
+        matchesStatus &&
+        matchesPayment
+      )
     })
-  }, [sales, search, from, to])
+  }, [sales, search, from, to, branchId, status, paymentMethod])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+
+  const paginatedSales = useMemo(() => {
+    const start = (safePage - 1) * pageSize
+    return filtered.slice(start, start + pageSize)
+  }, [filtered, safePage])
 
   const totalSales = filtered.reduce(
     (sum, sale) => sum + Number(sale.total || 0),
@@ -174,12 +234,23 @@ export default function SalesPage({
     0
   )
 
-  const hasFilters = Boolean(search || from || to)
+  const hasFilters = Boolean(
+    search || from || to || branchId || status || paymentMethod
+  )
 
   function resetFilters() {
     setSearch('')
     setFrom('')
     setTo('')
+    setBranchId('')
+    setStatus('')
+    setPaymentMethod('')
+    setPage(1)
+  }
+
+  function updateFilter(callback: (value: string) => void, value: string) {
+    callback(value)
+    setPage(1)
   }
 
   return (
@@ -240,7 +311,7 @@ export default function SalesPage({
 
       <section className="no-print grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <SummaryCard
-          title="إجمالي المبيعات المعروضة"
+          title="إجمالي المبيعات المطابقة للفلاتر"
           value={money(totalSales)}
           icon={CircleDollarSign}
           accent="brand"
@@ -273,7 +344,7 @@ export default function SalesPage({
                 البحث والتصفية
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                ابحث عن فاتورة أو حدد فترة زمنية.
+                ابحث عن فاتورة أو حدد الفرع والحالة وطريقة الدفع والفترة الزمنية.
               </p>
             </div>
           </div>
@@ -298,13 +369,69 @@ export default function SalesPage({
 
           <input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => updateFilter(setSearch, event.target.value)}
             placeholder="ابحث برقم الفاتورة أو اسم العميل أو رقم الهاتف..."
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3.5 pr-11 pl-4 text-sm text-[#142B45] outline-none transition placeholder:text-slate-400 focus:border-[#159B9B] focus:bg-white focus:ring-4 focus:ring-teal-50"
           />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <label className="block text-sm font-semibold text-slate-600">
+            <span className="mb-2 flex items-center gap-2">
+              <Store size={16} className="text-teal-700" />
+              الفرع
+            </span>
+
+            <select
+              value={branchId}
+              onChange={(event) => updateFilter(setBranchId, event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[#142B45] outline-none focus:border-[#159B9B] focus:bg-white"
+            >
+              <option value="">كل الفروع</option>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block text-sm font-semibold text-slate-600">
+            <span className="mb-2 flex items-center gap-2">
+              <ReceiptText size={16} className="text-teal-700" />
+              حالة الفاتورة
+            </span>
+
+            <select
+              value={status}
+              onChange={(event) => updateFilter(setStatus, event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[#142B45] outline-none focus:border-[#159B9B] focus:bg-white"
+            >
+              <option value="">كل الحالات</option>
+              <option value="completed">مكتملة</option>
+              <option value="returned">مسترجعة</option>
+              <option value="partially_returned">مرتجع جزئي</option>
+            </select>
+          </label>
+
+          <label className="block text-sm font-semibold text-slate-600">
+            <span className="mb-2 flex items-center gap-2">
+              <CreditCard size={16} className="text-teal-700" />
+              طريقة الدفع
+            </span>
+
+            <select
+              value={paymentMethod}
+              onChange={(event) => updateFilter(setPaymentMethod, event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[#142B45] outline-none focus:border-[#159B9B] focus:bg-white"
+            >
+              <option value="">كل طرق الدفع</option>
+              <option value="cash">نقدي</option>
+              <option value="card">بطاقة</option>
+              <option value="transfer">تحويل</option>
+            </select>
+          </label>
+
           <label className="block text-sm font-semibold text-slate-600">
             <span className="mb-2 flex items-center gap-2">
               <CalendarDays size={16} className="text-teal-700" />
@@ -314,8 +441,8 @@ export default function SalesPage({
             <input
               type="date"
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[#142B45] outline-none transition focus:border-[#159B9B] focus:bg-white focus:ring-4 focus:ring-teal-50"
+              onChange={(event) => updateFilter(setFrom, event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[#142B45] outline-none focus:border-[#159B9B] focus:bg-white"
             />
           </label>
 
@@ -328,8 +455,8 @@ export default function SalesPage({
             <input
               type="date"
               value={to}
-              onChange={(event) => setTo(event.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[#142B45] outline-none transition focus:border-[#159B9B] focus:bg-white focus:ring-4 focus:ring-teal-50"
+              onChange={(event) => updateFilter(setTo, event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[#142B45] outline-none focus:border-[#159B9B] focus:bg-white"
             />
           </label>
         </div>
@@ -342,12 +469,12 @@ export default function SalesPage({
               سجل الفواتير
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              الفواتير المسجلة في قاعدة بيانات المتجر.
+              عرض {paginatedSales.length.toLocaleString('ar-EG')} فاتورة في الصفحة من أصل {filtered.length.toLocaleString('ar-EG')} نتيجة مطابقة.
             </p>
           </div>
 
           <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600">
-            النتائج: {filtered.length.toLocaleString('ar-EG')}
+            الصفحة {safePage.toLocaleString('ar-EG')} من {totalPages.toLocaleString('ar-EG')}
           </span>
         </div>
 
@@ -368,7 +495,7 @@ export default function SalesPage({
             </thead>
 
             <tbody>
-              {filtered.map((sale) => {
+              {paginatedSales.map((sale) => {
                 const customer = one(sale.dokkan_customers)
                 const branch = one(sale.dokkan_branches)
 
@@ -425,7 +552,7 @@ export default function SalesPage({
                 )
               })}
 
-              {!filtered.length && (
+              {!paginatedSales.length && (
                 <tr>
                   <td colSpan={9} className="p-12 text-center">
                     <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
@@ -437,7 +564,7 @@ export default function SalesPage({
                     </p>
 
                     <p className="mt-2 text-sm text-slate-500">
-                      جرّب تغيير كلمات البحث أو نطاق التاريخ.
+                      جرّب تغيير كلمات البحث أو الفلاتر.
                     </p>
 
                     {hasFilters && (
@@ -454,6 +581,34 @@ export default function SalesPage({
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 p-4">
+          <p className="text-xs text-slate-500">
+            عرض الصفحة {safePage.toLocaleString('ar-EG')} من {totalPages.toLocaleString('ar-EG')}
+          </p>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronRight size={16} />
+              السابق
+            </button>
+
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              التالي
+              <ChevronLeft size={16} />
+            </button>
+          </div>
         </div>
       </section>
 
@@ -659,6 +814,19 @@ export default function SalesPage({
                   {money(selected.discount)}
                 </strong>
               </div>
+
+              {selected.tax_enabled && (
+                <>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500">
+                      الضريبة ({Number(selected.tax_rate || 0).toLocaleString('ar-EG')}%)
+                    </span>
+                    <strong className="text-[#142B45]">
+                      {money(Number(selected.tax_amount || 0))}
+                    </strong>
+                  </div>
+                </>
+              )}
 
               <div className="flex justify-between gap-3 border-t border-slate-200 pt-3 text-base">
                 <span className="font-bold text-[#142B45]">الإجمالي</span>
