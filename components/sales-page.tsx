@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
@@ -36,6 +35,14 @@ type SaleItem = {
     color: string | null
     dokkan_products: Relation<{ name: string }>
   }>
+}
+
+type SalesSummary = {
+  totalSales: number
+  totalPaid: number
+  totalRemaining: number
+  totalDiscount: number
+  totalTax: number
 }
 
 export type DokkanSale = {
@@ -154,6 +161,15 @@ export default function SalesPage({
     Math.max(1, initialTotalPages)
   )
 
+  const [summary, setSummary] = useState<SalesSummary>({
+    totalSales: 0,
+    totalPaid: 0,
+    totalRemaining: 0,
+    totalDiscount: 0,
+    totalTax: 0,
+  })
+  const [summaryLoaded, setSummaryLoaded] = useState(false)
+
   const [selected, setSelected] = useState<DokkanSale | null>(null)
 
   const [search, setSearch] = useState('')
@@ -174,20 +190,8 @@ export default function SalesPage({
   const paginatedSales = sales
   const safePage = Math.min(page, totalPages)
 
-  const totalSales = sales.reduce(
-    (sum, sale) => sum + Number(sale.total || 0),
-    0
-  )
-
-  const totalPaid = sales.reduce(
-    (sum, sale) => sum + Number(sale.amount_paid || 0),
-    0
-  )
-
-  const totalRemaining = sales.reduce(
-    (sum, sale) => sum + Number(sale.remaining || 0),
-    0
-  )
+  const summaryValue = (value: number) =>
+    summaryLoaded ? money(value) : loading ? 'جارٍ الحساب...' : '—'
 
   const hasFilters = Boolean(
     search || from || to || branchId || status || paymentMethod
@@ -211,6 +215,7 @@ export default function SalesPage({
     const timer = window.setTimeout(async () => {
       setLoading(true)
       setLoadError('')
+      setSummaryLoaded(false)
 
       try {
         const result = await getSalesPage({
@@ -245,6 +250,9 @@ export default function SalesPage({
         setTotalCount(result.data.totalCount)
         setTotalPages(Math.max(1, result.data.totalPages))
         setPage(result.data.page)
+
+        setSummary(result.data.summary)
+        setSummaryLoaded(true)
 
         setSelected((current) =>
           current &&
@@ -357,24 +365,38 @@ export default function SalesPage({
 
       <section className="no-print grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <SummaryCard
-          title="إجمالي مبيعات الصفحة الحالية"
-          value={money(totalSales)}
+          title="إجمالي المبيعات لكل النتائج"
+          value={summaryValue(summary.totalSales)}
           icon={CircleDollarSign}
           accent="brand"
         />
 
         <SummaryCard
           title="إجمالي المدفوع"
-          value={money(totalPaid)}
+          value={summaryValue(summary.totalPaid)}
           icon={Wallet}
           accent="green"
         />
 
         <SummaryCard
           title="إجمالي المتبقي"
-          value={money(totalRemaining)}
+          value={summaryValue(summary.totalRemaining)}
           icon={ReceiptText}
           accent="orange"
+        />
+
+        <SummaryCard
+          title="إجمالي الخصومات"
+          value={summaryValue(summary.totalDiscount)}
+          icon={CircleDollarSign}
+          accent="orange"
+        />
+
+        <SummaryCard
+          title="إجمالي الضرائب"
+          value={summaryValue(summary.totalTax)}
+          icon={Wallet}
+          accent="brand"
         />
       </section>
 
