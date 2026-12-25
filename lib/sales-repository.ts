@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
@@ -63,6 +62,52 @@ function isUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 }
 
+/**
+ * يستخرج الجزء السداسي من رقم الفاتورة الظاهر:
+ * INV-12AB أو INV-12AB34CD
+ *
+ * نحتاج 4 أحرف على الأقل لتجنب البحث الواسع جدًا.
+ */
+function getInvoicePrefix(value: string): string | null {
+  const match = value.match(/^INV-([0-9A-F]{4,8})$/i)
+
+  return match ? match[1].toLowerCase() : null
+}
+
+/**
+ * يبحث عن الفواتير التي يبدأ UUID الخاص بها
+ * بنفس أول 4 إلى 8 أحرف الظاهرة في رقم الفاتورة.
+ */
+async function findInvoiceIds(
+  admin: ReturnType<typeof createAdminClient>,
+  storeId: string,
+  prefix: string
+): Promise<string[]> {
+  const lowerPrefix = prefix.padEnd(8, '0')
+  const upperPrefix = prefix.padEnd(8, 'f')
+
+  const lowerBound =
+    `${lowerPrefix}-0000-0000-0000-000000000000`
+
+  const upperBound =
+    `${upperPrefix}-ffff-ffff-ffff-ffffffffffff`
+
+  const { data, error } = await admin
+    .from('dokkan_sales')
+    .select('id')
+    .eq('store_id', storeId)
+    .gte('id', lowerBound)
+    .lte('id', upperBound)
+    .limit(1000)
+
+  if (error) {
+    console.error('[Sales] Invoice number search failed:', error)
+    throw new Error('تعذر البحث برقم الفاتورة')
+  }
+
+  return (data ?? []).map((sale) => sale.id)
+}
+
 export async function getSalesPageData(
   filters: SalesPageFilters = {}
 ) {
@@ -78,6 +123,7 @@ export async function getSalesPageData(
   const admin = createAdminClient()
 
   const page = safePositiveInteger(filters.page, 1, 1000000)
+
   const pageSize = safePositiveInteger(
     filters.pageSize,
     DEFAULT_PAGE_SIZE,
@@ -156,32 +202,53 @@ export async function getSalesPageData(
     }
   }
 
-  let customerIds: string[] | null = null
   const search = escapeSearch(filters.search ?? '')
 
-  if (search && !isUuid(search)) {
-    const { data: customers, error: customersError } = await admin
-      .from('dokkan_customers')
-      .select('id')
-      .eq('store_id', storeId)
-      .or(`name.ilike.%${search}%,phone.ilike.%${search}%`)
-      .limit(500)
+  let customerIds: string[] = []
+  let invoiceIds: string[] = []
 
-    if (customersError) {
-      console.error('[Sales] Customer search failed:', customersError)
-      throw new Error('تعذر البحث في بيانات العملاء')
-    }
+  if (search) {
+    if (isUuid(search)) {
+      invoiceIds = [search]
+    } else {
+      // البحث باسم العميل أو رقم الهاتف.
+      const { data: customers, error: customersError } = await admin
+        .from('dokkan_customers')
+        .select('id')
+        .eq('store_id', storeId)
+        .or(`name.ilike.%${search}%,phone.ilike.%${search}%`)
+        .limit(500)
 
-    customerIds = (customers ?? []).map((customer) => customer.id)
+      if (customersError) {
+        console.error('[Sales] Customer search failed:', customersError)
+        throw new Error('تعذر البحث في بيانات العملاء')
+      }
 
-    if (customerIds.length === 0) {
-      return {
-        sales: [],
-        totalCount: 0,
-        page,
-        pageSize,
-        totalPages: 0,
-        branches,
+      customerIds = (customers ?? []).map(
+        (customer) => customer.id
+      )
+
+      // البحث برقم الفاتورة الظاهر INV-XXXXXXXX.
+      const invoicePrefix = getInvoicePrefix(search)
+
+      if (invoicePrefix) {
+        invoiceIds = await findInvoiceIds(
+          admin,
+          storeId,
+          invoicePrefix
+        )
+      }
+
+      // لا توجد نتائج لا في العملاء ولا في أرقام الفواتير.
+      if (!customerIds.length && !invoiceIds.length) {
+        return {
+          sales: [],
+          totalCount: 0,
+          page,
+          pageSize,
+          totalPages: 0,
+          branches,
+        }
       }
     }
   }
@@ -227,6 +294,7 @@ export async function getSalesPageData(
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
 
+  // الالتزام بفروع الموظف المسموح بها.
   if (allowedBranchIds) {
     query = query.in('branch_id', allowedBranchIds)
   }
@@ -251,11 +319,26 @@ export async function getSalesPageData(
     query = query.lt('created_at', toAt)
   }
 
+  // دمج نتائج رقم الفاتورة وبيانات العميل.
   if (search) {
     if (isUuid(search)) {
       query = query.eq('id', search)
-    } else if (customerIds?.length) {
-      query = query.in('customer_id', customerIds)
+    } else {
+      const conditions: string[] = []
+
+      if (customerIds.length) {
+        conditions.push(
+          `customer_id.in.(${customerIds.join(',')})`
+        )
+      }
+
+      if (invoiceIds.length) {
+        conditions.push(
+          `id.in.(${invoiceIds.join(',')})`
+        )
+      }
+
+      query = query.or(conditions.join(','))
     }
   }
 
@@ -277,6 +360,7 @@ export async function getSalesPageData(
 
     const items = (sale.dokkan_sale_items ?? []).map((item: any) => {
       const variant = normalizeOne(item.dokkan_product_variants)
+
       const product = variant
         ? normalizeOne(variant.dokkan_products)
         : null
