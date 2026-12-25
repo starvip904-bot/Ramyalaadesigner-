@@ -105,7 +105,14 @@ export default function PosPage({
   taxRate,
 }: PosPageProps) {
   const router = useRouter()
-  const requestKey = useRef<string | null>(null)
+
+  // يحتفظ المفتاح ببصمة بيانات الفاتورة حتى لا يتغير عند إعادة
+  // المحاولة بنفس البيانات، ويتغير تلقائيًا عند تعديل الفاتورة.
+  const requestKey = useRef<{
+    fingerprint: string
+    key: string
+  } | null>(null)
+
   const scannerInputRef = useRef<HTMLInputElement>(null)
 
   const [query, setQuery] = useState('')
@@ -232,10 +239,6 @@ export default function PosPage({
   const saleTotal =
     Math.round((taxableAmount + taxAmount + Number.EPSILON) * 100) / 100
 
-  const invalidateRequest = () => {
-    requestKey.current = null
-  }
-
   const addProduct = (product: PosProduct, variant: PosVariant) => {
     const stock = getStock(variant.id)
 
@@ -244,7 +247,6 @@ export default function PosPage({
       return
     }
 
-    invalidateRequest()
     setError(null)
     setMessage(null)
 
@@ -364,7 +366,6 @@ export default function PosPage({
     }
 
     setError(null)
-    invalidateRequest()
 
     setCart((current) =>
       current.map((item) =>
@@ -376,7 +377,6 @@ export default function PosPage({
   }
 
   const removeProduct = (variantId: string) => {
-    invalidateRequest()
     setCart((current) =>
       current.filter((item) => item.productVariantId !== variantId)
     )
@@ -407,9 +407,34 @@ export default function PosPage({
 
     const amountPaid = saleTotal
 
-    if (!requestKey.current) {
-      requestKey.current = crypto.randomUUID()
+    // البصمة تشمل جميع البيانات المؤثرة في الفاتورة.
+    // إعادة المحاولة بنفس البيانات تستخدم المفتاح نفسه.
+    // تعديل أي بيانات ينتج مفتاحًا جديدًا تلقائيًا.
+    const salePayload = {
+      branchId,
+      items: cart.map((item) => ({
+        variantId: item.productVariantId,
+        quantity: item.quantity,
+      })),
+      discountPercent: discount,
+      paymentMethod,
+      customerId: customerId || null,
+      notes,
     }
+
+    const fingerprint = JSON.stringify(salePayload)
+
+    if (
+      !requestKey.current ||
+      requestKey.current.fingerprint !== fingerprint
+    ) {
+      requestKey.current = {
+        fingerprint,
+        key: crypto.randomUUID(),
+      }
+    }
+
+    const idempotencyKey = requestKey.current.key
 
     setSubmitting(true)
     setError(null)
@@ -417,17 +442,9 @@ export default function PosPage({
 
     try {
       const result = await createPosSale({
-        branchId,
-        items: cart.map((item) => ({
-          variantId: item.productVariantId,
-          quantity: item.quantity,
-        })),
-        discountPercent: discount,
+        ...salePayload,
         amountPaid,
-        paymentMethod,
-        customerId: customerId || null,
-        notes,
-        idempotencyKey: requestKey.current,
+        idempotencyKey,
       })
 
       if (!result.ok) {
@@ -893,7 +910,6 @@ export default function PosPage({
                     ? Math.min(100, Math.max(0, value))
                     : 0
                 )
-                invalidateRequest()
               }}
               className="dokkan-input mt-2 w-full rounded-xl px-3 py-3"
             />
