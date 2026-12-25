@@ -17,6 +17,24 @@ export type SalesPageFilters = {
   search?: string
 }
 
+type SalesSummary = {
+  totalSales: number
+  totalPaid: number
+  totalRemaining: number
+  totalDiscount: number
+  totalTax: number
+}
+
+function emptySalesSummary(): SalesSummary {
+  return {
+    totalSales: 0,
+    totalPaid: 0,
+    totalRemaining: 0,
+    totalDiscount: 0,
+    totalTax: 0,
+  }
+}
+
 function normalizeOne<T>(
   value: T | T[] | null | undefined
 ): T | null {
@@ -163,6 +181,7 @@ export async function getSalesPageData(
         pageSize,
         totalPages: 0,
         branches: [],
+        summary: emptySalesSummary(),
       }
     }
   }
@@ -199,6 +218,7 @@ export async function getSalesPageData(
       pageSize,
       totalPages: 0,
       branches,
+      summary: emptySalesSummary(),
     }
   }
 
@@ -248,11 +268,69 @@ export async function getSalesPageData(
           pageSize,
           totalPages: 0,
           branches,
+          summary: emptySalesSummary(),
         }
       }
     }
   }
 
+  /**
+   * تطبيق نفس شروط البحث والفلاتر على استعلام صفحة الفواتير
+   * واستعلام الإجماليات؛ لضمان تطابق الأرقام مع النتائج المعروضة.
+   */
+  const applySalesFilters = (query: any) => {
+    query = query.eq('store_id', storeId)
+
+    if (allowedBranchIds) {
+      query = query.in('branch_id', allowedBranchIds)
+    }
+
+    if (filters.branchId) {
+      query = query.eq('branch_id', filters.branchId)
+    }
+
+    if (filters.status) {
+      query = query.eq('status', filters.status)
+    }
+
+    if (filters.paymentMethod) {
+      query = query.eq('payment_method', filters.paymentMethod)
+    }
+
+    if (fromAt) {
+      query = query.gte('created_at', fromAt)
+    }
+
+    if (toAt) {
+      query = query.lt('created_at', toAt)
+    }
+
+    if (search) {
+      if (isUuid(search)) {
+        query = query.eq('id', search)
+      } else {
+        const conditions: string[] = []
+
+        if (customerIds.length) {
+          conditions.push(
+            `customer_id.in.(${customerIds.join(',')})`
+          )
+        }
+
+        if (invoiceIds.length) {
+          conditions.push(
+            `id.in.(${invoiceIds.join(',')})`
+          )
+        }
+
+        query = query.or(conditions.join(','))
+      }
+    }
+
+    return query
+  }
+
+  // استعلام بيانات الصفحة الحالية فقط.
   let query = admin
     .from('dokkan_sales')
     .select(
@@ -290,57 +368,10 @@ export async function getSalesPageData(
       `,
       { count: 'exact' }
     )
-    .eq('store_id', storeId)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
 
-  // الالتزام بفروع الموظف المسموح بها.
-  if (allowedBranchIds) {
-    query = query.in('branch_id', allowedBranchIds)
-  }
-
-  if (filters.branchId) {
-    query = query.eq('branch_id', filters.branchId)
-  }
-
-  if (filters.status) {
-    query = query.eq('status', filters.status)
-  }
-
-  if (filters.paymentMethod) {
-    query = query.eq('payment_method', filters.paymentMethod)
-  }
-
-  if (fromAt) {
-    query = query.gte('created_at', fromAt)
-  }
-
-  if (toAt) {
-    query = query.lt('created_at', toAt)
-  }
-
-  // دمج نتائج رقم الفاتورة وبيانات العميل.
-  if (search) {
-    if (isUuid(search)) {
-      query = query.eq('id', search)
-    } else {
-      const conditions: string[] = []
-
-      if (customerIds.length) {
-        conditions.push(
-          `customer_id.in.(${customerIds.join(',')})`
-        )
-      }
-
-      if (invoiceIds.length) {
-        conditions.push(
-          `id.in.(${invoiceIds.join(',')})`
-        )
-      }
-
-      query = query.or(conditions.join(','))
-    }
-  }
+  query = applySalesFilters(query)
 
   const offset = (page - 1) * pageSize
 
@@ -386,6 +417,77 @@ export async function getSalesPageData(
 
   const totalCount = count ?? 0
 
+  /**
+   * حساب الإجماليات لكل الفواتير المطابقة للفلاتر،
+   * وليس لفواتير الصفحة الحالية فقط.
+   *
+   * يتم جلب البيانات على دفعات حتى لا نتجاوز حد
+   * الصفوف الذي يعيده Supabase في الطلب الواحد.
+   */
+  const summary = emptySalesSummary()
+  const summaryBatchSize = 1000
+
+  const buildSummaryQuery = (withCount: boolean) => {
+    let summaryQuery = admin
+      .from('dokkan_sales')
+      .select(
+        'id, total, amount_paid, remaining, discount, tax_amount',
+        withCount ? { count: 'exact' } : undefined
+      )
+      .order('id', { ascending: true })
+
+    summaryQuery = applySalesFilters(summaryQuery)
+
+    return summaryQuery
+  }
+
+  let summaryOffset = 0
+  let summaryRowsCount = 0
+  let summaryHasMore = true
+  let includeSummaryCount = true
+
+  while (summaryHasMore) {
+    const summaryQuery = buildSummaryQuery(includeSummaryCount)
+
+    const {
+      data: summaryRows,
+      error: summaryError,
+      count: summaryCount,
+    } = await summaryQuery.range(
+      summaryOffset,
+      summaryOffset + summaryBatchSize - 1
+    )
+
+    if (summaryError) {
+      console.error(
+        '[Sales] Summary calculation failed:',
+        summaryError
+      )
+      throw new Error('تعذر حساب إجماليات المبيعات')
+    }
+
+    const rows = summaryRows ?? []
+
+    if (includeSummaryCount) {
+      summaryRowsCount = summaryCount ?? 0
+      includeSummaryCount = false
+    }
+
+    for (const sale of rows) {
+      summary.totalSales += Number(sale.total || 0)
+      summary.totalPaid += Number(sale.amount_paid || 0)
+      summary.totalRemaining += Number(sale.remaining || 0)
+      summary.totalDiscount += Number(sale.discount || 0)
+      summary.totalTax += Number(sale.tax_amount || 0)
+    }
+
+    summaryOffset += rows.length
+
+    summaryHasMore =
+      rows.length === summaryBatchSize &&
+      summaryOffset < summaryRowsCount
+  }
+
   return {
     sales,
     totalCount,
@@ -393,5 +495,6 @@ export async function getSalesPageData(
     pageSize,
     totalPages: Math.ceil(totalCount / pageSize),
     branches,
+    summary,
   }
 }
