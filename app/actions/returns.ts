@@ -36,46 +36,124 @@ type ReturnActionResult =
 
 const paymentMethods: PaymentMethod[] = ['cash', 'card', 'transfer']
 
-function getReturnErrorMessage(error: unknown) {
-  const message = error instanceof Error
-    ? error.message.toLowerCase()
-    : ''
-
-  if (message.includes('not authorized')) {
-    return 'ليس لديك صلاحية تنفيذ هذه العملية على هذا الفرع'
+// قراءة رسالة الخطأ سواء كانت Error أو كائن Supabase/PostgreSQL.
+function extractErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message.toLowerCase()
   }
 
-  if (message.includes('not authenticated')) {
-    return 'انتهت جلسة الدخول، سجل دخولك مرة أخرى'
+  if (error && typeof error === 'object') {
+    const value = error as {
+      message?: unknown
+      details?: unknown
+      hint?: unknown
+    }
+
+    return [
+      value.message,
+      value.details,
+      value.hint,
+    ]
+      .filter((part): part is string => typeof part === 'string')
+      .join(' ')
+      .toLowerCase()
   }
 
-  if (message.includes('sale already returned')) {
-    return 'هذه الفاتورة تم إرجاعها بالكامل'
+  return typeof error === 'string' ? error.toLowerCase() : ''
+}
+
+function getReturnErrorMessage(error: unknown): string {
+  const message = extractErrorMessage(error)
+
+  // يومية النقدية
+  if (
+    message.includes('open the cash day') ||
+    message.includes('cash day is not open') ||
+    message.includes('no open cash day') ||
+    message.includes('cash day not found') ||
+    message.includes('cash drawer is not open') ||
+    message.includes('daily cash is not open')
+  ) {
+    return 'يجب فتح يومية النقدية لهذا الفرع أولًا قبل تنفيذ المرتجع أو الاستبدال.'
+  }
+
+  // الصلاحيات وتسجيل الدخول
+  if (
+    message.includes('not authorized') ||
+    message.includes('permission denied') ||
+    message.includes('not allowed')
+  ) {
+    return 'ليس لديك صلاحية تنفيذ هذه العملية على هذا الفرع.'
   }
 
   if (
-    message.includes('return quantity exceeds available quantity') ||
-    message.includes('return quantity exceeds sold quantity')
+    message.includes('not authenticated') ||
+    message.includes('unauthorized') ||
+    message.includes('jwt expired')
   ) {
-    return 'الكمية المطلوبة أكبر من الكمية المتبقية القابلة للمرتجع'
+    return 'انتهت جلسة الدخول، سجل دخولك مرة أخرى.'
   }
 
-  if (message.includes('insufficient replacement stock')) {
-    return 'الكمية المتاحة من الصنف البديل غير كافية في هذا الفرع'
+  // الفاتورة
+  if (
+    message.includes('sale not found') ||
+    message.includes('invoice not found')
+  ) {
+    return 'الفاتورة غير موجودة أو لم تعد متاحة.'
   }
 
-  if (message.includes('exchange settlement method required')) {
-    return 'حدد طريقة تحصيل أو رد فرق السعر لإتمام الاستبدال'
+  if (
+    message.includes('sale already returned') ||
+    message.includes('already fully returned')
+  ) {
+    return 'هذه الفاتورة تم إرجاعها بالكامل.'
+  }
+
+  if (
+    message.includes('sale branch mismatch') ||
+    message.includes('branch mismatch')
+  ) {
+    return 'الفرع المرتبط بالفاتورة لا يطابق الفرع المحدد للعملية.'
+  }
+
+  // كميات المرتجع
+  if (
+    message.includes('return quantity exceeds available quantity') ||
+    message.includes('return quantity exceeds sold quantity') ||
+    message.includes('return quantity exceeds')
+  ) {
+    return 'الكمية المطلوبة أكبر من الكمية المتبقية القابلة للمرتجع.'
   }
 
   if (message.includes('item not found in sale')) {
-    return 'أحد المنتجات غير موجود في الفاتورة'
+    return 'أحد المنتجات غير موجود في الفاتورة الأصلية.'
+  }
+
+  // مخزون الاستبدال
+  if (
+    message.includes('insufficient replacement stock') ||
+    message.includes('insufficient stock')
+  ) {
+    return 'الكمية المتاحة من الصنف البديل غير كافية في هذا الفرع.'
+  }
+
+  if (
+    message.includes('replacement item not found') ||
+    message.includes('variant not found')
+  ) {
+    return 'أحد الأصناف البديلة غير موجود أو لم يعد متاحًا.'
+  }
+
+  // طرق الدفع والتسوية
+  if (message.includes('exchange settlement method required')) {
+    return 'حدد طريقة تحصيل أو رد فرق السعر لإتمام الاستبدال.'
   }
 
   if (message.includes('refund method required')) {
-    return 'طريقة رد المبلغ مطلوبة لإتمام العملية'
+    return 'طريقة رد المبلغ مطلوبة لإتمام عملية المرتجع.'
   }
 
+  // بيانات الأصناف والكميات
   if (
     message.includes('invalid return') ||
     message.includes('invalid exchange') ||
@@ -84,21 +162,33 @@ function getReturnErrorMessage(error: unknown) {
     message.includes('duplicate return item') ||
     message.includes('duplicate exchange item')
   ) {
-    return 'راجع بيانات الأصناف والكميات وحالة الأصناف المرتجعة'
+    return 'راجع بيانات الأصناف والكميات وحالة الأصناف المرتجعة.'
   }
 
+  // المبالغ المالية
   if (
     message.includes('return amount exceeds') ||
     message.includes('refund exceeds paid amount')
   ) {
-    return 'قيمة المرتجع تتجاوز المبلغ المسموح به'
+    return 'قيمة المرتجع تتجاوز المبلغ المسموح برده من الفاتورة.'
   }
 
+  // منع تكرار تنفيذ العملية
   if (message.includes('idempotency key already used')) {
-    return 'معرّف العملية مستخدم في عملية أخرى، حاول مرة أخرى'
+    return 'معرّف العملية مستخدم بالفعل. أعد المحاولة بنفس العملية ولا تنشئ عملية جديدة.'
   }
 
-  return 'تعذر تنفيذ العملية حاليًا'
+  // أخطاء الاتصال
+  if (
+    message.includes('fetch failed') ||
+    message.includes('network') ||
+    message.includes('timeout') ||
+    message.includes('connection')
+  ) {
+    return 'حدثت مشكلة في الاتصال. تحقق من الإنترنت ثم أعد المحاولة بنفس العملية.'
+  }
+
+  return 'تعذر تنفيذ العملية بسبب خطأ غير متوقع. حاول مرة أخرى، وإذا استمرت المشكلة تواصل مع الدعم.'
 }
 
 function revalidateReturnPages() {
@@ -228,6 +318,8 @@ export async function createSaleReturn(
       console.error('[Returns] Direct return RPC failed:', {
         code: error.code,
         message: error.message,
+        details: error.details,
+        hint: error.hint,
       })
 
       return {
@@ -240,7 +332,7 @@ export async function createSaleReturn(
     if (!data) {
       return {
         ok: false,
-        message: 'لم يتم استلام رقم عملية المرتجع',
+        message: 'لم يتم استلام رقم عملية المرتجع.',
         retryable: true,
       }
     }
@@ -336,6 +428,8 @@ export async function createSaleExchange(
       console.error('[Returns] Direct exchange RPC failed:', {
         code: error.code,
         message: error.message,
+        details: error.details,
+        hint: error.hint,
       })
 
       return {
@@ -348,7 +442,7 @@ export async function createSaleExchange(
     if (!data) {
       return {
         ok: false,
-        message: 'لم يتم استلام رقم عملية الاستبدال',
+        message: 'لم يتم استلام رقم عملية الاستبدال.',
         retryable: true,
       }
     }
