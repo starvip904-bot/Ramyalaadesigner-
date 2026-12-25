@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { createClient } from '@/lib/supabase/server'
@@ -708,25 +707,33 @@ export async function listDokkanAuditEvents(storeId: string) {
   const { supabase, storeId: scopedStoreId } =
     await getScopedStore(storeId)
 
-  const { data, error } = await supabase
-    .from('dokkan_audit_events')
-    .select(`
-      id,
-      actor_id,
-      action,
-      entity_type,
-      entity_id,
-      metadata,
-      created_at,
-      branch_id
-    `)
-    .eq('store_id', scopedStoreId)
-    .order('created_at', { ascending: false })
-    .limit(100)
-
-  if (error) throw new Error('Unable to load audit log')
-
-  return data ?? []
+  return fetchAllPages<{
+    id: string
+    actor_id: string | null
+    action: string
+    entity_type: string
+    entity_id: string
+    metadata: Record<string, unknown> | null
+    created_at: string
+    branch_id: string | null
+  }>((from, to) =>
+    supabase
+      .from('dokkan_audit_events')
+      .select(`
+        id,
+        actor_id,
+        action,
+        entity_type,
+        entity_id,
+        metadata,
+        created_at,
+        branch_id
+      `)
+      .eq('store_id', scopedStoreId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)
+  )
 }
 
 export async function getDashboardData() {
