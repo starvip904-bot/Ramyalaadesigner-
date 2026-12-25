@@ -455,7 +455,15 @@ export default async function Page({
       <DokkanApp
         type={type}
         user={user}
-        content={<SalesPage initialSales={data.sales} />}
+        content={
+          <SalesPage
+            initialSales={data.sales}
+            initialTotalCount={data.totalCount}
+            initialPage={data.page}
+            initialTotalPages={data.totalPages}
+            initialBranches={data.branches}
+          />
+        }
       />
     )
   }
