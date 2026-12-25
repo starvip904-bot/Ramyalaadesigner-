@@ -32,6 +32,7 @@ import { getExpensesPageData } from '@/lib/expenses-repository'
 import { getCashDrawerPageData } from '@/lib/cash-drawer-repository'
 import { getReportsPageData } from '@/lib/reports-repository'
 import { getReturnsPageData } from '@/lib/returns-repository'
+import { getSalesPageData } from '@/lib/sales-repository'
 import { getInventoryCountsPageData } from '@/lib/inventory-counts-repository'
 import { getInventoryTransfersPageData } from '@/lib/inventory-transfers-repository'
 import { listCustomersWithNetPurchases } from '@/lib/customers-summary-repository'
@@ -448,7 +449,7 @@ export default async function Page({
   }
 
   if (type === 'sales') {
-    const data = await getReturnsPageData()
+    const data = await getSalesPageData()
 
     return (
       <DokkanApp
