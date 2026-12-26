@@ -16,10 +16,10 @@ const PERMISSIONS = [
 type PermissionKey = (typeof PERMISSIONS)[number]
 
 type PermissionInput = {
-  permissionKey: PermissionKey
+  permission_key: PermissionKey
   allowed: boolean
-  branchScope: 'all_assigned' | 'selected'
-  branchIds: string[]
+  branch_scope: 'all_assigned' | 'selected'
+  branch_ids: string[]
 }
 
 export async function getEmployeeAccessConfig(employeeId: string) {
@@ -59,21 +59,21 @@ export async function saveEmployeeAccessConfig(
 
   for (const permission of permissions) {
     if (
-      !PERMISSIONS.includes(permission.permissionKey) ||
-      uniqueKeys.has(permission.permissionKey) ||
+      !PERMISSIONS.includes(permission.permission_key) ||
+      uniqueKeys.has(permission.permission_key) ||
       typeof permission.allowed !== 'boolean' ||
-      !['all_assigned', 'selected'].includes(permission.branchScope) ||
-      !Array.isArray(permission.branchIds)
+      !['all_assigned', 'selected'].includes(permission.branch_scope) ||
+      !Array.isArray(permission.branch_ids)
     ) {
       throw new Error('يوجد إعداد صلاحية غير صحيح')
     }
 
-    uniqueKeys.add(permission.permissionKey)
+    uniqueKeys.add(permission.permission_key)
 
     if (
       permission.allowed &&
-      permission.branchScope === 'selected' &&
-      permission.branchIds.length === 0
+      permission.branch_scope === 'selected' &&
+      permission.branch_ids.length === 0
     ) {
       throw new Error('اختر فرعًا واحدًا على الأقل لهذه الصلاحية')
     }
@@ -83,14 +83,14 @@ export async function saveEmployeeAccessConfig(
       {
         p_store_id: context.storeId,
         p_employee_id: employeeId,
-        p_permission_key: permission.permissionKey,
+        p_permission_key: permission.permission_key,
         p_allowed: permission.allowed,
         p_branch_scope: permission.allowed
-          ? permission.branchScope
+          ? permission.branch_scope
           : 'all_assigned',
         p_branch_ids:
-          permission.allowed && permission.branchScope === 'selected'
-            ? permission.branchIds
+          permission.allowed && permission.branch_scope === 'selected'
+            ? permission.branch_ids
             : [],
       }
     )
@@ -98,9 +98,10 @@ export async function saveEmployeeAccessConfig(
     if (error) {
       console.error(
         '[Employee Access] Permission save failed:',
-        permission.permissionKey,
+        permission.permission_key,
         error.code
       )
+
       throw new Error('تعذر حفظ الصلاحيات. راجع الإعدادات وحاول مرة أخرى')
     }
   }
