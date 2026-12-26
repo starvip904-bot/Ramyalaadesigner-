@@ -51,6 +51,21 @@ function parsePositiveAmount(value: unknown): number | null {
   return Math.round(amount * 100) / 100
 }
 
+function isValidBusinessDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false
+  }
+
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  )
+}
+
 export async function getCashDrawerSnapshot(
   branchId: string
 ): Promise<CashDrawerActionResult> {
@@ -189,6 +204,7 @@ export async function openCashDay(input: {
 export async function closeCashDay(input: {
   branchId: string
   actualBalance: number | string
+  businessDate?: string
 }): Promise<CashDrawerActionResult> {
   try {
     const context = await requireRedaContext([
@@ -216,7 +232,22 @@ export async function closeCashDay(input: {
       }
     }
 
-    const businessDate = getCairoBusinessDate()
+    const currentBusinessDate = getCairoBusinessDate()
+    const businessDate = input.businessDate || currentBusinessDate
+
+    if (!isValidBusinessDate(businessDate)) {
+      return {
+        ok: false,
+        message: 'تاريخ يومية النقدية غير صحيح.',
+      }
+    }
+
+    if (businessDate > currentBusinessDate) {
+      return {
+        ok: false,
+        message: 'لا يمكن إغلاق يومية بتاريخ مستقبلي.',
+      }
+    }
 
     const { error } = await context.supabase.rpc(
       'dokkan_close_cash_day',
