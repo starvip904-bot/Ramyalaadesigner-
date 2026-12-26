@@ -14,6 +14,7 @@ import {
   Building2,
   Check,
   Clock3,
+  ShieldCheck,
 } from 'lucide-react'
 import {
   createEmployee,
@@ -22,9 +23,10 @@ import {
 } from '@/app/actions/employees'
 import EmployeeMonthlyAttendancePanel from '@/components/employee-monthly-attendance-panel'
 import EmployeeWeeklySchedule from '@/components/employee-weekly-schedule'
+import EmployeeAccessPanel from '@/components/employee-access-panel'
 
 type EmployeeStatus = 'active' | 'inactive'
-type PageTab = 'employees' | 'attendance' | 'schedule'
+type PageTab = 'employees' | 'attendance' | 'schedule' | 'access'
 
 type Employee = {
   id: string
@@ -272,7 +274,11 @@ export default function EmployeesManagementPage({
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-2 rounded-2xl border bg-white p-2">
+      <div
+        className={`grid ${
+          isManager ? 'grid-cols-3' : 'grid-cols-4'
+        } gap-2 rounded-2xl border bg-white p-2`}
+      >
         <button
           type="button"
           onClick={() => {
@@ -320,9 +326,32 @@ export default function EmployeesManagementPage({
           <Clock3 size={18} />
           الورديات
         </button>
+
+        {!isManager && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('access')
+              setError('')
+            }}
+            className={`flex items-center justify-center gap-2 rounded-xl px-2 py-3 text-xs font-bold transition sm:px-3 sm:text-sm ${
+              activeTab === 'access'
+                ? 'bg-teal-700 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <ShieldCheck size={18} />
+            الصلاحيات
+          </button>
+        )}
       </div>
 
-      {activeTab === 'attendance' ? (
+      {activeTab === 'access' && !isManager ? (
+        <EmployeeAccessPanel
+          employees={employees}
+          branches={branches}
+        />
+      ) : activeTab === 'attendance' ? (
         <EmployeeMonthlyAttendancePanel
           employees={employees}
           branches={branches}
