@@ -3,6 +3,25 @@
 import { revalidatePath } from 'next/cache'
 import { requireRedaContext } from '@/lib/reda-scope'
 import { requireStorePinSession } from '@/lib/store-section-pin'
+import {
+  readEmployeeSession,
+  requireEmployeePermission,
+} from '@/lib/employee-session'
+
+async function requireProductInventoryPermission(
+  context: Awaited<ReturnType<typeof requireRedaContext>>,
+  expectedBranchId?: string
+) {
+  const employeeSession = await readEmployeeSession()
+
+  if (!employeeSession) return
+
+  await requireEmployeePermission(
+    context,
+    'products_inventory',
+    expectedBranchId || employeeSession.branchId
+  )
+}
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -51,6 +70,7 @@ export async function listVariantSuppliersAction(
   validateUuid(variantId, 'المتغير المحدد غير صحيح.')
 
   const context = await requireRedaContext()
+  await requireProductInventoryPermission(context)
   const pinTokenHash = await requireStorePinSession(
     context,
     'inventory'
@@ -111,6 +131,7 @@ export async function setVariantSupplierAction(input: {
   }
 
   const context = await requireRedaContext()
+  await requireProductInventoryPermission(context)
   requireOwner(context)
 
   const pinTokenHash = await requireStorePinSession(
@@ -162,6 +183,7 @@ export async function removeVariantSupplierAction(input: {
   validateUuid(input.supplierId, 'المورد المحدد غير صحيح.')
 
   const context = await requireRedaContext()
+  await requireProductInventoryPermission(context)
   const pinTokenHash = await requireStorePinSession(
     context,
     'inventory'
