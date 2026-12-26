@@ -1,4 +1,3 @@
-
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -35,18 +34,44 @@ export async function updateSession(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
 
+  const isManagerRoute =
+    pathname === '/manager' ||
+    pathname.startsWith('/manager/')
+
   const isPublic =
     pathname === '/' ||
-    ['/login', '/register', '/sign-up', '/forgot-password', '/pricing'].includes(pathname) ||
+    [
+      '/login',
+      '/register',
+      '/sign-up',
+      '/forgot-password',
+      '/pricing',
+      '/manager/login',
+    ].includes(pathname) ||
     pathname.startsWith('/auth/') ||
     pathname.startsWith('/_next/')
 
-  if (!user && !isPublic && pathname !== '/reset-password') {
-    return NextResponse.redirect(new URL('/login', request.url))
+  // مسارات المدير لها تحقق مستقل داخل صفحاتها
+  // ولا تعتمد على وجود جلسة Supabase Auth للمالك.
+  if (
+    !user &&
+    !isPublic &&
+    !isManagerRoute &&
+    pathname !== '/reset-password'
+  ) {
+    return NextResponse.redirect(
+      new URL('/login', request.url)
+    )
   }
 
-  if (user && ['/login', '/register', '/sign-up'].includes(pathname)) {
-    return NextResponse.redirect(new URL('/auth/callback', request.url))
+  // تسجيل دخول المالك يظل كما هو.
+  if (
+    user &&
+    ['/login', '/register', '/sign-up'].includes(pathname)
+  ) {
+    return NextResponse.redirect(
+      new URL('/auth/callback', request.url)
+    )
   }
 
   return response
