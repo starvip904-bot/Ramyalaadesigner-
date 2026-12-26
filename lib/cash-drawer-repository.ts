@@ -1,4 +1,3 @@
-
 import 'server-only'
 
 import { requireRedaContext, requireRedaBranch } from '@/lib/reda-scope'
@@ -36,6 +35,7 @@ export type CashDrawerBranch = {
 export type CashDrawerSnapshot = {
   businessDate: string
   cashDay: CashDayRecord | null
+  previousCashDay: CashDayRecord | null
   requiresOpeningBalance: boolean
   previousDayStatus: 'open' | 'closed' | null
 }
@@ -370,6 +370,43 @@ async function getLiveCashMovements(args: {
   }
 }
 
+async function refreshOpenCashDay(
+  context: Awaited<ReturnType<typeof requireRedaContext>>,
+  cashDay: CashDayRecord,
+  branchId: string
+): Promise<CashDayRecord> {
+  if (cashDay.status !== 'open') {
+    return cashDay
+  }
+
+  const timeZone = cashDay.timezone_name || CAIRO_TIMEZONE
+
+  const movements = await getLiveCashMovements({
+    context,
+    branchId,
+    businessDate: cashDay.business_date,
+    timeZone,
+  })
+
+  const openingBalance = Number(cashDay.opening_balance ?? 0)
+
+  const expectedBalance = roundMoney(
+    openingBalance +
+      movements.cash_sales +
+      movements.exchange_collected -
+      movements.cash_returns -
+      movements.exchange_refunded -
+      movements.supplier_payments -
+      movements.cash_expenses
+  )
+
+  return {
+    ...cashDay,
+    ...movements,
+    expected_balance: expectedBalance,
+  }
+}
+
 export async function getCashDrawerSnapshotData(
   branchId: string
 ): Promise<CashDrawerSnapshot> {
@@ -379,31 +416,33 @@ export async function getCashDrawerSnapshotData(
 
   const businessDate = getCairoBusinessDate()
 
+  const cashDayColumns = `
+    id,
+    store_id,
+    branch_id,
+    business_date,
+    timezone_name,
+    opening_balance,
+    cash_sales,
+    cash_returns,
+    exchange_collected,
+    exchange_refunded,
+    supplier_payments,
+    cash_expenses,
+    expected_balance,
+    actual_balance,
+    difference,
+    status,
+    opened_by,
+    opened_at,
+    closed_by,
+    closed_at
+  `
+
   const { data: currentDay, error: currentError } =
     await context.supabase
       .from('dokkan_cash_closings')
-      .select(`
-        id,
-        store_id,
-        branch_id,
-        business_date,
-        timezone_name,
-        opening_balance,
-        cash_sales,
-        cash_returns,
-        exchange_collected,
-        exchange_refunded,
-        supplier_payments,
-        cash_expenses,
-        expected_balance,
-        actual_balance,
-        difference,
-        status,
-        opened_by,
-        opened_at,
-        closed_by,
-        closed_at
-      `)
+      .select(cashDayColumns)
       .eq('store_id', context.storeId)
       .eq('branch_id', branchId)
       .eq('business_date', businessDate)
@@ -420,7 +459,7 @@ export async function getCashDrawerSnapshotData(
   const { data: previousDay, error: previousError } =
     await context.supabase
       .from('dokkan_cash_closings')
-      .select('business_date, status')
+      .select(cashDayColumns)
       .eq('store_id', context.storeId)
       .eq('branch_id', branchId)
       .lt('business_date', businessDate)
@@ -440,39 +479,32 @@ export async function getCashDrawerSnapshotData(
     ? (currentDay as CashDayRecord)
     : null
 
-  // يوم الإغلاق سجل نهائي؛ لا نعيد حسابه ولا نغير أرقامه.
+  let previousCashDay: CashDayRecord | null = previousDay
+    ? (previousDay as CashDayRecord)
+    : null
+
   if (cashDay?.status === 'open') {
-    const timeZone = cashDay.timezone_name || CAIRO_TIMEZONE
-
-    const movements = await getLiveCashMovements({
+    cashDay = await refreshOpenCashDay(
       context,
-      branchId,
-      businessDate,
-      timeZone,
-    })
-
-    const openingBalance = Number(cashDay.opening_balance ?? 0)
-
-    const expectedBalance = roundMoney(
-      openingBalance +
-        movements.cash_sales +
-        movements.exchange_collected -
-        movements.cash_returns -
-        movements.exchange_refunded -
-        movements.supplier_payments -
-        movements.cash_expenses
+      cashDay,
+      branchId
     )
+  }
 
-    cashDay = {
-      ...cashDay,
-      ...movements,
-      expected_balance: expectedBalance,
-    }
+  if (previousCashDay?.status === 'open') {
+    previousCashDay = await refreshOpenCashDay(
+      context,
+      previousCashDay,
+      branchId
+    )
+  } else {
+    previousCashDay = null
   }
 
   return {
     businessDate,
     cashDay,
+    previousCashDay,
     requiresOpeningBalance: !previousDay,
     previousDayStatus: previousDay?.status ?? null,
   }
