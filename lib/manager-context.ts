@@ -9,6 +9,13 @@ export type ManagerBranch = {
   status: string
 }
 
+export type ManagerPermission = {
+  permissionKey: string
+  allowed: boolean
+  branchScope: 'all_assigned' | 'selected'
+  branchIds: string[]
+}
+
 export type ManagerContext = {
   storeId: string
   storeName: string
@@ -16,14 +23,31 @@ export type ManagerContext = {
   managerName: string
   branches: ManagerBranch[]
   branchIds: string[]
+  permissions: ManagerPermission[]
+}
+
+const VALID_PERMISSION_KEYS = [
+  'pos_sales',
+  'products_inventory',
+  'purchases_suppliers',
+  'inventory_counts_transfers',
+  'returns',
+  'reports',
+  'expenses_cash',
+] as const
+
+type PermissionRow = {
+  permission_key: string
+  allowed: boolean
+  branch_scope: string
+  branch_ids: string[]
 }
 
 /**
  * تحميل سياق المدير المستقل.
  *
  * لا يعتمد على تسجيل دخول المالك.
- * لا يعيد Supabase Admin Client إلى الصفحات أو الإجراءات
- * حتى لا يُستخدم مفتاح الخدمة خارج نطاق التحقق.
+ * مفتاح الخدمة لا يخرج من هذا الملف الخادمي.
  */
 export async function requireManagerContext(): Promise<ManagerContext> {
   const session = await requireManagerSession()
@@ -76,8 +100,6 @@ export async function requireManagerContext(): Promise<ManagerContext> {
     throw new Error('MANAGER_STORE_NOT_ACTIVE')
   }
 
-  // تطبيق نفس قاعدة انتهاء الفترة الانتقالية المجانية
-  // المستخدمة في سياق المتجر الحالي.
   if (
     store.plan_code === 'free' &&
     store.free_transition_ends_at
@@ -139,17 +161,76 @@ export async function requireManagerContext(): Promise<ManagerContext> {
     throw new Error('MANAGER_BRANCHES_LOAD_FAILED')
   }
 
-  const branches = (branchesResult.data ?? []).map(
-    (branch) => ({
-      id: branch.id,
-      name: branch.name,
-      status: branch.status,
-    })
-  )
+  const branches: ManagerBranch[] = (
+    branchesResult.data ?? []
+  ).map((branch) => ({
+    id: branch.id,
+    name: branch.name,
+    status: branch.status,
+  }))
 
   if (branches.length === 0) {
     throw new Error('MANAGER_NO_ACTIVE_BRANCHES')
   }
+
+  const activeBranchIds = branches.map(
+    (branch) => branch.id
+  )
+
+  // قراءة صلاحيات المدير من خلال RPC آمن.
+  const { data: permissionData, error: permissionError } =
+    await admin.rpc('dokkan_manager_get_permissions', {
+      p_store_id: session.storeId,
+      p_manager_employee_id: session.managerEmployeeId,
+      p_token_hash: session.tokenHash,
+    })
+
+  if (permissionError) {
+    console.error(
+      '[Manager Context] Permission lookup failed:',
+      permissionError.code
+    )
+
+    throw new Error('MANAGER_PERMISSIONS_LOAD_FAILED')
+  }
+
+  const rows = Array.isArray(permissionData)
+    ? (permissionData as PermissionRow[])
+    : []
+
+  const permissions: ManagerPermission[] = rows
+    .filter(
+      (row) =>
+        VALID_PERMISSION_KEYS.includes(
+          row.permission_key as
+            (typeof VALID_PERMISSION_KEYS)[number]
+        ) &&
+        typeof row.allowed === 'boolean' &&
+        (
+          row.branch_scope === 'all_assigned' ||
+          row.branch_scope === 'selected'
+        )
+    )
+    .map((row) => {
+      const permittedBranchIds =
+        row.branch_scope === 'all_assigned'
+          ? activeBranchIds
+          : (Array.isArray(row.branch_ids)
+              ? row.branch_ids
+              : []
+            ).filter((id) =>
+              activeBranchIds.includes(id)
+            )
+
+      return {
+        permissionKey: row.permission_key,
+        allowed: row.allowed,
+        branchScope: row.branch_scope as
+          | 'all_assigned'
+          | 'selected',
+        branchIds: permittedBranchIds,
+      }
+    })
 
   return {
     storeId: store.id,
@@ -157,8 +238,32 @@ export async function requireManagerContext(): Promise<ManagerContext> {
     managerEmployeeId: manager.id,
     managerName: manager.name,
     branches,
-    branchIds: branches.map((branch) => branch.id),
+    branchIds: activeBranchIds,
+    permissions,
   }
+}
+
+/**
+ * التحقق من صلاحية المدير لواجهة أو عملية معينة.
+ */
+export function managerHasPermission(
+  context: ManagerContext,
+  permissionKey: string,
+  branchId?: string
+): boolean {
+  const permission = context.permissions.find(
+    (item) => item.permissionKey === permissionKey
+  )
+
+  if (!permission || !permission.allowed) {
+    return false
+  }
+
+  if (!branchId) {
+    return permission.branchIds.length > 0
+  }
+
+  return permission.branchIds.includes(branchId)
 }
 
 /**
