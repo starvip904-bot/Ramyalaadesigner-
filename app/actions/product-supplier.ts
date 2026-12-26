@@ -1,4 +1,3 @@
-
 'use server'
 
 import { randomInt, randomUUID } from 'node:crypto'
@@ -8,6 +7,25 @@ import {
   requireRedaContext,
 } from '@/lib/reda-scope'
 import { requireStorePinSession } from '@/lib/store-section-pin'
+import {
+  readEmployeeSession,
+  requireEmployeePermission,
+} from '@/lib/employee-session'
+
+async function requireProductInventoryPermission(
+  context: Awaited<ReturnType<typeof requireRedaContext>>,
+  expectedBranchId?: string
+) {
+  const employeeSession = await readEmployeeSession()
+
+  if (!employeeSession) return
+
+  await requireEmployeePermission(
+    context,
+    'products_inventory',
+    expectedBranchId || employeeSession.branchId
+  )
+}
 
 type VariantInput = {
   id?: string
@@ -49,6 +67,7 @@ export async function saveProductWithSupplierAndVariantsAction(input: {
   variants: VariantInput[]
 }) {
   const context = await requireRedaContext()
+  await requireProductInventoryPermission(context, input.branchId)
   const pinTokenHash = await requireStorePinSession(context, 'inventory')
 
   if (
