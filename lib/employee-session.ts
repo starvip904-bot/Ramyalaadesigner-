@@ -25,7 +25,7 @@ type EmployeePermissionContext = {
     rpc: (
       functionName: string,
       args: Record<string, unknown>
-    ) => Promise<{
+    ) => PromiseLike<{
       data: unknown
       error: unknown
     }>
