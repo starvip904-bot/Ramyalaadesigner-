@@ -69,9 +69,39 @@ function hashEmployeeToken(token: string): string {
     .digest('hex')
 }
 
+/**
+ * Supabase/PostgREST errors may be plain objects,
+ * not JavaScript Error instances.
+ */
+function getErrorText(error: unknown): string {
+  if (typeof error === 'string') {
+    return error.toLowerCase()
+  }
+
+  if (error instanceof Error) {
+    return error.message.toLowerCase()
+  }
+
+  if (typeof error === 'object' && error !== null) {
+    const record = error as Record<string, unknown>
+
+    const parts = [
+      record.message,
+      record.details,
+      record.hint,
+      record.code,
+    ].filter(
+      (value): value is string => typeof value === 'string'
+    )
+
+    return parts.join(' ').toLowerCase()
+  }
+
+  return ''
+}
+
 function getSaleErrorMessage(error: unknown) {
-  const message =
-    error instanceof Error ? error.message.toLowerCase() : ''
+  const message = getErrorText(error)
 
   if (message.includes('insufficient stock')) {
     return 'الكمية المطلوبة أكبر من المخزون المتاح'
