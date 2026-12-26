@@ -28,6 +28,7 @@ type Employee = {
   id: string
   name: string
   status: 'active' | 'inactive'
+  role?: string
   branch_id: string | null
   branch_ids?: string[]
 }
@@ -118,6 +119,10 @@ function getEmployeeBranches(employee: Employee) {
   return employee.branch_id ? [employee.branch_id] : []
 }
 
+function isManagerEmployee(employee: Employee | undefined) {
+  return employee?.role === 'manager'
+}
+
 export default function EmployeeAccessPanel({
   employees,
   branches,
@@ -145,6 +150,8 @@ export default function EmployeeAccessPanel({
   const selectedEmployee = activeEmployees.find(
     (employee) => employee.id === employeeId
   )
+
+  const selectedIsManager = isManagerEmployee(selectedEmployee)
 
   const employeeBranchIds = selectedEmployee
     ? getEmployeeBranches(selectedEmployee)
@@ -270,10 +277,15 @@ export default function EmployeeAccessPanel({
       setConfig((current) =>
         current ? { ...current, pin_configured: true } : current
       )
-      setMessage('تم حفظ PIN الموظف بنجاح')
+
+      setMessage(
+        selectedIsManager
+          ? 'تم حفظ PIN دخول المدير بنجاح. أصبح بإمكانه استخدام كود المتجر مع هذا الرمز للدخول إلى لوحة المدير.'
+          : 'تم حفظ PIN الموظف بنجاح'
+      )
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'تعذر حفظ PIN الموظف'
+        err instanceof Error ? err.message : 'تعذر حفظ PIN'
       )
     } finally {
       setSaving(false)
@@ -345,7 +357,7 @@ export default function EmployeeAccessPanel({
     try {
       await endEmployeeSession()
       setMessage('تم تسجيل خروج جلسة الموظف من هذا الجهاز')
-    } catch (err) {
+    } catch {
       setError('تعذر تسجيل الخروج')
     } finally {
       setSaving(false)
@@ -356,20 +368,22 @@ export default function EmployeeAccessPanel({
     <div className="space-y-5">
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
         <div className="flex items-start gap-3">
-          <AlertTriangle className="mt-1 shrink-0 text-amber-700" size={20} />
+          <AlertTriangle
+            className="mt-1 shrink-0 text-amber-700"
+            size={20}
+          />
           <div className="text-sm leading-7 text-amber-900">
             <p className="font-extrabold">تنبيه مهم</p>
-            إعداد PIN والصلاحيات وجلسة الموظف أصبح متاحًا، لكن مفاتيح الصلاحيات
-            لم تُربط بعد بكل عمليات التطبيق. لذلك لا تعتبر هذه الإعدادات بديلًا
-            عن PIN المخزون القديم في الوقت الحالي. لن نلغي الحماية القديمة
-            قبل إكمال الربط والاختبار.
+            إعداد PIN والصلاحيات وجلسات الموظفين متاح، لكن مفاتيح
+            الصلاحيات لم تُربط بعد بكل عمليات التطبيق. لن نلغي
+            الحماية القديمة قبل إكمال الربط والاختبار.
           </div>
         </div>
       </div>
 
       <section className="rounded-2xl border bg-white p-4 sm:p-5">
         <label className="block space-y-2 text-sm font-bold">
-          اختر الموظف
+          اختر الموظف أو المدير
           <select
             value={employeeId}
             onChange={(event) => {
@@ -384,6 +398,7 @@ export default function EmployeeAccessPanel({
             {activeEmployees.map((employee) => (
               <option key={employee.id} value={employee.id}>
                 {employee.name}
+                {employee.role === 'manager' ? ' — مدير المتجر' : ''}
               </option>
             ))}
           </select>
@@ -408,26 +423,55 @@ export default function EmployeeAccessPanel({
               <section className="space-y-4 rounded-2xl border bg-white p-4 sm:p-5">
                 <div className="flex items-center gap-2">
                   <LockKeyhole className="text-teal-700" />
-                  <h3 className="font-extrabold">رمز PIN الخاص بالموظف</h3>
+                  <h3 className="font-extrabold">
+                    {selectedIsManager
+                      ? 'PIN دخول مدير المتجر'
+                      : 'رمز PIN الخاص بالموظف'}
+                  </h3>
                 </div>
+
+                {selectedIsManager && (
+                  <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm leading-7 text-teal-900">
+                    <p className="font-extrabold">
+                      إعداد دخول المدير — خاص بالمالك
+                    </p>
+                    <p className="mt-1">
+                      هذا الرمز يستخدمه المدير مع كود المتجر للدخول
+                      إلى لوحة المدير المستقلة، دون الحاجة إلى
+                      البريد الإلكتروني أو كلمة مرور المالك.
+                    </p>
+                    <p className="mt-1">
+                      المالك وحده يستطيع تعيين هذا الرمز أو تغييره.
+                      لا يمكن للمدير تغييره من لوحة المدير.
+                    </p>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   {config?.pin_configured ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-3 py-1 font-bold text-green-700">
                       <CheckCircle2 size={15} />
-                      تم تعيين PIN
+                      {selectedIsManager
+                        ? 'تم تعيين PIN للمدير'
+                        : 'تم تعيين PIN'}
                     </span>
                   ) : (
                     <span className="rounded-full bg-amber-50 px-3 py-1 font-bold text-amber-700">
-                      لم يتم تعيين PIN
+                      {selectedIsManager
+                        ? 'المدير لم يحصل على PIN بعد'
+                        : 'لم يتم تعيين PIN'}
                     </span>
                   )}
                 </div>
 
                 <label className="block space-y-2 text-sm font-bold">
                   {config?.pin_configured
-                    ? 'تغيير PIN الموظف'
-                    : 'تعيين PIN جديد'}
+                    ? selectedIsManager
+                      ? 'تغيير PIN دخول المدير'
+                      : 'تغيير PIN الموظف'
+                    : selectedIsManager
+                      ? 'تعيين PIN جديد للمدير'
+                      : 'تعيين PIN جديد'}
                   <input
                     type="password"
                     inputMode="numeric"
@@ -435,10 +479,15 @@ export default function EmployeeAccessPanel({
                     maxLength={12}
                     value={pin}
                     onChange={(event) =>
-                      setPin(event.target.value.replace(/\D/g, ''))
+                      setPin(
+                        event.target.value
+                          .replace(/\D/g, '')
+                          .slice(0, 12)
+                      )
                     }
                     placeholder="من 6 إلى 12 رقمًا"
                     className="w-full rounded-xl border px-3 py-3 text-left tracking-widest"
+                    dir="ltr"
                   />
                 </label>
 
@@ -449,19 +498,30 @@ export default function EmployeeAccessPanel({
                   className="flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-bold text-white disabled:opacity-50"
                 >
                   <Save size={17} />
-                  حفظ PIN
+                  {config?.pin_configured
+                    ? 'حفظ PIN الجديد'
+                    : 'تعيين PIN'}
                 </button>
+
+                {selectedIsManager && (
+                  <p className="text-xs leading-6 text-slate-500">
+                    بعد الحفظ، يستخدم المدير كود المتجر ورمز PIN
+                    الجديد من صفحة دخول المدير.
+                  </p>
+                )}
               </section>
 
               <section className="space-y-4 rounded-2xl border bg-white p-4 sm:p-5">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="text-teal-700" />
-                  <h3 className="font-extrabold">صلاحيات الموظف</h3>
+                  <h3 className="font-extrabold">
+                    صلاحيات {selectedIsManager ? 'المدير' : 'الموظف'}
+                  </h3>
                 </div>
 
                 <p className="text-sm leading-6 text-slate-500">
-                  حدد الأقسام المسموح للموظف باستخدامها، ثم اختر هل الصلاحية
-                  تشمل كل فروع الموظف أم فروعًا محددة.
+                  حدد الأقسام المسموح باستخدامها، ثم اختر هل
+                  الصلاحية تشمل كل الفروع المعيّنة أم فروعًا محددة.
                 </p>
 
                 {PERMISSION_DEFINITIONS.map((definition) => {
@@ -519,7 +579,7 @@ export default function EmployeeAccessPanel({
                                 }
                                 className="accent-teal-700"
                               />
-                              كل فروع الموظف
+                              كل الفروع المعيّنة
                             </label>
 
                             <label className="flex items-center gap-2">
@@ -587,77 +647,86 @@ export default function EmployeeAccessPanel({
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 font-bold text-white disabled:opacity-50"
                 >
                   <Save size={17} />
-                  حفظ صلاحيات الموظف
+                  حفظ صلاحيات {selectedIsManager ? 'المدير' : 'الموظف'}
                 </button>
               </section>
 
-              <section className="space-y-4 rounded-2xl border bg-white p-4 sm:p-5">
-                <div className="flex items-center gap-2">
-                  <LogIn className="text-teal-700" />
-                  <h3 className="font-extrabold">بدء جلسة الموظف</h3>
-                </div>
+              {!selectedIsManager && (
+                <section className="space-y-4 rounded-2xl border bg-white p-4 sm:p-5">
+                  <div className="flex items-center gap-2">
+                    <LogIn className="text-teal-700" />
+                    <h3 className="font-extrabold">
+                      بدء جلسة الموظف
+                    </h3>
+                  </div>
 
-                <p className="text-sm leading-6 text-slate-500">
-                  يبدأ الموظف جلسته على هذا الجهاز باستخدام PIN الخاص به
-                  والفرع الذي سيعمل عليه.
-                </p>
+                  <p className="text-sm leading-6 text-slate-500">
+                    يبدأ الموظف جلسته على هذا الجهاز باستخدام PIN
+                    الخاص به والفرع الذي سيعمل عليه.
+                  </p>
 
-                <label className="block space-y-2 text-sm font-bold">
-                  فرع العمل
-                  <select
-                    value={sessionBranchId}
-                    onChange={(event) =>
-                      setSessionBranchId(event.target.value)
-                    }
-                    className="w-full rounded-xl border bg-white px-3 py-3 font-normal"
-                  >
-                    <option value="">اختر الفرع</option>
-                    {employeeBranches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <label className="block space-y-2 text-sm font-bold">
+                    فرع العمل
+                    <select
+                      value={sessionBranchId}
+                      onChange={(event) =>
+                        setSessionBranchId(event.target.value)
+                      }
+                      className="w-full rounded-xl border bg-white px-3 py-3 font-normal"
+                    >
+                      <option value="">اختر الفرع</option>
+                      {employeeBranches.map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
 
-                <label className="block space-y-2 text-sm font-bold">
-                  PIN الموظف
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="current-password"
-                    maxLength={12}
-                    value={pin}
-                    onChange={(event) =>
-                      setPin(event.target.value.replace(/\D/g, ''))
-                    }
-                    placeholder="أدخل PIN الموظف"
-                    className="w-full rounded-xl border px-3 py-3 text-left tracking-widest"
-                  />
-                </label>
+                  <label className="block space-y-2 text-sm font-bold">
+                    PIN الموظف
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="current-password"
+                      maxLength={12}
+                      value={pin}
+                      onChange={(event) =>
+                        setPin(
+                          event.target.value
+                            .replace(/\D/g, '')
+                            .slice(0, 12)
+                        )
+                      }
+                      placeholder="أدخل PIN الموظف"
+                      className="w-full rounded-xl border px-3 py-3 text-left tracking-widest"
+                      dir="ltr"
+                    />
+                  </label>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={loginEmployee}
-                    disabled={saving || !config?.pin_configured}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
-                  >
-                    <LogIn size={17} />
-                    بدء جلسة الموظف
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={loginEmployee}
+                      disabled={saving || !config?.pin_configured}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
+                    >
+                      <LogIn size={17} />
+                      بدء جلسة الموظف
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={logoutEmployee}
-                    disabled={saving}
-                    className="flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold text-slate-700 disabled:opacity-50"
-                  >
-                    <LogOut size={17} />
-                    تسجيل الخروج
-                  </button>
-                </div>
-              </section>
+                    <button
+                      type="button"
+                      onClick={logoutEmployee}
+                      disabled={saving}
+                      className="flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold text-slate-700 disabled:opacity-50"
+                    >
+                      <LogOut size={17} />
+                      تسجيل الخروج
+                    </button>
+                  </div>
+                </section>
+              )}
             </>
           )}
         </>
