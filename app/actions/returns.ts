@@ -338,7 +338,7 @@ async function getReturnAuthorization(
   }
 
   const employee = await requireEmployeePermission(
-    context,
+    context as Parameters<typeof requireEmployeePermission>[0],
     'returns',
     branchId
   )
