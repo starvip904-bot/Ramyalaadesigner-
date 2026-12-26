@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useState, useTransition } from 'react'
@@ -157,11 +156,15 @@ export default function CashDrawerPage({
   const [branchId, setBranchId] = useState(
     initialBranchId ?? ''
   )
+
   const [snapshot, setSnapshot] =
     useState<CashDrawerSnapshot | null>(initialSnapshot)
 
   const [openingBalance, setOpeningBalance] = useState('')
   const [actualBalance, setActualBalance] = useState('')
+  const [previousActualBalance, setPreviousActualBalance] =
+    useState('')
+
   const [message, setMessage] = useState('')
   const [messageType, setMessageType] = useState<
     'success' | 'error' | ''
@@ -170,6 +173,8 @@ export default function CashDrawerPage({
   const [isPending, startTransition] = useTransition()
 
   const cashDay = snapshot?.cashDay ?? null
+  const previousCashDay = snapshot?.previousCashDay ?? null
+
   const isOpen = cashDay?.status === 'open'
   const isClosed = cashDay?.status === 'closed'
 
@@ -212,6 +217,7 @@ export default function CashDrawerPage({
       if (!silent) {
         setOpeningBalance('')
         setActualBalance('')
+        setPreviousActualBalance('')
       }
     })
   }
@@ -285,6 +291,7 @@ export default function CashDrawerPage({
     setSnapshot(null)
     setOpeningBalance('')
     setActualBalance('')
+    setPreviousActualBalance('')
     setMessage('')
     setMessageType('')
 
@@ -366,7 +373,56 @@ export default function CashDrawerPage({
       }
 
       setActualBalance('')
+      setPreviousActualBalance('')
       showMessage(result.message, 'success')
+    })
+  }
+
+  function handleClosePreviousDay() {
+    if (!branchId || !previousCashDay) {
+      showMessage(
+        'لا توجد يومية سابقة مفتوحة لإغلاقها.',
+        'error'
+      )
+      return
+    }
+
+    if (previousActualBalance.trim() === '') {
+      showMessage(
+        'أدخل الرصيد الفعلي الموجود في الدرج قبل إغلاق اليوم السابق.',
+        'error'
+      )
+      return
+    }
+
+    startTransition(async () => {
+      setMessage('')
+      setMessageType('')
+
+      const result = await closeCashDay({
+        branchId,
+        businessDate: previousCashDay.business_date,
+        actualBalance: previousActualBalance,
+      })
+
+      if (!result.ok) {
+        showMessage(result.message, 'error')
+        return
+      }
+
+      if (result.snapshot) {
+        setSnapshot(result.snapshot)
+      }
+
+      setPreviousActualBalance('')
+
+      showMessage(
+        'تم إغلاق يومية ' +
+          dateLabel(previousCashDay.business_date) +
+          ' بنجاح. ' +
+          result.message,
+        'success'
+      )
     })
   }
 
@@ -482,9 +538,15 @@ export default function CashDrawerPage({
             }`}
           >
             {messageType === 'success' ? (
-              <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+              <CheckCircle2
+                size={18}
+                className="mt-0.5 shrink-0"
+              />
             ) : (
-              <AlertCircle size={18} className="mt-0.5 shrink-0" />
+              <AlertCircle
+                size={18}
+                className="mt-0.5 shrink-0"
+              />
             )}
 
             <p>{message}</p>
@@ -498,6 +560,87 @@ export default function CashDrawerPage({
             {isPending
               ? 'جارٍ تحميل بيانات الفرع...'
               : 'اختر الفرع لعرض حالة درج النقدية.'}
+          </p>
+        </div>
+      )}
+
+      {previousCashDay && previousCashDay.status === 'open' && (
+        <div className="dokkan-card space-y-4 border border-amber-500/30 p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600">
+              <AlertCircle size={21} />
+            </span>
+
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-[var(--foreground)]">
+                توجد يومية سابقة مفتوحة تحتاج إلى الإغلاق
+              </h3>
+
+              <p className="mt-1 text-sm leading-6 text-[var(--muted)]">
+                يومية بتاريخ {dateLabel(previousCashDay.business_date)} لم يتم إغلاقها بعد. راجع الحركات، وعدّ النقدية الموجودة فعليًا، ثم أغلقها قبل فتح يوم جديد.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SummaryCard
+              title="الرصيد الافتتاحي لليوم السابق"
+              value={previousCashDay.opening_balance}
+              icon={Wallet}
+              description="الرصيد الذي بدأ به يوم العمل السابق"
+            />
+
+            <SummaryCard
+              title="الرصيد المتوقع لليوم السابق"
+              value={previousCashDay.expected_balance}
+              icon={CircleDollarSign}
+              description="محسوب من الحركات المسجلة في ذلك اليوم"
+            />
+          </div>
+
+          <div>
+            <h4 className="mb-3 text-sm font-extrabold text-[var(--foreground)]">
+              حركات يوم {dateLabel(previousCashDay.business_date)}
+            </h4>
+
+            <MovementCards cashDay={previousCashDay} />
+          </div>
+
+          <label className="block">
+            <span className="mb-2 block text-xs font-bold text-[var(--muted)]">
+              الرصيد الفعلي الموجود في الدرج عن اليوم السابق
+            </span>
+
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={previousActualBalance}
+              onChange={(event) =>
+                setPreviousActualBalance(event.target.value)
+              }
+              disabled={isPending}
+              placeholder="أدخل المبلغ الذي قمت بعدّه فعليًا"
+              className="dokkan-input"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={handleClosePreviousDay}
+            disabled={isPending}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--navy)] px-5 py-3 text-sm font-extrabold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+          >
+            <LockKeyhole size={17} />
+
+            {isPending
+              ? 'جارٍ إغلاق اليوم السابق...'
+              : 'إغلاق اليومية السابقة'}
+          </button>
+
+          <p className="text-[11px] leading-5 text-[var(--muted)]">
+            لن يتم تعديل أي رصيد تلقائيًا. سيتم تسجيل الرصيد الفعلي الذي تدخله وحساب فرق المطابقة من خلال إجراء الإغلاق المعتمد.
           </p>
         </div>
       )}
@@ -522,7 +665,10 @@ export default function CashDrawerPage({
 
           {snapshot.previousDayStatus === 'open' && (
             <div className="dokkan-status-warning flex items-start gap-2 p-3 text-sm font-semibold">
-              <AlertCircle size={18} className="mt-0.5 shrink-0" />
+              <AlertCircle
+                size={18}
+                className="mt-0.5 shrink-0"
+              />
 
               <p>
                 يوجد يوم سابق غير مغلق. أغلق اليوم السابق أولاً قبل فتح يوم جديد.
@@ -566,7 +712,10 @@ export default function CashDrawerPage({
             className="dokkan-primary inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
           >
             <LockKeyhole size={17} />
-            {isPending ? 'جارٍ فتح اليوم...' : 'فتح درج النقدية'}
+
+            {isPending
+              ? 'جارٍ فتح اليوم...'
+              : 'فتح درج النقدية'}
           </button>
         </div>
       )}
@@ -678,6 +827,7 @@ export default function CashDrawerPage({
                 className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--navy)] px-5 py-3 text-sm font-extrabold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 <LockKeyhole size={17} />
+
                 {isPending
                   ? 'جارٍ حفظ الإغلاق...'
                   : 'تأكيد إغلاق اليوم'}
@@ -706,7 +856,8 @@ export default function CashDrawerPage({
 
                 {cashDay.closed_at && (
                   <p className="mt-2 text-xs text-[var(--muted)]">
-                    وقت الإغلاق: {new Date(cashDay.closed_at).toLocaleString('ar-EG')}
+                    وقت الإغلاق:{' '}
+                    {new Date(cashDay.closed_at).toLocaleString('ar-EG')}
                   </p>
                 )}
               </div>
