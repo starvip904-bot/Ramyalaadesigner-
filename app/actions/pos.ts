@@ -1,8 +1,14 @@
-
 'use server'
 
+import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
-import { requireRedaBranch, requireRedaContext } from '@/lib/reda-scope'
+import {
+  readEmployeeSession,
+} from '@/lib/employee-session'
+import {
+  requireRedaBranch,
+  requireRedaContext,
+} from '@/lib/reda-scope'
 import type { PaymentMethod } from '@/data/models'
 
 type CreateSaleInput = {
@@ -57,6 +63,12 @@ function normalizeOne<T>(
   return value ?? null
 }
 
+function hashEmployeeToken(token: string): string {
+  return createHash('sha256')
+    .update(token)
+    .digest('hex')
+}
+
 function getSaleErrorMessage(error: unknown) {
   const message =
     error instanceof Error ? error.message.toLowerCase() : ''
@@ -65,8 +77,26 @@ function getSaleErrorMessage(error: unknown) {
     return 'الكمية المطلوبة أكبر من المخزون المتاح'
   }
 
-  if (message.includes('not authorized')) {
+  if (
+    message.includes('not authorized') ||
+    message.includes('employee permission denied') ||
+    message.includes('employee permission')
+  ) {
     return 'ليس لديك صلاحية تنفيذ عملية البيع'
+  }
+
+  if (
+    message.includes('employee session required') ||
+    message.includes('employee session')
+  ) {
+    return 'يجب تسجيل دخول الموظف باستخدام الرقم السري أولاً'
+  }
+
+  if (
+    message.includes('employee branch access denied') ||
+    message.includes('invalid employee session')
+  ) {
+    return 'جلسة الموظف لا تخص هذا الفرع. سجل دخول الموظف على الفرع الصحيح'
   }
 
   if (message.includes('not authenticated')) {
@@ -172,8 +202,44 @@ export async function createPosSale(
       seen.add(item.variantId)
     }
 
+    // قراءة جلسة الموظف من Cookie محمية على الخادم فقط.
+    const employeeSession = await readEmployeeSession()
+
+    const currentRole = context.membership.role
+
+    const privilegedRoles = [
+      'owner',
+      'admin',
+      'manager',
+    ]
+
+    const isPrivileged = privilegedRoles.includes(currentRole)
+
+    let employeeId: string | null = null
+    let tokenHash: string | null = null
+
+    // الكاشير لا يستطيع البيع بدون جلسة موظف.
+    // وإذا كانت هناك جلسة موظف نشطة، يتم تنفيذ البيع بهويتها
+    // حتى لو كان تسجيل الدخول الأساسي للمالك أو المدير.
+    if (employeeSession) {
+      if (employeeSession.branchId !== input.branchId) {
+        return {
+          ok: false,
+          message: 'جلسة الموظف لا تخص هذا الفرع. سجل دخول الموظف على الفرع الصحيح',
+        }
+      }
+
+      employeeId = employeeSession.employeeId
+      tokenHash = hashEmployeeToken(employeeSession.token)
+    } else if (!isPrivileged) {
+      return {
+        ok: false,
+        message: 'يجب تسجيل دخول الموظف باستخدام الرقم السري أولاً',
+      }
+    }
+
     const { data, error } = await context.supabase.rpc(
-      'dokkan_create_sale',
+      'dokkan_create_sale_with_employee_permission',
       {
         p_store_id: context.storeId,
         p_branch_id: input.branchId,
@@ -188,6 +254,8 @@ export async function createPosSale(
         p_customer_id: input.customerId ?? null,
         p_notes: input.notes?.trim() || null,
         p_idempotency_key: input.idempotencyKey.trim(),
+        p_employee_id: employeeId,
+        p_token_hash: tokenHash,
       }
     )
 
