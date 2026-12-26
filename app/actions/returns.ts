@@ -1,8 +1,12 @@
-
 'use server'
 
+import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { requireRedaBranch, requireRedaContext } from '@/lib/reda-scope'
+import {
+  readEmployeeSession,
+  requireEmployeePermission,
+} from '@/lib/employee-session'
 import type { PaymentMethod } from '@/data/models'
 
 type ReturnItemInput = {
@@ -36,7 +40,6 @@ type ReturnActionResult =
 
 const paymentMethods: PaymentMethod[] = ['cash', 'card', 'transfer']
 
-// قراءة رسالة الخطأ سواء كانت Error أو كائن Supabase/PostgreSQL.
 function extractErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message.toLowerCase()
@@ -65,7 +68,6 @@ function extractErrorMessage(error: unknown): string {
 function getReturnErrorMessage(error: unknown): string {
   const message = extractErrorMessage(error)
 
-  // يومية النقدية
   if (
     message.includes('open the cash day') ||
     message.includes('cash day is not open') ||
@@ -77,10 +79,11 @@ function getReturnErrorMessage(error: unknown): string {
     return 'يجب فتح يومية النقدية لهذا الفرع أولًا قبل تنفيذ المرتجع أو الاستبدال.'
   }
 
-  // الصلاحيات وتسجيل الدخول
   if (
-    message.includes('not authorized') ||
+    message.includes('employee permission denied') ||
+    message.includes('employee session') ||
     message.includes('permission denied') ||
+    message.includes('not authorized') ||
     message.includes('not allowed')
   ) {
     return 'ليس لديك صلاحية تنفيذ هذه العملية على هذا الفرع.'
@@ -94,7 +97,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'انتهت جلسة الدخول، سجل دخولك مرة أخرى.'
   }
 
-  // الفاتورة
   if (
     message.includes('sale not found') ||
     message.includes('invoice not found')
@@ -116,12 +118,10 @@ function getReturnErrorMessage(error: unknown): string {
     return 'الفرع المرتبط بالفاتورة لا يطابق الفرع المحدد للعملية.'
   }
 
-  // الأصناف غير الموجودة في الفاتورة
   if (message.includes('item not found in sale')) {
     return 'أحد المنتجات غير موجود في الفاتورة الأصلية.'
   }
 
-  // كميات المرتجع
   if (
     message.includes('return quantity exceeds available quantity') ||
     message.includes('return quantity exceeds sold quantity') ||
@@ -134,7 +134,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'كمية المرتجع غير صحيحة. راجع الكمية المدخلة.'
   }
 
-  // بيانات أصناف المرتجع والاستبدال
   if (message.includes('invalid return item')) {
     return 'بيانات أحد أصناف المرتجع غير صحيحة. راجع الصنف والكمية.'
   }
@@ -151,7 +150,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'أحد المنتجات البديلة غير صالح أو لم يعد متاحًا.'
   }
 
-  // مخزون الاستبدال
   if (
     message.includes('insufficient replacement stock') ||
     message.includes('insufficient stock')
@@ -166,7 +164,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'أحد الأصناف البديلة غير موجود أو لم يعد متاحًا.'
   }
 
-  // طرق الدفع والتسوية
   if (message.includes('invalid refund method')) {
     return 'طريقة رد المبلغ غير صحيحة. اختر طريقة دفع معتمدة.'
   }
@@ -183,7 +180,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'طريقة رد المبلغ مطلوبة لإتمام عملية المرتجع.'
   }
 
-  // مبالغ المرتجع والاسترداد
   if (message.includes('return amount exceeds remaining sale value')) {
     return 'قيمة المرتجع تتجاوز القيمة المتبقية من الفاتورة.'
   }
@@ -196,7 +192,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'قيمة المرتجع تتجاوز المبلغ المسموح به لهذه الفاتورة.'
   }
 
-  // تسوية فرق سعر الاستبدال
   if (message.includes('existing exchange settlement mismatch')) {
     return 'بيانات تسوية فرق السعر لا تطابق عملية الاستبدال الحالية.'
   }
@@ -205,7 +200,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'حدث تعارض في تسوية فرق السعر. راجع بيانات عملية الاستبدال.'
   }
 
-  // منع تكرار تنفيذ العملية
   if (
     message.includes('idempotency key reused with different return items') ||
     message.includes('idempotency key reused with different return details')
@@ -224,7 +218,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'معرّف العملية مستخدم بالفعل. أعد المحاولة بنفس العملية ولا تنشئ عملية جديدة.'
   }
 
-  // أخطاء بيانات الأصناف العامة
   if (
     message.includes('invalid return') ||
     message.includes('invalid exchange') ||
@@ -234,7 +227,6 @@ function getReturnErrorMessage(error: unknown): string {
     return 'راجع بيانات الأصناف والكميات وحالة الأصناف المرتجعة.'
   }
 
-  // أخطاء الاتصال
   if (
     message.includes('fetch failed') ||
     message.includes('network') ||
@@ -323,8 +315,47 @@ function validateCommonInput(input: {
 }
 
 /**
+ * تجهيز هوية الموظف ورمز الجلسة لدالة الحماية في قاعدة البيانات.
+ *
+ * في حالة المالك أو المدير بدون جلسة موظف:
+ * ترسل هوية الموظف والرمز بقيمة null.
+ *
+ * في حالة الموظف:
+ * يتم التحقق من صلاحية المرتجعات والفرع،
+ * ثم إرسال بصمة الرمز فقط إلى قاعدة البيانات.
+ */
+async function getReturnAuthorization(
+  context: Awaited<ReturnType<typeof requireRedaContext>>,
+  branchId: string
+) {
+  const session = await readEmployeeSession()
+
+  if (!session) {
+    return {
+      employeeId: null,
+      tokenHash: null,
+    }
+  }
+
+  const employee = await requireEmployeePermission(
+    context,
+    'returns',
+    branchId
+  )
+
+  const tokenHash = createHash('sha256')
+    .update(session.token)
+    .digest('hex')
+
+  return {
+    employeeId: employee.employeeId,
+    tokenHash,
+  }
+}
+
+/**
  * تنفيذ المرتجع مباشرة أمام العميل.
- * لا ينشئ طلبًا معلقًا ولا ينتظر موافقة مدير.
+ * يتم التحقق من صلاحية الموظف داخل قاعدة البيانات.
  */
 export async function createSaleReturn(
   input: CreateSaleReturnInput
@@ -338,6 +369,7 @@ export async function createSaleReturn(
     ])
 
     const commonError = validateCommonInput(input)
+
     if (commonError) {
       return { ok: false, message: commonError }
     }
@@ -345,6 +377,7 @@ export async function createSaleReturn(
     await requireRedaBranch(input.branchId)
 
     const itemsError = validateItems(input.items)
+
     if (itemsError) {
       return { ok: false, message: itemsError }
     }
@@ -359,19 +392,26 @@ export async function createSaleReturn(
       }
     }
 
+    const authorization = await getReturnAuthorization(
+      context,
+      input.branchId
+    )
+
     const { data, error } = await context.supabase.rpc(
-      'dokkan_process_sale_return',
+      'dokkan_process_sale_return_with_employee_permission',
       {
         p_sale_id: input.saleId,
         p_items: mapReturnItems(input.items),
         p_refund_method: input.refundMethod ?? null,
         p_notes: input.notes?.trim() || null,
         p_idempotency_key: input.idempotencyKey.trim(),
+        p_employee_id: authorization.employeeId,
+        p_token_hash: authorization.tokenHash,
       }
     )
 
     if (error) {
-      console.error('[Returns] Direct return RPC failed:', {
+      console.error('[Returns] Protected return RPC failed:', {
         code: error.code,
         message: error.message,
         details: error.details,
@@ -397,7 +437,7 @@ export async function createSaleReturn(
       revalidateReturnPages()
     } catch (refreshError) {
       console.error(
-        '[Returns] Refresh failed after direct return:',
+        '[Returns] Refresh failed after protected return:',
         refreshError
       )
     }
@@ -407,7 +447,7 @@ export async function createSaleReturn(
       requestId: String(data),
     }
   } catch (error) {
-    console.error('[Returns] Direct return action failed:', error)
+    console.error('[Returns] Protected return action failed:', error)
 
     return {
       ok: false,
@@ -419,7 +459,7 @@ export async function createSaleReturn(
 
 /**
  * تنفيذ الاستبدال مباشرة أمام العميل.
- * يتم التحقق من المخزون وفرق السعر داخل قاعدة البيانات.
+ * يتم التحقق من صلاحية الموظف والمخزون وفرق السعر داخل قاعدة البيانات.
  */
 export async function createSaleExchange(
   input: CreateSaleExchangeInput
@@ -433,6 +473,7 @@ export async function createSaleExchange(
     ])
 
     const commonError = validateCommonInput(input)
+
     if (commonError) {
       return { ok: false, message: commonError }
     }
@@ -440,6 +481,7 @@ export async function createSaleExchange(
     await requireRedaBranch(input.branchId)
 
     const returnItemsError = validateItems(input.returnItems)
+
     if (returnItemsError) {
       return {
         ok: false,
@@ -448,6 +490,7 @@ export async function createSaleExchange(
     }
 
     const exchangeItemsError = validateItems(input.exchangeItems)
+
     if (exchangeItemsError) {
       return {
         ok: false,
@@ -465,8 +508,13 @@ export async function createSaleExchange(
       }
     }
 
+    const authorization = await getReturnAuthorization(
+      context,
+      input.branchId
+    )
+
     const { data, error } = await context.supabase.rpc(
-      'dokkan_process_sale_exchange',
+      'dokkan_process_sale_exchange_with_employee_permission',
       {
         p_sale_id: input.saleId,
         p_return_items: mapReturnItems(input.returnItems),
@@ -477,11 +525,13 @@ export async function createSaleExchange(
         p_settlement_method: input.settlementMethod ?? null,
         p_notes: input.notes?.trim() || null,
         p_idempotency_key: input.idempotencyKey.trim(),
+        p_employee_id: authorization.employeeId,
+        p_token_hash: authorization.tokenHash,
       }
     )
 
     if (error) {
-      console.error('[Returns] Direct exchange RPC failed:', {
+      console.error('[Returns] Protected exchange RPC failed:', {
         code: error.code,
         message: error.message,
         details: error.details,
@@ -507,7 +557,7 @@ export async function createSaleExchange(
       revalidateReturnPages()
     } catch (refreshError) {
       console.error(
-        '[Returns] Refresh failed after direct exchange:',
+        '[Returns] Refresh failed after protected exchange:',
         refreshError
       )
     }
@@ -517,7 +567,7 @@ export async function createSaleExchange(
       requestId: String(data),
     }
   } catch (error) {
-    console.error('[Returns] Direct exchange action failed:', error)
+    console.error('[Returns] Protected exchange action failed:', error)
 
     return {
       ok: false,
