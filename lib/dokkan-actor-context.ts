@@ -1,10 +1,7 @@
 import 'server-only'
 
 import { requireRedaContext } from '@/lib/reda-scope'
-import {
-  managerHasPermission,
-  requireManagerContext,
-} from '@/lib/manager-context'
+import { requireManagerContext } from '@/lib/manager-context'
 import { readManagerSession } from '@/lib/manager-session'
 import { getIndependentPosContext } from '@/lib/independent-pos-context'
 
@@ -14,6 +11,12 @@ export type DokkanActorBranch = {
   id: string
   name: string
   status: string
+}
+
+export type DokkanActorPermission = {
+  permissionKey: string
+  allowed: boolean
+  branchIds: string[]
 }
 
 type BaseActorContext = {
@@ -37,14 +40,14 @@ export type DokkanManagerActorContext = BaseActorContext & {
   actorKind: 'manager'
   employeeId: string
   tokenHash: string
-  permissions: string[]
+  permissions: DokkanActorPermission[]
 }
 
 export type DokkanCashierActorContext = BaseActorContext & {
   actorKind: 'cashier'
   employeeId: string
   tokenHash: string
-  permissions: ['pos_sales']
+  permissions: DokkanActorPermission[]
 }
 
 export type DokkanActorContext =
@@ -55,16 +58,16 @@ export type DokkanActorContext =
 /**
  * تحديد هوية المستخدم الحالي داخل دكان.
  *
- * ترتيب التحقق:
- * 1. جلسة المدير المستقلة.
- * 2. جلسة الكاشير المستقلة.
- * 3. تسجيل دخول مالك المتجر المعتاد.
+ * يدعم:
+ * - المالك من خلال تسجيل الدخول المعتاد.
+ * - المدير من خلال جلسته المستقلة.
+ * - الكاشير من خلال جلسته المستقلة.
  *
- * لا ينشئ جلسات جديدة ولا يغيّر تسجيل الدخول
- * ولا ينفذ أي عمليات كتابة على قاعدة البيانات.
+ * لا ينشئ جلسات ولا يغيّر تسجيل الدخول
+ * ولا ينفذ عمليات كتابة على قاعدة البيانات.
  */
 export async function getDokkanActorContext(): Promise<DokkanActorContext> {
-  // أولاً: التحقق من جلسة المدير المستقلة.
+  // أولاً: جلسة المدير المستقلة.
   const managerSession = await readManagerSession()
 
   if (managerSession) {
@@ -79,16 +82,22 @@ export async function getDokkanActorContext(): Promise<DokkanActorContext> {
       tokenHash: managerSession.tokenHash,
       branches: manager.branches,
       branchIds: manager.branchIds,
-      permissions: manager.permissions
-        .filter((permission) => permission.allowed)
-        .map((permission) => permission.permissionKey),
+      permissions: manager.permissions.map((permission) => ({
+        permissionKey: permission.permissionKey,
+        allowed: permission.allowed,
+        branchIds: [...permission.branchIds],
+      })),
     }
   }
 
-  // ثانياً: التحقق من جلسة الكاشير المستقلة.
+  // ثانياً: جلسة الكاشير المستقلة.
   const independent = await getIndependentPosContext()
 
   if (independent?.actorKind === 'cashier') {
+    const branchIds = independent.branches.map(
+      (branch) => branch.id
+    )
+
     return {
       actorKind: 'cashier',
       storeId: independent.storeId,
@@ -97,12 +106,18 @@ export async function getDokkanActorContext(): Promise<DokkanActorContext> {
       employeeId: independent.employeeId,
       tokenHash: independent.tokenHash,
       branches: independent.branches,
-      branchIds: independent.branches.map((branch) => branch.id),
-      permissions: ['pos_sales'],
+      branchIds,
+      permissions: [
+        {
+          permissionKey: 'pos_sales',
+          allowed: true,
+          branchIds,
+        },
+      ],
     }
   }
 
-  // ثالثاً: التحقق من تسجيل دخول المالك المعتاد.
+  // ثالثاً: تسجيل دخول المالك المعتاد.
   const owner = await requireRedaContext(['owner', 'admin'])
 
   return {
@@ -136,24 +151,21 @@ export function dokkanActorHasPermission(
     return true
   }
 
-  // الكاشير صلاحياته محدودة.
-  if (actor.actorKind === 'cashier') {
-    return (
-      permissionKey === 'pos_sales' &&
-      (!branchId || actor.branchIds.includes(branchId))
-    )
-  }
+  const permission = actor.permissions.find(
+    (item) => item.permissionKey === permissionKey
+  )
 
-  // المدير: التحقق من صلاحياته وفروعه.
-  if (!actor.permissions.includes(permissionKey)) {
+  if (!permission || !permission.allowed) {
     return false
   }
 
-  if (branchId && !actor.branchIds.includes(branchId)) {
-    return false
+  // لا نسمح بتجاوز نطاق الفروع المحدد للصلاحية.
+  if (branchId) {
+    return permission.branchIds.includes(branchId)
   }
 
-  return true
+  // عند عدم تحديد فرع، يجب وجود فرع واحد مسموح به على الأقل.
+  return permission.branchIds.length > 0
 }
 
 /**
