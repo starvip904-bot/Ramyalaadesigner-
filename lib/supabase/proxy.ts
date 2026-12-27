@@ -1,3 +1,4 @@
+
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -38,6 +39,20 @@ export async function updateSession(request: NextRequest) {
     pathname === '/manager' ||
     pathname.startsWith('/manager/')
 
+  const isCashierRoute =
+    pathname === '/cashier' ||
+    pathname.startsWith('/cashier/')
+
+  const hasIndependentPosCookie =
+    Boolean(
+      request.cookies.get('dokkan_manager_session')?.value ||
+      request.cookies.get('dokkan_cashier_session')?.value
+    )
+
+  const isIndependentPosRoute =
+    pathname === '/pos' &&
+    hasIndependentPosCookie
+
   const isPublic =
     pathname === '/' ||
     [
@@ -47,16 +62,19 @@ export async function updateSession(request: NextRequest) {
       '/forgot-password',
       '/pricing',
       '/manager/login',
+      '/cashier/login',
     ].includes(pathname) ||
     pathname.startsWith('/auth/') ||
     pathname.startsWith('/_next/')
 
-  // مسارات المدير لها تحقق مستقل داخل صفحاتها
-  // ولا تعتمد على وجود جلسة Supabase Auth للمالك.
+  // جلسات المدير والكاشير مستقلة عن حساب المالك.
+  // التحقق الحقيقي من صلاحية الجلسة يتم داخل الخادم في كل صفحة وعملية.
   if (
     !user &&
     !isPublic &&
     !isManagerRoute &&
+    !isCashierRoute &&
+    !isIndependentPosRoute &&
     pathname !== '/reset-password'
   ) {
     return NextResponse.redirect(
