@@ -23,6 +23,7 @@ import {
   Settings2,
   Wallet,
   CircleDollarSign,
+  LockKeyhole,
   X,
 } from 'lucide-react'
 
@@ -32,6 +33,7 @@ type NavItem = {
   icon: LucideIcon
   section?: string
   roles?: string[]
+  protected?: boolean
 }
 
 type NavGroup = {
@@ -43,32 +45,90 @@ const navGroups: NavGroup[] = [
   {
     title: 'الرئيسية',
     items: [
-      { label: 'لوحة التحكم', href: '/dashboard', icon: LayoutDashboard },
+      {
+        label: 'لوحة التحكم',
+        href: '/dashboard',
+        icon: LayoutDashboard,
+      },
     ],
   },
   {
     title: 'إدارة البضاعة',
     items: [
-      { label: 'قائمة المنتجات', href: '/inventory', icon: Package, section: 'المنتجات والمخزون' },
-      { label: 'الجرد', href: '/inventory-counts', icon: ClipboardList, section: 'المنتجات والمخزون' },
-      { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight, section: 'المنتجات والمخزون' },
-      { label: 'الموردون والمشتريات', href: '/purchases', icon: Truck, section: 'الموردون والمشتريات' },
+      {
+        label: 'قائمة المنتجات',
+        href: '/inventory',
+        icon: Package,
+        section: 'المنتجات والمخزون',
+        protected: true,
+      },
+      {
+        label: 'الجرد',
+        href: '/inventory-counts',
+        icon: ClipboardList,
+        section: 'المنتجات والمخزون',
+        protected: true,
+      },
+      {
+        label: 'التحويلات بين الفروع',
+        href: '/transfers',
+        icon: ArrowLeftRight,
+        section: 'المنتجات والمخزون',
+        protected: true,
+      },
+      {
+        label: 'الموردون والمشتريات',
+        href: '/purchases',
+        icon: Truck,
+        section: 'الموردون والمشتريات',
+        protected: true,
+      },
     ],
   },
   {
     title: 'المبيعات وخدمة العملاء',
     items: [
-      { label: 'نقطة البيع', href: '/pos', icon: ShoppingCart },
-      { label: 'المبيعات والفواتير', href: '/sales', icon: ReceiptText },
-      { label: 'المرتجعات والاستبدال', href: '/returns', icon: RotateCcw },
-      { label: 'العملاء', href: '/customers', icon: Users },
+      {
+        label: 'نقطة البيع',
+        href: '/pos',
+        icon: ShoppingCart,
+        protected: true,
+      },
+      {
+        label: 'المبيعات والفواتير',
+        href: '/sales',
+        icon: ReceiptText,
+        protected: true,
+      },
+      {
+        label: 'المرتجعات والاستبدال',
+        href: '/returns',
+        icon: RotateCcw,
+        protected: true,
+      },
+      {
+        label: 'العملاء',
+        href: '/customers',
+        icon: Users,
+        protected: true,
+      },
     ],
   },
   {
     title: 'إدارة المتجر',
     items: [
-      { label: 'المتاجر والفروع', href: '/stores', icon: Store },
-      { label: 'الموظفون والصلاحيات', href: '/employees', icon: UserCog },
+      {
+        label: 'المتاجر والفروع',
+        href: '/stores',
+        icon: Store,
+        protected: true,
+      },
+      {
+        label: 'الموظفون والصلاحيات',
+        href: '/employees',
+        icon: UserCog,
+        protected: true,
+      },
     ],
   },
   {
@@ -79,18 +139,48 @@ const navGroups: NavGroup[] = [
         href: '/cash-drawer',
         icon: Wallet,
         roles: ['owner', 'manager'],
+        protected: true,
       },
-      { label: 'التقارير والأرباح', href: '/reports', icon: BarChart3 },
-      { label: 'سجل العمليات', href: '/audit-log', icon: ClipboardList },
-      { label: 'المصروفات', href: '/expenses', icon: WalletCards },
+      {
+        label: 'التقارير والأرباح',
+        href: '/reports',
+        icon: BarChart3,
+        protected: true,
+      },
+      {
+        label: 'سجل العمليات',
+        href: '/audit-log',
+        icon: ClipboardList,
+        protected: true,
+      },
+      {
+        label: 'المصروفات',
+        href: '/expenses',
+        icon: WalletCards,
+        protected: true,
+      },
     ],
   },
   {
     title: 'الإعدادات والاشتراك',
     items: [
-      { label: 'إعدادات المتجر والفواتير', href: '/settings', icon: Settings2 },
-      { label: 'اشتراكي وخطتي', href: '/subscription', icon: CreditCard },
-      { label: 'الخطط والأسعار', href: '/pricing', icon: Sparkles },
+      {
+        label: 'إعدادات المتجر والفواتير',
+        href: '/settings',
+        icon: Settings2,
+        protected: true,
+      },
+      {
+        label: 'اشتراكي وخطتي',
+        href: '/subscription',
+        icon: CreditCard,
+        protected: true,
+      },
+      {
+        label: 'الخطط والأسعار',
+        href: '/pricing',
+        icon: Sparkles,
+      },
     ],
   },
 ]
@@ -222,55 +312,83 @@ export default function DokkanSidebar({
                 </div>
 
                 <div className="space-y-1">
-                  {group.items.map(({ label, href, icon: Icon, section }, itemIndex) => {
-                    const active = isActivePath(pathname, href)
-                    const previousSection =
-                      itemIndex > 0
-                        ? group.items[itemIndex - 1].section
-                        : undefined
+                  {group.items.map(
+                    (
+                      {
+                        label,
+                        href,
+                        icon: Icon,
+                        section,
+                        protected: isProtected,
+                      },
+                      itemIndex
+                    ) => {
+                      const active = isActivePath(pathname, href)
 
-                    return (
-                      <div key={href} className="contents">
-                        {section && section !== previousSection && (
-                          <h3 className="px-3 pb-1 pt-3 text-[11px] font-extrabold text-[var(--brand)]">
-                            {section}
-                          </h3>
-                        )}
+                      const previousSection =
+                        itemIndex > 0
+                          ? group.items[itemIndex - 1].section
+                          : undefined
 
-                        <Link
-                          href={href}
-                          onClick={onClose}
-                          aria-current={active ? 'page' : undefined}
-                          className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-150 ${
-                            active
-                              ? 'bg-[var(--brand-soft)] font-extrabold text-[var(--brand)] shadow-sm'
-                              : 'font-semibold text-[var(--muted-strong)] hover:bg-[var(--surface-secondary)] hover:text-[var(--brand)]'
-                          }`}
-                        >
-                          {active && (
-                            <span
-                              aria-hidden="true"
-                              className="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-[var(--brand)]"
-                            />
+                      return (
+                        <div key={href} className="contents">
+                          {section && section !== previousSection && (
+                            <h3 className="px-3 pb-1 pt-3 text-[11px] font-extrabold text-[var(--brand)]">
+                              {section}
+                            </h3>
                           )}
 
-                          <span
-                            className={`flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                          <Link
+                            href={href}
+                            onClick={onClose}
+                            aria-current={active ? 'page' : undefined}
+                            aria-label={
+                              isProtected
+                                ? `${label} - قسم محمي برمز PIN`
+                                : label
+                            }
+                            className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-150 ${
                               active
-                                ? 'bg-[var(--surface)] text-[var(--brand)]'
-                                : 'bg-transparent text-[var(--muted)] group-hover:bg-[var(--surface)] group-hover:text-[var(--brand)]'
+                                ? 'bg-[var(--brand-soft)] font-extrabold text-[var(--brand)] shadow-sm'
+                                : 'font-semibold text-[var(--muted-strong)] hover:bg-[var(--surface-secondary)] hover:text-[var(--brand)]'
                             }`}
                           >
-                            <Icon size={19} strokeWidth={active ? 2.4 : 2} />
-                          </span>
+                            {active && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-[var(--brand)]"
+                              />
+                            )}
 
-                          <span className="min-w-0 flex-1 leading-5">
-                            {label}
-                          </span>
-                        </Link>
-                      </div>
-                    )
-                  })}
+                            <span
+                              className={`flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                                active
+                                  ? 'bg-[var(--surface)] text-[var(--brand)]'
+                                  : 'bg-transparent text-[var(--muted)] group-hover:bg-[var(--surface)] group-hover:text-[var(--brand)]'
+                              }`}
+                            >
+                              <Icon
+                                size={19}
+                                strokeWidth={active ? 2.4 : 2}
+                              />
+                            </span>
+
+                            <span className="min-w-0 flex-1 leading-5">
+                              {label}
+                            </span>
+
+                            {isProtected && (
+                              <LockKeyhole
+                                size={15}
+                                className="shrink-0 text-[var(--muted)]"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </Link>
+                        </div>
+                      )
+                    }
+                  )}
                 </div>
 
                 {groupIndex < visibleGroups.length - 1 && (
